@@ -4,41 +4,41 @@
 
 ## Tracking
 
-[GitHub Issues](https://github.com/coryj627/a11yquest/issues) tracks deliverables. [GitHub Milestones](https://github.com/coryj627/a11yquest/milestones) groups the work by outcome. Link issues and milestones here as they are created. Keep live status, blockers, and completion evidence on GitHub. Review the register during planning, as scope changes, and at milestone close.
+[GitHub Issues](https://github.com/coryj627/a11yquest/issues) tracks deliverables. [GitHub Milestones](https://github.com/coryj627/a11yquest/milestones) groups the work by outcome. Keep live status, blockers, and completion evidence on GitHub. Review the register during planning, as scope changes, and at milestone close.
 
-The groupings below are proposed. Public tracking has not been created. Each deliverable is a separate issue candidate.
+The five milestones below group the 17 planned deliverables. Each link opens its GitHub record.
 
-### Project foundations
+### [Project foundations](https://github.com/coryj627/a11yquest/milestone/1)
 
-1. Review the charter, privacy specification, and first experiment.
-2. Specify the versioned journey definition and pinned reusable sequences.
-3. Specify the evidence model, attempt history, and outcome categories.
+1. [#1 — Review the charter, privacy specification, and first experiment](https://github.com/coryj627/a11yquest/issues/1)
+2. [#2 — Specify the versioned journey definition and pinned reusable sequences](https://github.com/coryj627/a11yquest/issues/2)
+3. [#3 — Specify the evidence model, attempt history, and outcome categories](https://github.com/coryj627/a11yquest/issues/3)
 
-### ILTS-04 virtual screen reader feasibility
+### [ILTS-04 virtual screen reader feasibility](https://github.com/coryj627/a11yquest/milestone/2)
 
-4. Author the Playwright reference for the story pitch dialog.
-5. Capture deterministic browser evidence at each checkpoint.
-6. Generate a screen reader navigation plan and manual instructions.
-7. Generate and execute the virtual script, preserve separate replay results, and verify a revision.
+4. [#4 — Author the Playwright reference for the story pitch dialog](https://github.com/coryj627/a11yquest/issues/4)
+5. [#5 — Capture deterministic browser evidence at each checkpoint](https://github.com/coryj627/a11yquest/issues/5)
+6. [#6 — Generate a screen reader navigation plan and manual instructions](https://github.com/coryj627/a11yquest/issues/6)
+7. [#7 — Generate and execute the virtual script, preserve separate replay results, and verify a revision](https://github.com/coryj627/a11yquest/issues/7)
 
-### Native reader handoff
+### [Native reader handoff](https://github.com/coryj627/a11yquest/milestone/3)
 
-8. Generate the VoiceOver script and validate it on a prepared macOS host.
-9. Generate the NVDA script and validate it on a prepared Windows host.
-10. Verify that the sanitized export works independently of a11yQuest and an AI model.
+8. [#8 — Generate the VoiceOver script and validate it on a prepared macOS host](https://github.com/coryj627/a11yquest/issues/8)
+9. [#9 — Generate the NVDA script and validate it on a prepared Windows host](https://github.com/coryj627/a11yquest/issues/9)
+10. [#10 — Verify that the sanitized export works independently of a11yQuest and an AI model](https://github.com/coryj627/a11yquest/issues/10)
 
-### End-to-end authoring
+### [End-to-end authoring](https://github.com/coryj627/a11yquest/milestone/4)
 
-11. Implement guided and autonomous interviewing with journey review.
-12. Generate and validate Playwright journeys from approved intent.
-13. Enforce privacy, execution permissions, and bounded recovery across the workflow.
-14. Support designated test accounts and project-level environment settings.
-15. Evaluate authoring, editing, and replay using the reference site and an unfamiliar site.
+11. [#11 — Implement guided and autonomous interviewing with journey review](https://github.com/coryj627/a11yquest/issues/11)
+12. [#12 — Generate and validate Playwright journeys from approved intent](https://github.com/coryj627/a11yquest/issues/12)
+13. [#13 — Enforce privacy, execution permissions, and bounded recovery across the workflow](https://github.com/coryj627/a11yquest/issues/13)
+14. [#14 — Support designated test accounts and project-level environment settings](https://github.com/coryj627/a11yquest/issues/14)
+15. [#15 — Evaluate authoring, editing, and replay using the reference site and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/15)
 
-### Accessible web authoring
+### [Accessible web authoring](https://github.com/coryj627/a11yquest/milestone/5)
 
-16. Deliver the accessible web interface.
-17. Verify independent authoring and revision with keyboard and screen reader users.
+16. [#16 — Deliver the accessible web interface](https://github.com/coryj627/a11yquest/issues/16)
+17. [#17 — Verify independent authoring and revision with keyboard and screen reader users](https://github.com/coryj627/a11yquest/issues/17)
 
 ## Earlier research
 
