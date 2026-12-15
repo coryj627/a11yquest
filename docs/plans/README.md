@@ -1,6 +1,6 @@
 # a11yQuest plans and delivery register
 
-[Product charter](a11yquest-charter.md) · [Journey definition](specs/journey-definition.md) · [ILTS-04 experiment](ilts-04-experiment.md) · [Privacy and execution specification](specs/privacy-and-execution.md) · [Repository rules](../../AGENTS.md)
+[Product charter](a11yquest-charter.md) · [Journey definition](specs/journey-definition.md) · [Journey evidence](specs/journey-evidence.md) · [ILTS-04 experiment](ilts-04-experiment.md) · [Privacy and execution specification](specs/privacy-and-execution.md) · [Repository rules](../../AGENTS.md)
 
 ## Tracking
 
