@@ -29,8 +29,46 @@ Run `node scripts/generate.mjs reviewed.json observations.json new-folder`. A ne
 
 For a separately permitted run, work inside the new folder with the generated file. Use `npm install --prefix . --save-exact --ignore-scripts @playwright/test@1.66.0` and `npx playwright install --only-shell chromium`. Keep the explicit npm prefix so an ancestor's package stays untouched. No model, a11yQuest checkout or skill is needed for replay.
 
-The generator prints the SHA-256 digest of the exact test. Only after confirming execution scope, set `A11YQUEST_RUN` to that digest for a **single** invocation of `npx playwright test journey.spec.mjs --workers=1 --retries=0`. Clear the variable immediately afterward. The digest detects script drift in a trusted workspace. It cannot authorize itself or make unknown site code safe. Keep all output private, including Playwright failures and files in `runs/`.
+## Authorize one guest visit
 
-The guest runner blocks third-party requests, redirects, writes, service workers and WebSockets. A site that depends on those can behave differently. Report blocked request counts alongside results. Never loosen the policy to obtain a passing result.
+The operator handles this in a trusted, private workspace. Keep all data and diagnostics outside Git, cloud sync and automatic model context. Use the pinned runner with no inherited config, custom reporters or recording flags. Check the script digest printed by the generator against the file the operator inspected.
 
-Read the new result after each invocation. Confirm the expected script digest, review key and process exit. Report harness errors separately from observed progress. Report any missing recording as indeterminate. For a permitted repair of an interrupted run, add `--repair-of path-to-prior-result.json` to generation and choose a new directory. Recheck the reviewed intent, observed change and exact new script before seeking or using execution permission.
+1. Confirm separate permission for the exact visit, environment, origin, actions, data and repetition. Explain possible site effects. Review what each action can do, including any form submission, page script or navigation. Stop before an uncertain or consequential action. A visit itself can have effects.
+2. Create a private JSON file outside the script directory with these **five** fields. Use a fresh UUID from §node -p "crypto.randomUUID()"§. Copy the exact environment, URL origin and ordered paths from the inspected plan. Include only the contiguous prefix independently confirmed low risk and authorized for this visit. An empty list permits only the starting visit. Never ask a model to issue permission.
+3. Check the finished permission. Use §shasum -a 256 ../permission.json§ or §Get-FileHash ../permission.json -Algorithm SHA256§ and supply the lowercase hex digest of **that file** for one process. No permission may travel with a script.
+
+§§§json
+{
+  "id": "FRESH_UUID",
+  "scriptSha256": "INSPECTED_SCRIPT_SHA256",
+  "environment": "Public",
+  "origin": "https://shop.example",
+  "lowRisk": ["open", "choose", "close"]
+}
+§§§
+
+§§§sh
+A11YQUEST_SCOPE=../permission.json A11YQUEST_RUN=PERMISSION_FILE_SHA256 \
+  npx playwright test journey.spec.mjs --workers=1 --retries=0 --output=./test-results
+§§§
+
+The runner consumes the ID before navigation by exclusively creating §runs/<id>.used§. Keep this directory with the local execution history, outside Playwright's disposable output. A missing, changed, stale or reused permission refuses the visit. The host is responsible for issuance and protecting the files. Someone able to replace the script, mint grants, copy a workspace or delete receipts controls that environment.
+
+The guest runner blocks third-party requests, redirects, write methods, service workers and WebSockets. It also refuses native submit controls, Enter on form controls, password fields and obvious consequential English labels. These checks cannot infer arbitrary site behavior. A site that depends on blocked requests can behave differently. Report counts and never relax policy to obtain a passing result.
+
+## Limits, results and repairs
+
+The host can supply a local §--limits limits.json§ during generation. Use integer fields only. Omitted values take the defaults or inherit the original limits for a repair. The same limits apply to authorized exploration. Count initial navigation and every input call, even if delivery was uncertain. Do not retry automatically.
+
+| Field | Default | Range | Applies to |
+|---|---:|---:|---|
+| §maxCommands§ | 64 | 1–1001 | Playwright actions including the start |
+| §timeoutMs§ | 30000 | 250–120000 | Journey time, with separate time for recording and shutdown |
+| §maxRepeats§ | 2 | 1–8 | Same URL, named scope, control, input and value across the run |
+| §maxRepairs§ | 1 | 0–3 | Linked scope changes along the repair history, zero disables them |
+
+Read the new private §runs/<result-sha256>.json§. Confirm the expected script digest, review key and process exit. Report harness errors separately. Treat a missing recording as indeterminate. Use the [sharing procedure](../../a11yquest-interview/references/sharing.md) for a portable summary.
+
+For a duplicate control stopped at §identity§ **before dispatch**, use fresh evidence to identify exactly one previously absent named §within§ on that step. If multiple interpretations remain, stop. Reuse the original generator version. Add §--repair-of path-to-original-result.json§ and choose a new output directory. Keep the result under its original filename. A §.repair§ receipt reserves its only successor. Preserve the original result and receipts even on failure.
+
+The generator reconstructs the previous script to verify every other binding and check. A repair cannot increase budgets or extend the permitted prefix. Inspect the candidate, obtain a new one-use permission and revalidate from the start with strict locators. Report the original and the revalidation separately. Never retry after uncertain dispatch. Return changes in intent to the interview.

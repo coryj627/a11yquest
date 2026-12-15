@@ -9,25 +9,77 @@ const scriptSha256 = hash('sha256', readFileSync(new URL(import.meta.url)));
 const byRole = (scope, { role, name }) => scope.getByRole(role, { name, exact: true });
 const noReader = { state: 'notApplicable', reason: 'Browser only' };
 
+// The host issues a private, single-use permission after checking the effects
+// of the visit and every step in the prefix. The script contains no permission.
+function consumePermission(info, folder) {
+  try {
+    const bytes = readFileSync(process.env.A11YQUEST_SCOPE);
+    if (info.retry || info.repeatEachIndex || hash('sha256', bytes) !== process.env.A11YQUEST_RUN) return;
+    const scope = JSON.parse(bytes);
+    if (Object.keys(scope).length !== 5 || scope.scriptSha256 !== scriptSha256 ||
+      scope.environment !== plan.environment || scope.origin !== new URL(plan.start).origin ||
+      typeof scope.id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(scope.id) ||
+      !Array.isArray(scope.lowRisk) || scope.lowRisk.length > plan.maxSteps ||
+      !scope.lowRisk.every((path, i) => plan.steps[i].path === path)) return;
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(new URL(scope.id + '.used', folder), '', { flag: 'wx', mode: 0o600 });
+    return scope.lowRisk.length;
+  } catch { return; }
+}
+
+// A backstop for obvious English labels, never a substitute for reviewing
+// actual effects. An unclassified step stays outside the approved prefix.
+const consequential = [
+  /\b(?:submit|send|buy|purchase|pay|delete|remove|publish|register|subscribe|unsubscribe|transfer|donate)\b/i,
+  /\b(?:place|confirm|complete|finalize|cancel)\b.*\b(?:order|payment|purchase|booking|subscription|reservation)\b/i,
+  /\b(?:order now|book now|sign up|create (?:an? )?account)\b/i,
+];
+
+const approved = plan.steps.flatMap(s => [s.control, s.within, s.shows, s.hides,
+  s.input === 'selectOption' && { role: 'option', name: s.value }]).filter(Boolean);
+
+// Only project previously screened identities and boolean state. Discard
+// arbitrary text, attributes, browser URLs and unrelated nodes in memory.
+function projectedTree(nodes) {
+  const items = [];
+  for (const node of nodes) {
+    const known = approved.find(item => item.role === node.role && item.name === node.name);
+    if (known) {
+      const item = { ...known };
+      for (const key of ['active', 'selected', 'disabled', 'expanded', 'checked']) {
+        if (typeof node[key] === 'boolean') item[key] = node[key];
+      }
+      items.push(item);
+    }
+    if (node.children) items.push(...projectedTree(node.children));
+  }
+  return items;
+}
+
 test.use({
   browserName: 'chromium', locale: 'en-US', storageState: { cookies: [], origins: [] },
+  trace: 'off', screenshot: 'off', video: 'off',
   serviceWorkers: 'block', acceptDownloads: false, actionTimeout: 5000, navigationTimeout: 15000,
 });
 
 test('Reviewed guest journey', async ({ page, browser }, info) => {
-  if (process.env.A11YQUEST_RUN !== scriptSha256 || info.retry || info.repeatEachIndex) {
-    throw new Error('No permission for this script or repetition. No site visit was made.');
-  }
   const folder = new URL('runs/', import.meta.url);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const authorizedSteps = consumePermission(info, folder);
+  if (authorizedSteps === undefined) {
+    throw new Error('No unused permission for this script and scope. No site visit was made.');
+  }
+  const { limits, maxSteps, repairDepth } = plan;
+  // Keep time for recording and shutdown even if the journey deadline fires.
+  info.setTimeout(limits.timeoutMs + 20000);
   const t0 = performance.now();
   const run = {
     format: 1, series: scriptSha256, run: randomUUID(), scriptSha256, repairOf: plan.repairOf,
     reviewKey: plan.reviewKey, journey: plan.journey, target: 'playwright', modelCalls: 0,
-    attempt: 1, startedAt: new Date().toISOString(),
+    attempt: 1, startedAt: new Date().toISOString(), limits, maxSteps, repairDepth, authorizedSteps,
     environment: { browser: browser.browserType().name(), version: browser.version(),
       playwright: info.config.version, locale: info.project.use.locale, viewport: page.viewportSize() },
-    sources: { browserState: 'Playwright ariaSnapshotJSON', domFocus: 'document.activeElement', commands: 'Playwright' },
+    sources: { browserState: 'Screened Playwright ariaSnapshotJSON projection',
+      domFocus: 'Screened document.activeElement', commands: 'Playwright' },
     events: [], commandCount: 0, blockedRequests: 0,
   };
   const confirmed = [];
@@ -36,6 +88,12 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
   let expectedURL = plan.start;
   let lastValue;
   const elapsed = () => Math.round(performance.now() - t0);
+  const counts = new Map();
+  let timedOut = false;
+  const deadline = setTimeout(() => {
+    timedOut = true;
+    page.close({ reason: 'Journey timeout' }).catch(() => {});
+  }, limits.timeoutMs);
 
   async function checkpoint(checkpoint, commands = []) {
     const [aria, focus] = await Promise.allSettled([
@@ -51,8 +109,13 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
     const event = {
       ordinal: run.events.length + 1, attempt: 1, phase: 'unassisted', source: 'Playwright',
       elapsedMs: elapsed(), step: current?.path, checkpoint,
-      browserState: aria.status === 'fulfilled' ? observed({ url: page.url(), aria: aria.value }) : missing,
-      domFocus: focus.status === 'fulfilled' && focus.value ? observed(focus.value) : missing,
+      browserState: aria.status === 'fulfilled' ?
+        observed({ urlMatches: page.url() === expectedURL, aria: projectedTree(aria.value) }) : missing,
+      domFocus: focus.status === 'fulfilled' && focus.value ? observed({
+        tag: ['html', 'body', 'input', 'select', 'button', 'textarea', 'a', 'dialog'].includes(focus.value.tag)
+          ? focus.value.tag : 'other',
+        name: approved.find(item => item.name === (focus.value.label ?? focus.value.text))?.name,
+      }) : missing,
       commands: observed(commands), readerOutput: noReader, readerPosition: noReader,
     };
     run.events.push(event);
@@ -60,6 +123,15 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
   }
 
   async function dispatch(input, action, check) {
+    if (timedOut || elapsed() >= limits.timeoutMs) stage = 'timeout';
+    else if (run.commandCount >= limits.maxCommands) stage = 'command limit';
+    else {
+      const signature = JSON.stringify([page.url(), current?.within, current?.control, input, current?.value]);
+      const count = (counts.get(signature) ?? 0) + 1;
+      counts.set(signature, count);
+      if (count > limits.maxRepeats) stage = 'loop limit';
+    }
+    if (['timeout', 'command limit', 'loop limit'].includes(stage)) throw new Error('Execution limit reached.');
     const command = { id: ++run.commandCount, actor: 'Playwright', input, dispatch: 'uncertain' };
     stage = 'dispatch';
     try {
@@ -67,6 +139,7 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
       command.dispatch = 'sent';
       stage = 'outcome';
       await check();
+      if (current?.value !== undefined) command.confirmedValue = current.value;
       stage = 'evidence';
     } finally {
       await checkpoint('after', [command]);
@@ -105,15 +178,27 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
     for (const step of plan.steps) {
       current = step;
       await test.step(step.path, async () => {
-        stage = 'identity';
+        stage = 'permission';
+        if (confirmed.length >= authorizedSteps ||
+          consequential.some(pattern => [step.control.name, step.instruction, step.outcome].some(s => pattern.test(s)))) {
+          throw new Error('Stop before an unapproved or consequential step.');
+        }
+        stage = 'observation';
         await checkpoint('before');
         await expect(page).toHaveURL(expectedURL);
         const scope = step.within ? byRole(page, step.within) : page;
         if (step.within) await expect(scope).toBeVisible();
         const target = byRole(scope, step.control);
+        if (await target.count() > 1) {
+          stage = 'identity';
+          throw new Error('Multiple matching controls. Check the intended named scope.');
+        }
         await expect(target).toBeVisible();
         await expect(target).toBeEnabled();
         let act, effect;
+        stage = 'permission';
+        if (await target.evaluate((el, input) => el.type === 'password' || el.type === 'submit' ||
+          (input === 'press' && !!el.form), step.input)) throw new Error('Unsupported private or form action.');
         stage = 'precondition';
         if (step.input === 'selectOption') {
           const option = byRole(target, { role: 'option', name: step.value });
@@ -155,16 +240,23 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
         confirmed.push(step.path);
       });
     }
+  } catch {
+    // Native assertion messages can contain private URLs, DOM text or field values.
+    throw new Error('Journey interrupted. Check the private result for the step and phase.');
   } finally {
+    clearTimeout(deadline);
     const complete = confirmed.length === plan.steps.length;
     run.elapsedMs = elapsed();
+    if (!complete && (timedOut || run.elapsedMs >= limits.timeoutMs)) stage = 'timeout';
+    if (plan.repairOf) run.revalidation = complete ? 'completed' : 'incomplete';
     run.unassisted = complete ? { outcome: 'completed', confirmed } : {
       outcome: 'indeterminate', confirmed, stoppedAt: current?.path ?? 'setup', reason: stage,
       unreached: plan.steps.slice(confirmed.length + (current ? 1 : 0)).map(step => step.path),
     };
-    writeFileSync(new URL(run.run + '.json', folder), JSON.stringify(run, null, 2) + '\n',
-      { flag: 'wx', mode: 0o600 });
-    console.log('Private result', run.run, run.unassisted.outcome, confirmed.length, 'of', plan.steps.length);
+    const bytes = JSON.stringify(run, null, 2) + '\n';
+    const filename = hash('sha256', bytes) + '.json';
+    writeFileSync(new URL(filename, folder), bytes, { flag: 'wx', mode: 0o600 });
+    console.log('Private result', filename, run.unassisted.outcome, confirmed.length, 'of', plan.steps.length);
     if (run.blockedRequests) console.log('Requests blocked by the guest policy', run.blockedRequests);
     if (!complete) console.log('Stopped at', run.unassisted.stoppedAt, stage, 'Unreached', run.unassisted.unreached);
     // End page activity before removing the network guard. Finish in-flight
