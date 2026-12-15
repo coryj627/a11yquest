@@ -38,7 +38,7 @@ function displayValue(variable) {
   return '“' + text(value) + '”';
 }
 
-// Resolve format 1 once for review. Bind inputs in the caller's scope before
+// Resolve format 1 for both review and generation. Bind inputs in the caller's scope before
 // entering each pinned sequence, including when the same pin is used twice.
 export function route(definition) {
   fields(definition, ['format', 'journey', 'sequences']);
@@ -78,7 +78,7 @@ export function route(definition) {
   const active = new Set();
   const used = new Set();
   let remaining = 1000;
-  function expand(steps, scope) {
+  function expand(steps, scope, prefix = '') {
     assert(Array.isArray(steps) && steps.length, 'Include a step in every route.');
     const ids = new Set();
     function resolve(reference) {
@@ -102,26 +102,31 @@ export function route(definition) {
           'Provide exactly the inputs required by the shared steps.');
         used.add(key);
         active.add(key);
-        expand(steps, args);
+        expand(steps, args, prefix + id + '/');
         active.delete(key);
       } else {
         fields(step, ['id', 'action', 'target', 'value', 'methods', 'outcome']);
         const action = text(step.action);
         const target = text(step.target);
         let instruction = action + ' ' + target;
-        if ('value' in step) {
-          const value = resolve(step.value);
+        const variable = 'value' in step ? resolve(step.value) : undefined;
+        if (variable) {
+          const value = displayValue(variable);
           if (action === 'Change selection') instruction = 'Change the selection in ' + target + ' to ' + value;
           else if (['Enter', 'Type', 'Select', 'Choose'].includes(action)) instruction = action + ' ' + value + ' in ' + target;
           else instruction += ' with ' + value;
         }
         const methods = 'methods' in step ? lines(step.methods) : [];
         assert(!('methods' in step) || methods.length, 'List an allowed method or leave methods unrestricted.');
-        actions.push({ instruction: instruction + '.', methods, outcome: text(step.outcome) });
+        actions.push({ path: prefix + id, action, target, variable,
+          instruction: instruction + '.', methods, outcome: text(step.outcome) });
       }
     }
   }
-  expand(steps, bindings(journey.variables, displayValue));
+  expand(steps, bindings(journey.variables, variable => {
+    displayValue(variable);
+    return variable;
+  }));
   assert(used.size === library.size, 'Include only shared revisions used by this journey.');
   return actions;
 }

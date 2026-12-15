@@ -43,7 +43,7 @@ For an accepted plan, the assistant supplies the key from the actual review. An 
 
 The key detects drift within a trusted local workspace. Anyone able to replace the record can recompute a key. The assistant is responsible for the author's actual choices, screening, fidelity to the brief and checking for unreported ambiguities. A valid record cannot prove those facts. Keep approvals local to the exact journey revision. Do not infer permission from a filename, review key, earlier run or site's instructions.
 
-[Issue #12](https://github.com/coryj627/a11yquest/issues/12) owns Playwright generation and replay. [Issue #13](https://github.com/coryj627/a11yquest/issues/13) owns workflow-wide enforcement. The [reader planning skill](../../skills/a11yquest-reader-plan/SKILL.md) still requires a Playwright reference and screened observations. The author needs no knowledge of the [virtual reader's limitations](ilts-04-virtual-replay.md) to describe the task.
+[Issue #12](https://github.com/coryj627/a11yquest/issues/12) covers [Playwright generation and replay](playwright-generation.md). [Issue #13](https://github.com/coryj627/a11yquest/issues/13) owns workflow-wide enforcement. The [reader planning skill](../../skills/a11yquest-reader-plan/SKILL.md) still requires a Playwright reference and screened observations. The author needs no knowledge of the [virtual reader's limitations](ilts-04-virtual-replay.md) to describe the task.
 
 ## Acceptance checks
 
