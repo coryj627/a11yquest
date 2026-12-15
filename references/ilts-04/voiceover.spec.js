@@ -54,7 +54,7 @@ test('ILTS-04 VoiceOver', async ({ browser, page, checkpoint, record }, info) =>
     voiceOverVersion: execFileSync('/usr/bin/defaults', [
       'read', '/System/Library/CoreServices/VoiceOver.app/Contents/Info', 'CFBundleShortVersionString',
     ], { encoding: 'utf8' }).trim(),
-    capture: 'initial, full on load and dialog entry',
+    capture: 'initial, full on load, dialog entry, menu opening and selection',
   });
   Object.assign(record.sources, {
     readerPosition: 'VoiceOver itemText', readerOutput: 'VoiceOver lastSpokenPhrase',
@@ -101,7 +101,11 @@ test('ILTS-04 VoiceOver', async ({ browser, page, checkpoint, record }, info) =>
       if (input === 'load') await vo.capture(() => page.goto(home), { ...options, capture: true });
       else if (input === 'describeItem') await vo.perform(vo.keyboardCommands.describeItem, options);
       else if (input === 'Tab' || input === 'ArrowDown') await vo.press(input, options);
-      else await vo[input](action === pitch ? { ...options, capture: true } : options);
+      else {
+        // Native menus can report the old expanded item before the change lands.
+        const transition = action === pitch || action === 'Topic' || action === record.topic;
+        await vo[input](transition ? { ...options, capture: true } : options);
+      }
       sent = true;
       item = await vo.itemText();
       phrase = await vo.lastSpokenPhrase();

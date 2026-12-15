@@ -93,3 +93,12 @@ test('allow region context before the exact button, stopping at the next heading
   await assert.rejects(openPitch(other.reader), /Left the journal/);
   assert.deepEqual(other.commands, ['Tab', 'Tab']);
 });
+
+test('a silent load permits only one focus check before heading navigation', async () => {
+  const ready = sequence('', 'Home, document, focused', journal, opener, dialog);
+  await openPitch(ready.reader);
+  assert.deepEqual(ready.commands, ['reportCurrentFocus', 'nextHeading', 'Tab', 'Enter Pitch a storm story']);
+  const silent = sequence('', '');
+  await assert.rejects(openPitch(silent.reader), /Missing NVDA cue/);
+  assert.deepEqual(silent.commands, ['reportCurrentFocus']);
+});

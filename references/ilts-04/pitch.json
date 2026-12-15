@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "journey": {
+    "id": "pitch",
+    "revision": 1,
+    "start": {
+      "url": "https://ilovethunderstorms.com/",
+      "conditions": [
+        "Fresh browser session",
+        "Guest, signed out"
+      ]
+    },
+    "variables": {
+      "topic": {
+        "value": "Media request"
+      }
+    },
+    "steps": [
+      {
+        "id": "prepare",
+        "use": {
+          "id": "prepare-pitch",
+          "revision": 1
+        },
+        "with": {
+          "choice": {
+            "ref": "topic"
+          }
+        }
+      },
+      {
+        "id": "cancel",
+        "action": "Activate",
+        "target": "Cancel in the story pitch dialog",
+        "outcome": "The story pitch dialog is closed"
+      }
+    ],
+    "stop": {
+      "after": "cancel",
+      "forbid": [
+        "Submit a pitch"
+      ]
+    }
+  },
+  "sequences": [
+    {
+      "id": "prepare-pitch",
+      "revision": 1,
+      "inputs": [
+        "choice"
+      ],
+      "steps": [
+        {
+          "id": "open",
+          "action": "Activate",
+          "target": "Pitch a storm story on the homepage",
+          "outcome": "The story pitch dialog is open"
+        },
+        {
+          "id": "choose",
+          "action": "Change selection",
+          "target": "Topic in the story pitch dialog",
+          "value": {
+            "ref": "choice"
+          },
+          "outcome": "The selected topic has changed to the supplied value"
+        }
+      ]
+    }
+  ]
+}

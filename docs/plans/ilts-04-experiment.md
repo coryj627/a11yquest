@@ -75,6 +75,8 @@ Keep these local files private. Even a public page snapshot may include unrelate
 
 [Issue #8](https://github.com/coryj627/a11yquest/issues/8) covers the [native VoiceOver script, prepared macOS host and results](ilts-04-voiceover.md). [Issue #9](https://github.com/coryj627/a11yquest/issues/9) covers the [native NVDA script, prepared Windows host and results](ilts-04-nvda.md). Each native reader has separate opt-in commands for a dedicated desktop.
 
+[Issue #10](https://github.com/coryj627/a11yquest/issues/10) covers the [portable archives, recipient instructions and independent verification](ilts-04-export.md).
+
 ### Repeat the authoring trial
 
 1. For the original planning trial use the [pinned reference script](https://github.com/coryj627/a11yquest/blob/466a76f36fe80ea6ca5d5389ba86ddc72af9ede1/references/ilts-04/story-pitch.spec.js). The current script takes its topic from the replay project. Review the [screened observations](../../references/ilts-04/observations.md) against the reference and its six checkpoints. The published summary is sufficient for repeating this planning exercise without visiting the site. For new evidence, verify the script fingerprint and revision, check all attempts and screen a new summary. Never silently combine series.

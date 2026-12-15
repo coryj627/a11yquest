@@ -69,7 +69,7 @@ export const test = base.extend({
       events,
     };
 
-    const files = ['evidence.js', 'playwright.config.js', 'package-lock.json'];
+    const files = ['evidence.js', 'playwright.config.js', 'revisions.js', 'pitch.json', 'package-lock.json'];
     if (target === 'virtual') files.push('virtual-route.js', 'virtual-reader.js');
     if (target === 'voiceover' || target === 'nvda') {
       files.push(`${target}-route.js`, `${target}-reader.js`, `playwright.${target}.config.js`);

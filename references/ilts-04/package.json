@@ -13,7 +13,9 @@
     "voiceover": "playwright test --config=playwright.voiceover.config.js",
     "check:voiceover": "node --test voiceover-reader.test.js",
     "nvda": "playwright test --config=playwright.nvda.config.js",
-    "check:nvda": "node --test nvda-reader.test.js"
+    "check:nvda": "node --test nvda-reader.test.js",
+    "export": "node export/build.js",
+    "check:export": "node --test export/build.test.js"
   },
   "devDependencies": {
     "@guidepup/guidepup": "0.41.0",

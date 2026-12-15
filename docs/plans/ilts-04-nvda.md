@@ -56,7 +56,7 @@ The [generated route](../../references/ilts-04/nvda-route.js) uses [NVDA speech 
 
 The script allows up to 16 heading moves, ten button-search moves, eight moves to Topic and six option moves. It stops on missing or conflicting evidence, departure from the search area or exhaustion. Repeated speech alone cannot identify a loop. Browser guards block text entry, form submission and unexpected button clicks. They cannot predict arbitrary site JavaScript. Recheck the route and permissions if the application changes.
 
-[Guidepup NVDA](https://www.guidepup.dev/docs/api/class-nvda) exposes the same data for item text and last spoken phrase. Independent cursor position is marked missing throughout. Heading moves use initial capture. Other commands use full capture. The browser-only final sample deliberately requests no speech. These samples cannot prove audible playback or establish an accessibility defect.
+[Guidepup NVDA](https://www.guidepup.dev/docs/api/class-nvda) exposes the same data for item text and last spoken phrase. Independent cursor position is marked missing throughout. The [portable runner](ilts-04-export.md) requests one focus report if the homepage load has no speech. It stops if that report is also missing. Heading moves use initial capture. Other commands use full capture. The browser-only final sample deliberately requests no speech. These samples cannot prove audible playback or establish an accessibility defect.
 
 ## Trial conditions
 
