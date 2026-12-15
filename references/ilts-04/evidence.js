@@ -71,8 +71,8 @@ export const test = base.extend({
 
     const files = ['evidence.js', 'playwright.config.js', 'package-lock.json'];
     if (target === 'virtual') files.push('virtual-route.js', 'virtual-reader.js');
-    if (target === 'voiceover') {
-      files.push('voiceover-route.js', 'voiceover-reader.js', 'playwright.voiceover.config.js');
+    if (target === 'voiceover' || target === 'nvda') {
+      files.push(`${target}-route.js`, `${target}-reader.js`, `playwright.${target}.config.js`);
     }
     run.dependencies = {};
     for (const file of files) {
