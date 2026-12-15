@@ -7,7 +7,15 @@ const start = new Date(process.env.ILTS04_STARTED_AT);
 const run = `results/${start.toISOString().replaceAll(':', '-')}`;
 
 export default defineConfig({
-  testMatch: 'story-pitch.spec.js',
+  projects: [
+    { revision: 1, topic: 'Media request' },
+    { revision: 2, topic: 'Product question', parent: 1 },
+  ].flatMap(journey => [
+    { name: `browser-${journey.revision}`, testMatch: 'story-pitch.spec.js',
+      metadata: { ...journey, target: 'playwright' } },
+    { name: `virtual-${journey.revision}`, testMatch: 'virtual.spec.js',
+      metadata: { ...journey, target: 'virtual' } },
+  ]),
   workers: 1,
   retries: 0,
   use: {

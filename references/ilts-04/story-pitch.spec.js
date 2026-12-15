@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from './evidence.js';
 
-test('ILTS-04: Change the story pitch topic and cancel', async ({ page, checkpoint }) => {
+test('ILTS-04: Change the story pitch topic and cancel', async ({ page, checkpoint }, info) => {
   const home = 'https://ilovethunderstorms.com/';
   const pitch = page.getByRole('button', { name: 'Pitch a storm story', exact: true });
   const dialog = page.getByRole('dialog');
@@ -24,7 +24,7 @@ test('ILTS-04: Change the story pitch topic and cancel', async ({ page, checkpoi
 
   await test.step('prepare/choose', async () => {
     const topic = dialog.getByRole('combobox', { name: 'Topic', exact: true });
-    const option = { name: 'Media request', exact: true };
+    const option = { name: info.project.metadata.topic, exact: true };
 
     await expect(topic.getByRole('option', { ...option, selected: false })).toHaveCount(1);
     await topic.selectOption({ label: option.name });

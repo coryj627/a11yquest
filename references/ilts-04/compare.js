@@ -12,7 +12,14 @@ const runs = readdirSync(artifacts, { withFileTypes: true })
   .map(entry => JSON.parse(readFileSync(join(artifacts, entry.name, 'evidence.json'), 'utf8')))
   .sort((a, b) => a.run - b.run);
 
-if (runs.length !== report.config.projects[0].repeatEach || report.stats.expected !== runs.length
+// Playwright lists unselected projects too, with their default repeat count.
+// Older single-project evidence predates named projects.
+const projects = report.config.projects;
+const name = runs[0]?.project;
+const project = name === undefined && projects.length === 1
+  ? projects[0] : projects.find(p => p.name === name);
+if (!project || runs.some(run => run.project !== name)
+    || runs.length !== project.repeatEach || report.stats.expected !== runs.length
     || report.errors.length || report.stats.unexpected || report.stats.flaky || report.stats.skipped) {
   throw new Error('Incomplete replay series. Inspect the individual results in report.json.');
 }

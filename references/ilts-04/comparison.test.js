@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempDisposable, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compare } from './comparison.js';
@@ -51,6 +55,8 @@ test('incomplete or mismatched replays cannot be reported as equal', () => {
     r => { r.attempt++; },
     r => { r.series = 'other'; },
     r => { r.scriptSha256 = 'repaired'; },
+    r => { r.topic = 'Product question'; },
+    r => { r.dependencies = { config: 'changed' }; },
     r => { r.journeyStatus = 'failed'; },
     r => { r.events[1].domFocus = { state: 'missing', reason: 'Unavailable' }; },
     r => { r.events[2].readerPosition = r.events[2].domFocus; },
@@ -60,4 +66,21 @@ test('incomplete or mismatched replays cannot be reported as equal', () => {
     change(second);
     assert.throws(() => compare([replay(1), second]), String(change));
   }
+});
+
+test('the offline CLI checks the selected revision’s repeat count', async t => {
+  const directory = await mkdtempDisposable(join(tmpdir(), 'ilts-04-'));
+  t.after(() => directory.remove());
+  const projects = [{ name: 'browser-1', repeatEach: 1 }, { name: 'browser-2', repeatEach: 3 }];
+  await writeFile(join(directory.path, 'report.json'), JSON.stringify({
+    config: { projects }, stats: { expected: 3 }, errors: [],
+  }));
+  for (let n = 1; n <= 3; n++) {
+    const dir = join(directory.path, 'artifacts', String(n));
+    await mkdir(dir, { recursive: true });
+    const data = { ...replay(n), project: 'browser-2', journey: { id: 'pitch', revision: 2 } };
+    await writeFile(join(dir, 'evidence.json'), JSON.stringify(data));
+  }
+  const output = execFileSync(process.execPath, [join(import.meta.dirname, 'compare.js'), directory.path]);
+  assert.match(output.toString(), /Replay 3: .*no differences/);
 });

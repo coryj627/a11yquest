@@ -29,6 +29,9 @@ export function compare(runs) {
     for (const key of ['format', 'series', 'scriptSha256', 'journey', 'target', 'environment', 'sources']) {
       if (!run[key] || !isDeepStrictEqual(run[key], baseline[key])) throw new Error(`Different ${key}.`);
     }
+    if (run.topic !== baseline.topic || !isDeepStrictEqual(run.dependencies, baseline.dependencies)) {
+      throw new Error('Different topic or dependencies.');
+    }
     if (run.run !== index + 1 || run.attempt !== 1 || run.journeyStatus !== 'passed'
         || run.events.length !== checkpoints.length) {
       throw new Error(`Expected complete, unretried replay ${index + 1}.`);
