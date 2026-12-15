@@ -1,0 +1,4 @@
+interface:
+  display_name: "a11yQuest Reader Planner"
+  short_description: "Plan a screen reader journey from browser evidence"
+  default_prompt: "Use $a11yquest-reader-plan to turn my approved task, Playwright reference, and screened observations into a navigation plan and manual steps."

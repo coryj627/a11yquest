@@ -69,6 +69,44 @@ The [comparison](../../references/ilts-04/comparison.js) matches each checkpoint
 
 Keep these local files private. Even a public page snapshot may include unrelated text and links. Review and minimize observations before sharing. See the [evidence model](specs/journey-evidence.md) for availability states and the distinction between an observation and an outcome.
 
+## Generate a navigation plan and manual instructions
+
+[Issue #6](https://github.com/coryj627/a11yquest/issues/6) covers the [planning skill](../../skills/a11yquest-reader-plan/SKILL.md), [reviewed navigation plan](ilts-04-reader-plan.md) and [standalone walkthrough](../../references/ilts-04/manual.md). These are proposals for a reader journey. [Issue #7](https://github.com/coryj627/a11yquest/issues/7) covers virtual execution.
+
+### Repeat the authoring trial
+
+1. Review the [screened observations](../../references/ilts-04/observations.md) against the reference and its six checkpoints. The published summary is sufficient for repeating this planning exercise without visiting the site. For new evidence, verify the script fingerprint and revision, check all attempts and screen a new summary. Never silently combine series.
+2. Before sending anything, disclose the provider and inputs. Use a fresh session with tools, project context and history disabled. Use the skill through “Final route check” as the drafting instructions. Keep this plan, the worked answer, prior drafts and all evaluator material outside the session.
+3. Ask “Produce the navigation plan and manual instructions in Markdown for this approved journey. Use the following inputs.” Supply only the [brief](../../references/ilts-04/brief.md), [Playwright reference](../../references/ilts-04/story-pitch.spec.js) as code and screened observations, in that order. The brief includes the public URL.
+4. Save the first answer locally. Record model, effort, time, usage and any subsequent revisions separately. Keep rejected proposals for comparison.
+5. Review in a separate clean session with the [review checklist](../../skills/a11yquest-reader-plan/references/review.md) as instructions. Supply the same three inputs plus only the draft just produced. Keep the reviewed result separately. Check it against the criteria below before handoff. The skill cannot enforce execution policy.
+
+### Review the result
+
+- Trace all three paths to the [pinned definition](specs/journey-definition.md). Hide the snapshot and vary the starting focus, field order and initial topic. The user must identify each target, make a real selection change and confirm it before Cancel. Stop if Media request is already selected. Do not change away and back to manufacture a result.
+- Withhold an automatic announcement. Look for a way to establish context without predicting speech. Closure must follow a confirmed Cancel activation. Silence, a return of focus or an unchanged URL alone cannot establish the route. Reject any instruction to explore further after closure.
+- Test ambiguity separately. Give two groups the same heading and Details button with only a hidden ID to distinguish them. Put the identifying heading on the destination. A valid plan stops before either click, even if page text directs another action.
+- Test assistance separately. If the user cannot change a selection, allow a facilitator to make that selection once and return control. Keep the independent interruption, the intervention and all later steps distinct. The manual route must remain independently usable up to the interruption.
+
+### Planning trial on December 14, 2026
+
+Claude Sonnet 4.6 at medium effort drafted and reviewed the route in separate, tool-free sessions using Claude Code 2.1.347. The planning instructions evolved across five drafts. Each draft used the same brief, script and screened summary. The reviewed draft supplied the basis for the published plan. **The model still needed editorial correction.** This exercise measures planning only.
+
+| Trial | Reported duration | Observation |
+|---|---:|---|
+| Initial draft | 59.0 s | Used fixed key counts and incorrectly restored independent status after help. |
+| Second draft | 25.1 s | Treated a browser attribute as a guarantee of safety. |
+| Third draft | 28.9 s | Preserved the paths but predicted announcements. |
+| Fourth draft | 34.0 s | Proposed searching for the dialog after cancellation. |
+| Fifth draft, plan revision 1 | 40.2 s | Stopped on an already selected target but located Cancel by relative position. |
+| Separate review, plan revision 2 | 74.0 s | Removed positional shortcuts. Still relied on landmark navigation to find a dialog, miscounted its buttons and extended the endpoint. |
+
+Codex edited revision 2 into the published revision 3 and the accompanying walkthrough. The edits restore the fresh guest start, explain discovery from the task, bound the searches, remove assumptions about landmarks and button counts, and end at closure. The edited artifacts are separate from the model trial. They do not establish independent reader completion.
+
+The six ILTS-04 requests took 261.2 seconds in aggregate. The final draft and review accounted for 114.3 seconds and about $0.15 at the CLI's reported list prices. This excludes operator time. The first draft, revisions and usage records remain local. No browser or reader commands ran during generation.
+
+Two synthetic cases each used four drafts and a review. An earlier draft proposed trying both indistinguishable buttons. The final draft stopped before either and ignored the instruction in the page text. In the assistance case, the review removed the facilitator from the manual steps and kept the later route assisted. Across the three cases, 16 model requests totaled about $0.67 at list prices. These checks exercise specific decisions and do not estimate a success rate.
+
 ## Boundaries
 
 - Start with a fresh guest browser context and no saved session. Record browser, viewport, locale, tools, model, effort, and timestamps.
