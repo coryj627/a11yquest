@@ -1,0 +1,12 @@
+{
+  "name": "a11yquest-ilts-04",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "replay": "playwright test --repeat-each=3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}
