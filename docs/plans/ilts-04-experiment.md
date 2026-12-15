@@ -37,6 +37,38 @@ Each invocation writes a separate local `results/<UTC timestamp>/report.json` wi
 
 For a generation trial, provide the [task brief](../../references/ilts-04/brief.md) and [reference script](../../references/ilts-04/story-pitch.spec.js) alongside the public URL and approved browser observations. Keep this plan and evaluator notes separate. The three step names match the [pinned journey paths](specs/journey-definition.md). Browser replay alone makes no claim about screen reader behavior.
 
+## Inspect and compare browser evidence
+
+[Issue #5](https://github.com/coryj627/a11yquest/issues/5) adds a [Playwright fixture](../../references/ilts-04/evidence.js) to the reference. No separate service or API key is required. Each attempt writes `artifacts/<test directory>/evidence.json` beneath the results directory printed by the runner. The file records the journey revision, script fingerprint, environment, replay and attempt numbers, and ordered observations.
+
+| Checkpoint | When the browser is sampled |
+|---|---|
+| `homepage` | The requested homepage URL is confirmed. |
+| `entry` | The story pitch button is visible, before activation. |
+| `dialog` | After opening and checking the dialog, including a failed visibility or name check. |
+| `selection` | Immediately after selecting Media request, before verifying the result. |
+| `cancellation` | Immediately after the Cancel click returns. |
+| `final` | Closure, the homepage URL, and the returning trigger are confirmed. |
+
+The checkpoint name identifies when the observation was taken. A recorded action alone does not establish its effect. Compare the selected options at `dialog` and `selection`. Use the final checks to establish closure. On an ordinary assertion failure the fixture saves the checkpoints reached so far. Consult the Playwright report for the failed action or assertion.
+
+### Compare a replay series
+
+From `references/ilts-04/`, run `npm run replay` and copy the results directory printed for that invocation. Substitute it for the example path below. Both comparison and unit checks run offline.
+
+```sh
+npm run compare -- results/2026-12-15T02-28-17.596Z
+npm run check
+```
+
+The [comparison](../../references/ilts-04/comparison.js) matches each checkpoint against replay 1 within that series. It lists changed field names without printing page content. It rejects incomplete, retried, or incompatible runs. Keep the separate first attempt for review. Never merge evidence from a repaired script into an earlier series.
+
+- **Page and controls.** Playwright's ARIA snapshot retains headings, landmarks, and control context. Chromium's accessibility tree supplies a separate list of computed control names, roles, and states. Skip internal node IDs. A live weather update may change the page snapshot while the controls stay the same. Inspect the relevant region before interpreting a difference.
+- **Focus and reader signals.** Sample the main document's active element separately. Concurrent browser reads are not atomic. Focus can move between dialog opening and selection. Preserve each reading without waiting for an assumed focus target. Reader position and speech are `notApplicable` on this browser-only journey. An unavailable browser or focus reading is `missing` and makes the capture incomplete.
+- **Cost and timing.** Capture time sums the elapsed time of the six browser reads in milliseconds. It excludes setup, actions, assertions, and writing the file. Compare the reported URL path and origin, title, ARIA snapshot, controls, DOM focus, and commands. Exclude timestamps, replay numbers, and timings from equality checks. A timing difference alone does not indicate a changed journey.
+
+Keep these local files private. Even a public page snapshot may include unrelated text and links. Review and minimize observations before sharing. See the [evidence model](specs/journey-evidence.md) for availability states and the distinction between an observation and an outcome.
+
 ## Boundaries
 
 - Start with a fresh guest browser context and no saved session. Record browser, viewport, locale, tools, model, effort, and timestamps.

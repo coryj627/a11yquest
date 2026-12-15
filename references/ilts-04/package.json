@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "replay": "playwright test --repeat-each=3"
+    "replay": "playwright test --repeat-each=3",
+    "compare": "node compare.js",
+    "check": "node --test comparison.test.js"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0"
