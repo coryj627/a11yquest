@@ -24,7 +24,7 @@ A useful result answers three questions. What did the author ask for? What happe
 
 Projects group websites, environments, shared test data, journeys, and execution history. A single journey can be exported separately.
 
-The **versioned, framework-independent journey definition** is authoritative for intent. It describes starting conditions, required steps, target identities, variable references, acceptable alternatives, observable outcomes, and stopping conditions. Store the source brief and clarifications alongside it. Generated code and recorded observations can change independently of the intent.
+The **[versioned, framework-independent journey definition](specs/journey-definition.md)** is authoritative for intent. It describes starting conditions, required steps, target identities, variable references, acceptable alternatives, observable outcomes, and stopping conditions. Store the source brief and clarifications alongside it. Generated code and recorded observations can change independently of the intent.
 
 Authors can define reusable sequences. Each journey pins the exact revision of each sequence it uses. Updating a shared sequence leaves existing journeys intact until the author accepts an update. Automatic suggestions for reuse come later.
 
