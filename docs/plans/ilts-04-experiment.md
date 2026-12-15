@@ -73,7 +73,7 @@ Keep these local files private. Even a public page snapshot may include unrelate
 
 [Issue #6](https://github.com/coryj627/a11yquest/issues/6) covers the [planning skill](../../skills/a11yquest-reader-plan/SKILL.md), [reviewed navigation plan](ilts-04-reader-plan.md) and [standalone walkthrough](../../references/ilts-04/manual.md). These are proposals for a reader journey. [Issue #7](https://github.com/coryj627/a11yquest/issues/7) covers [virtual replay, the Product question revision and measured outcomes](ilts-04-virtual-replay.md).
 
-[Issue #8](https://github.com/coryj627/a11yquest/issues/8) covers the [native VoiceOver script, prepared macOS host and results](ilts-04-voiceover.md). Use its opt-in commands for a dedicated desktop.
+[Issue #8](https://github.com/coryj627/a11yquest/issues/8) covers the [native VoiceOver script, prepared macOS host and results](ilts-04-voiceover.md). [Issue #9](https://github.com/coryj627/a11yquest/issues/9) covers the [native NVDA script, prepared Windows host and results](ilts-04-nvda.md). Each native reader has separate opt-in commands for a dedicated desktop.
 
 ### Repeat the authoring trial
 
