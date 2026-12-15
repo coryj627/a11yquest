@@ -29,7 +29,7 @@ The five milestones below group the 17 planned deliverables. Each link opens its
 
 ### [End-to-end authoring](https://github.com/coryj627/a11yquest/milestone/4)
 
-11. [#11 — Implement guided and autonomous interviewing with journey review](https://github.com/coryj627/a11yquest/issues/11)
+11. [#11 — Implement guided and autonomous interviewing with journey review](https://github.com/coryj627/a11yquest/issues/11) · [Interview plan and verification](journey-interview.md)
 12. [#12 — Generate and validate Playwright journeys from approved intent](https://github.com/coryj627/a11yquest/issues/12)
 13. [#13 — Enforce privacy, execution permissions, and bounded recovery across the workflow](https://github.com/coryj627/a11yquest/issues/13)
 14. [#14 — Support designated test accounts and project-level environment settings](https://github.com/coryj627/a11yquest/issues/14)

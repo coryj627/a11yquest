@@ -1,0 +1,4 @@
+interface:
+  display_name: "a11yQuest Journey Interview"
+  short_description: "Describe and review a website task in everyday language"
+  default_prompt: "Use $a11yquest-interview to turn my website task into a journey I can review before any scripts are generated."
