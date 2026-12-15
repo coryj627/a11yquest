@@ -12,6 +12,8 @@ A useful result answers three questions. What did the author ask for? What happe
 
 ## Authoring and review
 
+The [interview plan](journey-interview.md) covers the first three steps and the boundary between authoring and execution.
+
 1. Accept a URL and either a goal or numbered tasks. Honor explicit control choices, routes, values, and stopping points. Accept optional images with an equivalent text path. Never require a screenshot.
 2. Explore the live site within the permitted environment and action boundaries. Ask only about material ambiguities or missing values. Offer guided, step-by-step collaboration.
 3. Present the interpreted journey, starting conditions, data, assumptions, and stopping point in ordinary language. Require review by default before generating scripts. An optional mode requests review only for material assumptions. Permission to take a consequential action is always separate.
