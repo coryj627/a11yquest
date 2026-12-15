@@ -3,12 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test",
-    "replay": "playwright test --repeat-each=3",
+    "test": "playwright test --project=browser-1",
+    "replay": "playwright test --project=browser-1 --repeat-each=3",
+    "trial": "playwright test",
+    "series": "playwright test --repeat-each=3",
     "compare": "node compare.js",
-    "check": "node --test comparison.test.js"
+    "check": "node --test comparison.test.js",
+    "check:reader": "node --test virtual-reader.test.js"
   },
   "devDependencies": {
+    "@guidepup/virtual-screen-reader": "0.33.0",
     "@playwright/test": "1.66.0"
   }
 }

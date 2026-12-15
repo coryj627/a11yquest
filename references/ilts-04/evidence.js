@@ -47,14 +47,15 @@ function observation(result, reason) {
 }
 
 export const test = base.extend({
-  checkpoint: async ({ page, browser }, use, info) => {
+  record: async ({ page, browser }, use, info) => {
     const start = performance.now();
     const events = [];
-    const session = await page.context().newCDPSession(page);
+    const { target, revision, topic, parent } = info.project.metadata;
     const run = {
       format: 1, series: process.env.ILTS04_STARTED_AT,
       scriptSha256: createHash('sha256').update(await readFile(info.file)).digest('hex'),
-      journey: { id: 'pitch', revision: 1 }, target: 'playwright',
+      journey: { id: 'pitch', revision }, target, topic, parent,
+      sequence: 'prepare-pitch@1', modelCalls: 0, project: info.project.name,
       run: info.repeatEachIndex + 1, attempt: info.retry + 1,
       startedAt: new Date().toISOString(),
       environment: {
@@ -68,27 +69,28 @@ export const test = base.extend({
       events,
     };
 
-    await use(async (step, checkpoint, input) => {
-      const before = performance.now();
-      const [state, focus] = await Promise.allSettled([
-        browserState(page, session), page.evaluate(domFocus),
-      ]);
-      const ordinal = events.length + 1;
-      events.push({
-        ordinal, step, checkpoint, elapsedMs: before - start,
-        captureMs: performance.now() - before,
-        phase: 'unassisted', source: 'Playwright / Chromium',
-        browserState: observation(state, 'Browser snapshot unavailable'),
-        domFocus: observation(focus, 'Active element unavailable'),
-        readerPosition: noReader, readerOutput: noReader,
-        commands: { state: 'observed', value: input ? [{
-          id: ordinal, actor: 'Playwright', strategy: 'browser', input, dispatch: 'sent',
-        }] : [] },
-      });
-    });
-
+    const files = ['evidence.js', 'playwright.config.js', 'package-lock.json'];
+    if (target === 'virtual') files.push('virtual-route.js', 'virtual-reader.js');
+    run.dependencies = {};
+    for (const file of files) {
+      const content = await readFile(new URL(file, import.meta.url));
+      run.dependencies[file] = createHash('sha256').update(content).digest('hex');
+    }
+    run.elapsed = () => performance.now() - start;
+    await use(run);
+    run.elapsedMs = run.elapsed();
+    run.commandCount = events.reduce((n, e) => n + e.commands.value.length, 0);
     // Fixture teardown runs on assertion failures too. Preserve the observed prefix.
-    run.journeyStatus = info.status;
+    run.harnessStatus = info.status;
+    if (target === 'playwright') {
+      run.journeyStatus = info.status;
+      run.unassisted = { outcome: info.status === 'passed' ? 'completed' : 'indeterminate' };
+    }
+    if (target === 'virtual') {
+      console.log(`${run.project} replay ${run.run}: ${run.unassisted?.outcome ?? 'indeterminate'}` +
+        ` / ${run.commandCount} commands / ${run.elapsedMs.toFixed(0)} ms` +
+        (run.continuation ? ` / assisted route: ${run.continuation.routeOutcome}` : ''));
+    }
     await writeFile(info.outputPath('evidence.json'), JSON.stringify(run, null, 2));
     if (events.some(e => e.browserState.state === 'missing' || e.domFocus.state === 'missing')) {
       throw new Error('Incomplete browser evidence. See evidence.json for missing observations.');
@@ -97,5 +99,31 @@ export const test = base.extend({
       const directory = relative(process.cwd(), dirname(info.project.outputDir));
       console.log(`ILTS-04 results: ${directory}`);
     }
+  },
+
+  checkpoint: async ({ page, record }, use) => {
+    const session = await page.context().newCDPSession(page);
+    const { events } = record;
+    await use(async (step, checkpoint, input, reading = {}) => {
+      const before = performance.now();
+      const [state, focus] = await Promise.allSettled([
+        browserState(page, session), page.evaluate(domFocus),
+      ]);
+      const ordinal = events.length + 1;
+      events.push({
+        ordinal, step, checkpoint, elapsedMs: record.elapsed(),
+        captureMs: performance.now() - before,
+        phase: reading.phase ?? 'unassisted',
+        source: reading.position ? 'Guidepup / Chromium' : 'Playwright / Chromium',
+        browserState: observation(state, 'Browser snapshot unavailable'),
+        domFocus: observation(focus, 'Active element unavailable'),
+        readerPosition: reading.position ?? noReader, readerOutput: reading.output ?? noReader,
+        commands: { state: 'observed', value: input ? [{
+          id: ordinal, actor: reading.actor ?? 'Playwright', strategy: reading.strategy ?? 'browser',
+          input, dispatch: reading.dispatch ?? 'sent',
+        }] : [] },
+      });
+      return events.at(-1);
+    });
   },
 });
