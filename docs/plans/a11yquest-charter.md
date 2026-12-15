@@ -42,7 +42,7 @@ Capture browser semantics, DOM focus, reader position, commands, and raw output 
 
 Report progress and raw measurements, including command counts, retries, strategy changes, and assistance. Keep the first attempt and original transcript. A task outcome describes what happened on this run. Defect attribution, WCAG assessment, usability scoring, and judgments about expected speech belong to future work.
 
-Use these provisional outcomes and refine them through testing.
+Use the [evidence model](specs/journey-evidence.md) to distinguish first attempts, assisted continuations, and retries. Refine these provisional outcomes through testing.
 
 - **Completed.** The planned strategy reached the requested state.
 - **Completed with alternative navigation.** Another discoverable strategy preserved all required steps and reached the requested state independently.

@@ -94,7 +94,7 @@ In format 1, a package contains one `journey` and a `sequences` array, empty whe
 
 For ILTS-04 the required path is `prepare/open`, `prepare/choose`, then `cancel`. The selected topic must be observed **before** Cancel. Escape and Close cannot substitute for activating Cancel. A closed dialog alone cannot establish that the author’s requested journey occurred.
 
-Use the full path of call IDs followed by the action ID to distinguish repeated uses of the same sequence. Reserve `/` as the separator in step paths. A run can refer to the exact journey revision and expanded path. [Issue #3](https://github.com/coryj627/a11yquest/issues/3) defines the separate evidence model.
+Use the full path of call IDs followed by the action ID to distinguish repeated uses of the same sequence. Reserve `/` as the separator in step paths. A run can refer to the exact journey revision and expanded path. The [evidence model](journey-evidence.md) describes how runs reference these paths.
 
 ## What changes when a sequence is updated
 

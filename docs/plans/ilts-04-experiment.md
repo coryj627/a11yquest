@@ -21,7 +21,9 @@ The first experiment isolates navigation planning and execution. Automated inter
 
 ## Evaluator notes
 
-An exploratory Playwright interaction opened the dialog, changed the selected topic, and canceled. The browser showed focus on First name after opening and on the triggering button after cancellation. These observations are useful for comparison. They do not establish what a virtual or native reader announces.
+An exploratory Playwright interaction opened the dialog, changed the selected topic, and canceled. The browser showed focus on First name after opening and on the triggering button after cancellation. These browser observations do not establish what a virtual or native reader announces.
+
+Use the [evidence model](specs/journey-evidence.md) to record each checkpoint and distinguish missing readings from data withheld in an export.
 
 | Checkpoint | Evidence to retain |
 |---|---|
