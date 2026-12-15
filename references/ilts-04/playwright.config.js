@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import revisions from './revisions.js';
 
 // Workers reload this file. Inherit one start time so traces stay with their
 // report and Playwright only cleans the current invocation's artifacts.
@@ -7,10 +8,7 @@ const start = new Date(process.env.ILTS04_STARTED_AT);
 const run = `results/${start.toISOString().replaceAll(':', '-')}`;
 
 export default defineConfig({
-  projects: [
-    { revision: 1, topic: 'Media request' },
-    { revision: 2, topic: 'Product question', parent: 1 },
-  ].flatMap(journey => [
+  projects: revisions.flatMap(journey => [
     { name: `browser-${journey.revision}`, testMatch: 'story-pitch.spec.js',
       metadata: { ...journey, target: 'playwright' } },
     { name: `virtual-${journey.revision}`, testMatch: 'virtual.spec.js',

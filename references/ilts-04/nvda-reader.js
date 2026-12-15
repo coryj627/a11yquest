@@ -20,6 +20,9 @@ export function createReader(initial, command) {
   async function find(role, name) {
     const input = { heading: 'nextHeading', button: 'Tab', comboBox: 'Tab', option: 'ArrowDown' }[role];
     target = undefined;
+    // A cold start can miss the first announcement. Ask for the current
+    // focus once before navigating, preserving the missing load observation.
+    if (role === 'heading' && !phrase) await move('reportCurrentFocus', 'check initial context');
     for (let count = 0; count <= limits[role]; count++) {
       if (!phrase) stop('Missing NVDA cue during ' + role + ' search');
       if (/^no next heading|^out of dialog/i.test(phrase)) stop('Left the search area');

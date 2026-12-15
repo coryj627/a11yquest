@@ -50,7 +50,7 @@ The [route](../../references/ilts-04/voiceover-route.js) uses the [reader adapte
 
 The guard checks the foreground application, URL and focused control, limits button clicks and suppresses form submission. It cannot guarantee how arbitrary site JavaScript will behave. Review authorization again if the site changes. The matching rules are specific to the observed English controls. A missing or ambiguous cue can stop the run.
 
-Preserve the Guidepup item text and phrase as returned, including repeated cues. Missing text or an empty phrase is marked missing. Guidepup samples the initial phrase for most commands and waits for fuller output on page load and dialog entry. This is a sampled transcript. It cannot establish audible playback or capture every announcement. The local files may include desktop or account context, especially on startup. Keep raw evidence private and out of issues, model inputs and exports. Follow the [evidence specification](specs/journey-evidence.md).
+Preserve the Guidepup item text and phrase as returned, including repeated cues. Missing text or an empty phrase is marked missing. The source trial used initial capture for most commands and fuller output for page load and dialog entry. The [portable runner](ilts-04-export.md) also requests full capture when opening Topic and committing a choice. This is a sampled transcript. It cannot establish audible playback or capture every announcement. The local files may include desktop or account context, especially on startup. Keep raw evidence private and out of issues, model inputs and exports. Follow the [evidence specification](specs/journey-evidence.md).
 
 ## Authoring and validation
 
