@@ -63,7 +63,7 @@ A successful Playwright test means the test harness finished recording. **Read t
 
 The [generated route](../../references/ilts-04/virtual-route.js) uses only reader actions. The [adapter](../../references/ilts-04/virtual-reader.js) loads the locked [Guidepup Virtual Screen Reader](https://github.com/guidepup/virtual-screen-reader) browser module locally. It uses Guidepup heading navigation, sequential reading, default activation and Tab. The adapter matches the reader's role token and item text because the public API exposes these cues separately from browser locators. This English-language prototype depends on the pinned reader's output format. It does not score speech.
 
-Each search checks the current item and stops at a boundary, repeated named cue or 24 movements. Dialog entry needs an observed dialog cue. A late announcement can be captured for up to 1.5 seconds. Browser checks can veto a mismatched activation. They cannot identify an undiscovered target for the user. The click guard reduces accidental activation risk on this reference page. It cannot guarantee what arbitrary site scripts will do.
+Each search checks the current item and stops at a recognized boundary or 24 movements. Identical phrases can describe different items. Without a distinct boundary the reader may wrap before reaching the movement limit. Dialog entry needs an observed dialog cue. A late announcement can be captured for up to 1.5 seconds. Browser checks can veto a mismatched activation. They cannot identify an undiscovered target for the user. The click guard reduces accidental activation risk on this reference page. It cannot guarantee what arbitrary site scripts will do.
 
 ## Trial results on December 14, 2026
 
@@ -72,11 +72,11 @@ Node.js 24.19.0, Playwright 1.66.0, Chromium 160.0.8195.19, Guidepup Virtual Scr
 | Project and mode | First | Replay 1 | Replay 2 | Replay 3 | Commands per replay | Outcome on all three |
 |---|---:|---:|---:|---:|---:|---|
 | Browser 1 | 567 | 481 | 451 | 503 | 4 | Completed |
-| Virtual 1 | 401 | 467 | 591 | 493 | 21 | Indeterminate at Topic |
+| Virtual 1 | 792 | 509 | 455 | 466 | 21 | Indeterminate at Topic |
 | Browser 2 | 453 | 553 | 353 | 500 | 4 | Completed |
-| Virtual 2 | 555 | 539 | 424 | 499 | 25 | Indeterminate at Topic |
-| Virtual 1 with assistance | Separate diagnostic | 544 | 535 | 483 | 26 | Partially blocked |
-| Virtual 2 with assistance | Separate diagnostic | 684 | 618 | 603 | 30 | Partially blocked |
+| Virtual 2 | 555 | 539 | 550 | 518 | 25 | Indeterminate at Topic |
+| Virtual 1 with assistance | Separate diagnostic | 530 | 492 | 454 | 26 | Partially blocked |
+| Virtual 2 with assistance | Separate diagnostic | 481 | 537 | 582 | 30 | Partially blocked |
 
 The first standard attempts had the same outcomes as their respective replays. The original browser default was checked again after both series and changed Topic to Media request in 431 ms. The browser comparison found a difference in sampled focus on dialog entry in revision 1 replay 2. The selection, cancellation and closure matched. Revision 2 browser checkpoints matched across all three replays.
 
@@ -90,4 +90,4 @@ In assisted runs, the immediate reader item still contained the old value after 
 
 Claude Sonnet 4.6 at medium effort generated a route draft in one isolated request lasting 16.1 seconds, about $0.027 at reported list prices. Inputs were the published brief, [original reference](https://github.com/coryj627/a11yquest/blob/466a76f36fe80ea6ca5d5389ba86ddc72af9ede1/references/ilts-04/story-pitch.spec.js), screened observations, reviewed plan and reader interface. Codex removed a redundant heading requirement, duplicate reads and a dialog query after Cancel, and implemented the execution and recording code. The topic edit reused that script. All replays used zero model calls.
 
-The first development run stopped at the unchanged selection. An early assisted diagnostic mistook a repeated paragraph announcement for a loop before Cancel. Both attempts remain local. Navigation to Cancel now uses Guidepup Tab and checks the button identity. The table reports fresh series on the final scripts. The sample establishes neither native behavior nor an accessibility finding.
+The first development run stopped at the unchanged selection. An early assisted diagnostic mistook a repeated paragraph announcement for a loop before Cancel. Both attempts remain local. Navigation to Cancel now uses Guidepup Tab and checks the button identity. A subsequent duplicate-heading test showed that repeated names could still end a search prematurely. Removing that heuristic and rerunning both virtual revisions produced the same outcomes. The table uses only series with the final script fingerprints. The sample establishes neither native behavior nor an accessibility finding.

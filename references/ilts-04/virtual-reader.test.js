@@ -16,7 +16,8 @@ test('Guidepup and Chromium on an isolated native select', async t => {
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.setContent(`
-    <main><h1>Example</h1><h2>From the Storm Journal</h2>
+    <main><h1>Example</h1>
+    <h2>News</h2><h2>News</h2><h2>From the Storm Journal</h2>
     <button onclick="document.querySelector('dialog').showModal()">Pitch a storm story</button>
     <dialog aria-modal="true" aria-label="Pitch a storm story">
       <label>First name<input autofocus></label>
@@ -30,6 +31,8 @@ test('Guidepup and Chromium on an isolated native select', async t => {
     record.events.push({ label, command, readerOutput: reading.output });
   }, record);
   await openPitch(reader);
+  const headings = record.events.filter(e => e.command === 'moveToNextHeading');
+  assert.equal(headings.filter(e => e.readerOutput.value.some(s => s.includes('News'))).length, 2);
   const result = await changeTopic(reader, record.topic);
   const combo = page.getByRole('combobox');
   assert.equal(result.before, 'Story submission');
@@ -58,4 +61,17 @@ test('an already selected target stops without activating or skipping the change
     find: () => 'Product question',
     stop(reason) { throw new Interruption(reason); },
   }, 'Product question'), Interruption);
+});
+
+test('a missing heading stops at the movement limit without activation', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<h1>Example</h1><h2>News</h2><button>Pitch a storm story</button>');
+  const record = { environment: {}, sources: {}, events: [] };
+  const reader = await startReader(page, (_step, _label, input) => record.events.push(input), record);
+  await assert.rejects(openPitch(reader), Interruption);
+  assert.equal(record.events.filter(input => input === 'moveToNextHeading').length, record.searchLimit);
+  assert.ok(!record.events.includes('act'));
+  await reader.close();
 });

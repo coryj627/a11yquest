@@ -79,14 +79,14 @@ export async function startReader(page, checkpoint, record) {
 
   async function find(role, name, direction = 'next') {
     const move = role === 'heading' ? 'moveToNextHeading' : direction;
-    const seen = new Set();
+    // Identical phrases may come from distinct items. Bound moves, not speech.
     for (let i = 0; i <= limit; i++) {
       const match = identify(current, role, name);
       if (match) {
         found = { role, name, item: current.item };
         return match;
       }
-      if (seen.has(current.phrase) || i === limit) stop(`Search exhausted for ${role} ${name}`);
+      if (i === limit) stop(`Search exhausted for ${role} ${name}`);
       if (/^end of (dialog|document|region)\b/.test(current.phrase)
           || (role === 'option' && current.phrase.startsWith('end of combobox'))) {
         stop('Left the search area');
@@ -94,8 +94,6 @@ export async function startReader(page, checkpoint, record) {
       if (role === 'button' && name === pitch && i && current.phrase.startsWith('heading,')) {
         stop('Left the journal heading');
       }
-      // Repeated structural phrases such as "paragraph" are not unique locations.
-      if (current.item) seen.add(current.phrase);
       if (role === 'button' && name === 'Cancel') {
         await press('Tab');
         continue;
