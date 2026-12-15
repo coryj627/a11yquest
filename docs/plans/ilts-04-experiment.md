@@ -12,6 +12,31 @@ The first experiment isolates navigation planning and execution. Automated inter
 
 > Start on the [ILoveThunderStorms homepage](https://ilovethunderstorms.com/). Open the story pitch form, change the topic to Media request, then choose Cancel. Stop when the form closes. Do not submit a pitch.
 
+## Run the Playwright reference
+
+[Issue #4](https://github.com/coryj627/a11yquest/issues/4) tracks this [standalone reference](../../references/ilts-04/). It visits the public site, which may send analytics requests. Run it with Node.js and npm. The initial trial used Node.js 24.
+
+From the repository root, install the locked dependencies and Chromium headless shell once.
+
+```sh
+cd references/ilts-04
+npm ci
+npx playwright install --only-shell chromium
+```
+
+Run the first attempt, then run the three planned replays separately from the same directory.
+
+```sh
+npm test
+npm run replay
+```
+
+Playwright starts each test with a fresh guest context. One worker runs the replays in sequence with retries disabled. The test opens the dialog, checks that Media request is initially unselected, verifies the new selection, and clicks the exact Cancel button only after checking its type. It confirms closure on the homepage and stops. It enters no contact details. The button check guards against a native submit button. It cannot guarantee how a future site handles JavaScript clicks.
+
+Each invocation writes a separate local `results/<UTC timestamp>/report.json` with timings and step outcomes. Keep the first report even if a later run succeeds. For an optional local trace, append `-- --trace on` to the command before running it. Reports, traces, and failure details can contain private data. Keep them out of public issues and generator inputs. Review the [execution controls](specs/privacy-and-execution.md) before sharing any evidence.
+
+For a generation trial, provide the [task brief](../../references/ilts-04/brief.md) and [reference script](../../references/ilts-04/story-pitch.spec.js) alongside the public URL and approved browser observations. Keep this plan and evaluator notes separate. The three step names match the [pinned journey paths](specs/journey-definition.md). Browser replay alone makes no claim about screen reader behavior.
+
 ## Boundaries
 
 - Start with a fresh guest browser context and no saved session. Record browser, viewport, locale, tools, model, effort, and timestamps.
