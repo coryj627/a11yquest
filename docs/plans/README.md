@@ -1,0 +1,45 @@
+# a11yQuest plans and delivery register
+
+[Product charter](a11yquest-charter.md) · [ILTS-04 experiment](ilts-04-experiment.md) · [Privacy and execution specification](specs/privacy-and-execution.md) · [Repository rules](../../AGENTS.md)
+
+## Tracking
+
+[GitHub Issues](https://github.com/coryj627/a11yquest/issues) tracks deliverables. [GitHub Milestones](https://github.com/coryj627/a11yquest/milestones) groups the work by outcome. Keep live status, blockers, and completion evidence on GitHub. Review the register during planning, as scope changes, and at milestone close.
+
+The five milestones below group the 17 planned deliverables. Each link opens its GitHub record.
+
+### [Project foundations](https://github.com/coryj627/a11yquest/milestone/1)
+
+1. [#1 — Review the charter, privacy specification, and first experiment](https://github.com/coryj627/a11yquest/issues/1)
+2. [#2 — Specify the versioned journey definition and pinned reusable sequences](https://github.com/coryj627/a11yquest/issues/2)
+3. [#3 — Specify the evidence model, attempt history, and outcome categories](https://github.com/coryj627/a11yquest/issues/3)
+
+### [ILTS-04 virtual screen reader feasibility](https://github.com/coryj627/a11yquest/milestone/2)
+
+4. [#4 — Author the Playwright reference for the story pitch dialog](https://github.com/coryj627/a11yquest/issues/4)
+5. [#5 — Capture deterministic browser evidence at each checkpoint](https://github.com/coryj627/a11yquest/issues/5)
+6. [#6 — Generate a screen reader navigation plan and manual instructions](https://github.com/coryj627/a11yquest/issues/6)
+7. [#7 — Generate and execute the virtual script, preserve separate replay results, and verify a revision](https://github.com/coryj627/a11yquest/issues/7)
+
+### [Native reader handoff](https://github.com/coryj627/a11yquest/milestone/3)
+
+8. [#8 — Generate the VoiceOver script and validate it on a prepared macOS host](https://github.com/coryj627/a11yquest/issues/8)
+9. [#9 — Generate the NVDA script and validate it on a prepared Windows host](https://github.com/coryj627/a11yquest/issues/9)
+10. [#10 — Verify that the sanitized export works independently of a11yQuest and an AI model](https://github.com/coryj627/a11yquest/issues/10)
+
+### [End-to-end authoring](https://github.com/coryj627/a11yquest/milestone/4)
+
+11. [#11 — Implement guided and autonomous interviewing with journey review](https://github.com/coryj627/a11yquest/issues/11)
+12. [#12 — Generate and validate Playwright journeys from approved intent](https://github.com/coryj627/a11yquest/issues/12)
+13. [#13 — Enforce privacy, execution permissions, and bounded recovery across the workflow](https://github.com/coryj627/a11yquest/issues/13)
+14. [#14 — Support designated test accounts and project-level environment settings](https://github.com/coryj627/a11yquest/issues/14)
+15. [#15 — Evaluate authoring, editing, and replay using the reference site and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/15)
+
+### [Accessible web authoring](https://github.com/coryj627/a11yquest/milestone/5)
+
+16. [#16 — Deliver the accessible web interface](https://github.com/coryj627/a11yquest/issues/16)
+17. [#17 — Verify independent authoring and revision with keyboard and screen reader users](https://github.com/coryj627/a11yquest/issues/17)
+
+## Earlier research
+
+The original four-level benchmark, earlier pilot proposal, and session handoff remain background material. The interview expanded the scope to include Guidepup generation and execution. Earlier candidate comparisons were proposals, with no measured winner.
