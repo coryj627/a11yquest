@@ -124,10 +124,10 @@ test('create new directories, escape page data and omit private interview contex
 
 async function site(t, serve) {
   const requests = [];
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     requests.push(req.url);
     res.setHeader('content-type', 'text/html; charset=utf-8');
-    res.end(serve(req.url));
+    res.end(await serve(req.url, res));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -236,4 +236,45 @@ test('an option that immediately reverts is not committed, and Cancel remains un
   assert.equal(report.events.at(-1).commands.value[0].dispatch, 'sent');
   assert.deepEqual(report.unassisted, { outcome: 'indeterminate', confirmed: ['prepare/open'],
     stoppedAt: 'prepare/choose', reason: 'outcome', unreached: ['cancel'] });
+});
+
+test('guest network policy stops third-party subrequests, redirects, writes and sockets', async t => {
+  const generate = workspace(t);
+  const thirdParty = await site(t, () => 'Unexpected request');
+  const { url, requests } = await site(t, async (path, res) => {
+    if (path === '/background') {
+      // A same-origin background fetch can outlive the final assertion.
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return 'Done';
+    }
+    if (path === '/redirect') {
+      res.writeHead(302, { location: thirdParty.url + 'redirected' });
+      return '';
+    }
+    return '<input type="search" aria-label="Search"><button type="button">Search</button>' +
+      '<script>document.querySelector("button").onclick = async () => {' +
+      'const value = document.querySelector("input").value;' +
+      'const socket = new WebSocket("' + thirdParty.url.replace('http:', 'ws:') + 'socket");' +
+      'await Promise.allSettled([fetch("' + thirdParty.url + 'image?q=" + value), fetch("/redirect"),' +
+      'fetch("/post", { method: "POST" }), new Promise(resolve => socket.onclose = resolve)]);' +
+      'fetch("/background");document.body.appendChild(document.createElement("h1")).textContent = "Finished";' +
+      '}</script>';
+  });
+  const data = {
+    draft: { environment: 'Local', goal: 'Search for a sample.', assumptions: [], questions: [],
+      definition: { format: 1, sequences: [], journey: { id: 'sample', revision: 1,
+        start: { url, conditions: ['Fresh guest session'] }, variables: { query: { value: 'sample' } },
+        steps: [
+          { id: 'type', action: 'Enter', target: 'Search', value: { ref: 'query' }, outcome: 'Query entered' },
+          { id: 'search', action: 'Click', target: 'Search', outcome: 'Finished appears' },
+        ], stop: { after: 'search', forbid: [] } } } },
+    steps: [
+      { path: 'type', control: { role: 'searchbox', name: 'Search' } },
+      { path: 'search', control: { role: 'button', name: 'Search' }, shows: { role: 'heading', name: 'Finished' } },
+    ],
+  };
+  const [{ report }] = await run(generate(data, 'restricted'));
+  assert.equal(report.blockedRequests, 4);
+  assert.deepEqual(requests, ['/', '/redirect', '/background']);
+  assert.deepEqual(thirdParty.requests, []);
 });

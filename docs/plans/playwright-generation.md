@@ -39,7 +39,7 @@ The first implementation covers low-risk guest journeys on HTTPS or a local loop
 
 The test uses native Playwright role locators, strict matching, actionability, assertions and isolated contexts. Project logic supplies the missing link from reviewed paths to allowed inputs and the record of confirmed and unreached steps. A field value must be committed and is rechecked before moving on. A required change from an already selected topic stops immediately. The test checks the named Cancel control and dialog closure separately. It issues no further action after the endpoint.
 
-The runner blocks non-read network methods and cross-origin navigation requests it intercepts. Redirects, site JavaScript and actions implemented through ordinary visits can still have effects. Never use this safeguard to justify an unknown action. Withhold execution on uncertain scope, private data, unsupported interactions or consequential steps. Workflow-wide controls and account support remain in [#13](https://github.com/coryj627/a11yquest/issues/13) and [#14](https://github.com/coryj627/a11yquest/issues/14).
+The guest runner allows only intercepted GET, HEAD and OPTIONS requests to the reviewed origin. It checks responses before following any redirect and blocks redirects, third-party requests, WebSockets and service workers. Each run counts blocked requests without recording their destinations. This deliberately changes the environment for sites with external dependencies. Treat an unsupported route as incomplete. Site JavaScript and even an ordinary visit can still have effects. Never use this safeguard to justify an unknown action. Withhold execution on uncertain scope, private data, unsupported interactions or consequential steps. Workflow-wide controls and account support remain in [#13](https://github.com/coryj627/a11yquest/issues/13) and [#14](https://github.com/coryj627/a11yquest/issues/14).
 
 ## Results and repairs
 
@@ -56,19 +56,22 @@ Run `npm ci --prefix references/ilts-04 --ignore-scripts` and install the matchi
 - A mismatched digest made no request. Two identically named Search buttons stopped a run after entering the query, leaving the product link unreached. The repair scoped Search to the Catalog region. It reached the query-specific results and followed the named product link. The test checked the exact request sequence, the repair link and the unchanged original record.
 - A pre-existing result, an already selected topic and an option that reset after selection each stopped the run. The first pre-existing-dialog fixture had zero height and failed to exercise the intended guard. Adding visible content made that precondition test meaningful.
 - Negative checks covered stale reviews, missing or substituted steps, unknown fields, unsupported methods, private bindings, conflicting controls, unsafe destinations, injection-like text and overwrites.
+- A second loopback server received no requests. The test counted four blocked attempts covering a direct external request, a redirect, a write and a socket. A delayed same-origin resource exercised shutdown.
 
 A separate authorized inspection of the public homepage in Chromium took 578 ms. It observed the opener, dialog, four Topic choices and Cancel, then dismissed the dialog. For the generation trial the host used the two [ILTS-04 definitions](../../references/ilts-04/revisions.js) and simulated the interview review decisions. No fresh approval from an independent author is claimed.
 
 Two isolated, tool-free requests to Claude Sonnet 4.6 at medium effort through Claude Code 2.1.347 used only the relevant instructions, screened public controls and task wording. The mapping request took 2.95 s. The ordinary edit took 7.50 s. The combined reported list-price estimate was about $0.036. The host extracted the steps array and proposed label, compared them with the observed controls and verified that the edit plus revision metadata reproduced the second definition exactly. The host supplied the local review keys and execution scope separately.
 
-The generated scripts ran from a separate directory with only Playwright Test 1.66.0 and its dependencies, Chromium 160.0.8195.19 and Node.js 24.19.0. Runs alternated the two topics in fresh guest contexts. An earlier development smoke run remains separate.
+The generated scripts ran from a separate directory with only Playwright Test 1.66.0 and its dependencies, Chromium 160.0.8195.19 and Node.js 24.19.0. Runs alternated the two topics in fresh guest contexts. The table covers only the final network policy. Times end at the last observation, before browser teardown.
 
 | Topic | First run | Three independent replays | Result |
 |---|---|---|---|
-| Media request | 617 ms | 551, 478, 454 ms | 4 completed |
-| Product question | 467 ms | 526, 471, 460 ms | 4 completed |
+| Media request | 649 ms | 515, 477, 501 ms | 4 completed |
+| Product question | 565 ms | 545, 563, 508 ms | 4 completed |
 
-Each result matched its script digest and review key. Each recorded four commands including initial navigation, seven checkpoints and zero model calls. The original topic was Story submission. The requested choice was selected before Cancel, the dialog closed and focus returned to Pitch a storm story. No personal data was entered and no pitch was submitted. These are browser results only.
+Each result matched its script digest and review key. Each recorded one blocked network request, four commands including initial navigation, seven checkpoints and zero model calls. The original topic was Story submission. The requested choice was selected before Cancel, the dialog closed and focus returned to Pitch a storm story. No personal data was entered and no pitch was submitted. These are browser results only.
+
+Keep the earlier smoke run and eight completed development runs separate. The initial policy allowed external GET subrequests. After tightening it, one Media request run confirmed all three steps but the harness reported a pending image fetch during shutdown. The final template closes pages and waits for existing handlers before disposing the request context. All eight final invocations exited cleanly.
 
 ## Deferred model comparison
 

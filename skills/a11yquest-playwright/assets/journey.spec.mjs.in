@@ -28,7 +28,7 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
     environment: { browser: browser.browserType().name(), version: browser.version(),
       playwright: info.config.version, locale: info.project.use.locale, viewport: page.viewportSize() },
     sources: { browserState: 'Playwright ariaSnapshotJSON', domFocus: 'document.activeElement', commands: 'Playwright' },
-    events: [], commandCount: 0,
+    events: [], commandCount: 0, blockedRequests: 0,
   };
   const confirmed = [];
   let current;
@@ -74,14 +74,28 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
   }
 
   try {
-    // Restrict network navigation to the reviewed origin. Host authorization
-    // and inspection of the actual site effects remain necessary.
+    // A normal route continuation can follow redirects without another
+    // interception. Inspect one response at a time and refuse redirects.
     const origin = new URL(plan.start).origin;
-    await page.context().route('**/*', route => {
+    await page.context().routeWebSocket('**/*', socket => {
+      run.blockedRequests++;
+      return socket.close();
+    });
+    await page.context().route('**/*', async route => {
       const request = route.request();
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()) ||
-          (request.isNavigationRequest() && new URL(request.url()).origin !== origin)) return route.abort();
-      return route.continue();
+      function block() {
+        run.blockedRequests++;
+        return route.abort('blockedbyclient');
+      }
+      if (new URL(request.url()).origin !== origin ||
+          !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return block();
+      const response = await route.fetch({ maxRedirects: 0, timeout: 15000 });
+      try {
+        if (response.status() >= 300 && response.status() < 400 && response.headers().location) return block();
+        await route.fulfill({ response });
+      } finally {
+        await response.dispose();
+      }
     });
     await dispatch('goto', async () => {
       const response = await page.goto(plan.start);
@@ -151,6 +165,12 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
     writeFileSync(new URL(run.run + '.json', folder), JSON.stringify(run, null, 2) + '\n',
       { flag: 'wx', mode: 0o600 });
     console.log('Private result', run.run, run.unassisted.outcome, confirmed.length, 'of', plan.steps.length);
+    if (run.blockedRequests) console.log('Requests blocked by the guest policy', run.blockedRequests);
     if (!complete) console.log('Stopped at', run.unassisted.stoppedAt, stage, 'Unreached', run.unassisted.unreached);
+    // End page activity before removing the network guard. Finish in-flight
+    // fetch handlers while Playwright's request context is still available.
+    const context = page.context();
+    await Promise.all(context.pages().map(tab => tab.close()));
+    await context.unrouteAll({ behavior: 'wait' });
   }
 });
