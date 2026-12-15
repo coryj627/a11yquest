@@ -1,0 +1,4 @@
+interface:
+  display_name: "a11yQuest Playwright Generator"
+  short_description: "Build and check a Playwright journey from reviewed intent"
+  default_prompt: "Use $a11yquest-playwright to turn my reviewed journey into a reusable Playwright test and validate the permitted steps."

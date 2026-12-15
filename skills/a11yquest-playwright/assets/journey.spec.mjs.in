@@ -1,0 +1,156 @@
+// Reusable guest journey. Install @playwright/test 1.66.0 and Chromium.
+// Keep runs/ private. A reviewed plan grants no permission to execute.
+import { expect, test } from '@playwright/test';
+import { hash, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+const plan = /* PLAN */;
+const scriptSha256 = hash('sha256', readFileSync(new URL(import.meta.url)));
+const byRole = (scope, { role, name }) => scope.getByRole(role, { name, exact: true });
+const noReader = { state: 'notApplicable', reason: 'Browser only' };
+
+test.use({
+  browserName: 'chromium', locale: 'en-US', storageState: { cookies: [], origins: [] },
+  serviceWorkers: 'block', acceptDownloads: false, actionTimeout: 5000, navigationTimeout: 15000,
+});
+
+test('Reviewed guest journey', async ({ page, browser }, info) => {
+  if (process.env.A11YQUEST_RUN !== scriptSha256 || info.retry || info.repeatEachIndex) {
+    throw new Error('No permission for this script or repetition. No site visit was made.');
+  }
+  const folder = new URL('runs/', import.meta.url);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const t0 = performance.now();
+  const run = {
+    format: 1, series: scriptSha256, run: randomUUID(), scriptSha256, repairOf: plan.repairOf,
+    reviewKey: plan.reviewKey, journey: plan.journey, target: 'playwright', modelCalls: 0,
+    attempt: 1, startedAt: new Date().toISOString(),
+    environment: { browser: browser.browserType().name(), version: browser.version(),
+      playwright: info.config.version, locale: info.project.use.locale, viewport: page.viewportSize() },
+    sources: { browserState: 'Playwright ariaSnapshotJSON', domFocus: 'document.activeElement', commands: 'Playwright' },
+    events: [], commandCount: 0,
+  };
+  const confirmed = [];
+  let current;
+  let stage = 'start';
+  let expectedURL = plan.start;
+  let lastValue;
+  const elapsed = () => Math.round(performance.now() - t0);
+
+  async function checkpoint(checkpoint, commands = []) {
+    const [aria, focus] = await Promise.allSettled([
+      page.ariaSnapshotJSON({ timeout: 3000 }),
+      page.evaluate(() => {
+        const el = document.activeElement;
+        return el && { tag: el.localName, label: el.labels?.[0]?.innerText ?? el.getAttribute('aria-label'),
+          text: el.matches('button, a') ? el.innerText : undefined };
+      }),
+    ]);
+    const observed = value => ({ state: 'observed', value });
+    const missing = { state: 'missing', reason: 'Browser observation unavailable' };
+    const event = {
+      ordinal: run.events.length + 1, attempt: 1, phase: 'unassisted', source: 'Playwright',
+      elapsedMs: elapsed(), step: current?.path, checkpoint,
+      browserState: aria.status === 'fulfilled' ? observed({ url: page.url(), aria: aria.value }) : missing,
+      domFocus: focus.status === 'fulfilled' && focus.value ? observed(focus.value) : missing,
+      commands: observed(commands), readerOutput: noReader, readerPosition: noReader,
+    };
+    run.events.push(event);
+    if (event.browserState === missing || event.domFocus === missing) throw new Error('Incomplete browser evidence.');
+  }
+
+  async function dispatch(input, action, check) {
+    const command = { id: ++run.commandCount, actor: 'Playwright', input, dispatch: 'uncertain' };
+    stage = 'dispatch';
+    try {
+      await action();
+      command.dispatch = 'sent';
+      stage = 'outcome';
+      await check();
+      stage = 'evidence';
+    } finally {
+      await checkpoint('after', [command]);
+    }
+  }
+
+  try {
+    // Restrict network navigation to the reviewed origin. Host authorization
+    // and inspection of the actual site effects remain necessary.
+    const origin = new URL(plan.start).origin;
+    await page.context().route('**/*', route => {
+      const request = route.request();
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()) ||
+          (request.isNavigationRequest() && new URL(request.url()).origin !== origin)) return route.abort();
+      return route.continue();
+    });
+    await dispatch('goto', async () => {
+      const response = await page.goto(plan.start);
+      expect(response?.ok()).toBe(true);
+    }, () => expect(page).toHaveURL(plan.start));
+
+    for (const step of plan.steps) {
+      current = step;
+      await test.step(step.path, async () => {
+        stage = 'identity';
+        await checkpoint('before');
+        await expect(page).toHaveURL(expectedURL);
+        const scope = step.within ? byRole(page, step.within) : page;
+        if (step.within) await expect(scope).toBeVisible();
+        const target = byRole(scope, step.control);
+        await expect(target).toBeVisible();
+        await expect(target).toBeEnabled();
+        let act, effect;
+        stage = 'precondition';
+        if (step.input === 'selectOption') {
+          const option = byRole(target, { role: 'option', name: step.value });
+          await expect(option).toHaveCount(1);
+          await expect(option).toHaveJSProperty('label', step.value);
+          if (step.change) expect(await option.evaluate(item => item.selected)).toBe(false);
+          act = () => target.selectOption({ label: step.value });
+          effect = () => expect(option).toHaveJSProperty('selected', true);
+        } else if (step.input === 'fill' || step.input === 'pressSequentially') {
+          await expect(target).toBeEditable();
+          if (step.input === 'pressSequentially') await expect(target).toHaveValue('');
+          act = () => target[step.input](step.value);
+          effect = () => expect(target).toHaveValue(step.value);
+        } else {
+          if (step.control.role === 'button') await expect(target).toHaveJSProperty('type', 'button');
+          if (step.control.role === 'link') await expect(target).toHaveJSProperty('href', step.url);
+          const result = byRole(page, step.shows ?? step.hides);
+          if (step.shows) expect(await result.isVisible()).toBe(false);
+          else await expect(result).toBeVisible();
+          act = step.input === 'press' ? () => target.press('Enter') : () => target.click();
+          effect = async () => {
+            if (step.shows) await expect(result).toBeVisible();
+            else {
+              await expect(result).toBeHidden();
+              // A renamed dialog is still open.
+              if (step.hides.role === 'dialog') await expect(page.getByRole('dialog')).toHaveCount(0);
+            }
+          };
+        }
+        // A transient highlight or a reset field cannot authorize the next action.
+        if (lastValue) await lastValue();
+        await expect(page).toHaveURL(expectedURL);
+        expectedURL = step.url ?? expectedURL;
+        await dispatch(step.input, act, async () => {
+          await effect();
+          await expect(page).toHaveURL(expectedURL);
+        });
+        lastValue = step.value !== undefined ? effect : undefined;
+        confirmed.push(step.path);
+      });
+    }
+  } finally {
+    const complete = confirmed.length === plan.steps.length;
+    run.elapsedMs = elapsed();
+    run.unassisted = complete ? { outcome: 'completed', confirmed } : {
+      outcome: 'indeterminate', confirmed, stoppedAt: current?.path ?? 'setup', reason: stage,
+      unreached: plan.steps.slice(confirmed.length + (current ? 1 : 0)).map(step => step.path),
+    };
+    writeFileSync(new URL(run.run + '.json', folder), JSON.stringify(run, null, 2) + '\n',
+      { flag: 'wx', mode: 0o600 });
+    console.log('Private result', run.run, run.unassisted.outcome, confirmed.length, 'of', plan.steps.length);
+    if (!complete) console.log('Stopped at', run.unassisted.stoppedAt, stage, 'Unreached', run.unassisted.unreached);
+  }
+});
