@@ -71,6 +71,9 @@ export const test = base.extend({
 
     const files = ['evidence.js', 'playwright.config.js', 'package-lock.json'];
     if (target === 'virtual') files.push('virtual-route.js', 'virtual-reader.js');
+    if (target === 'voiceover') {
+      files.push('voiceover-route.js', 'voiceover-reader.js', 'playwright.voiceover.config.js');
+    }
     run.dependencies = {};
     for (const file of files) {
       const content = await readFile(new URL(file, import.meta.url));
@@ -86,7 +89,7 @@ export const test = base.extend({
       run.journeyStatus = info.status;
       run.unassisted = { outcome: info.status === 'passed' ? 'completed' : 'indeterminate' };
     }
-    if (target === 'virtual') {
+    if (target !== 'playwright') {
       console.log(`${run.project} replay ${run.run}: ${run.unassisted?.outcome ?? 'indeterminate'}` +
         ` / ${run.commandCount} commands / ${run.elapsedMs.toFixed(0)} ms` +
         (run.continuation ? ` / assisted route: ${run.continuation.routeOutcome}` : ''));

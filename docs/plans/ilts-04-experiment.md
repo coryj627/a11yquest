@@ -73,6 +73,8 @@ Keep these local files private. Even a public page snapshot may include unrelate
 
 [Issue #6](https://github.com/coryj627/a11yquest/issues/6) covers the [planning skill](../../skills/a11yquest-reader-plan/SKILL.md), [reviewed navigation plan](ilts-04-reader-plan.md) and [standalone walkthrough](../../references/ilts-04/manual.md). These are proposals for a reader journey. [Issue #7](https://github.com/coryj627/a11yquest/issues/7) covers [virtual replay, the Product question revision and measured outcomes](ilts-04-virtual-replay.md).
 
+[Issue #8](https://github.com/coryj627/a11yquest/issues/8) covers the [native VoiceOver script, prepared macOS host and results](ilts-04-voiceover.md). Use its opt-in commands for a dedicated desktop.
+
 ### Repeat the authoring trial
 
 1. For the original planning trial use the [pinned reference script](https://github.com/coryj627/a11yquest/blob/466a76f36fe80ea6ca5d5389ba86ddc72af9ede1/references/ilts-04/story-pitch.spec.js). The current script takes its topic from the replay project. Review the [screened observations](../../references/ilts-04/observations.md) against the reference and its six checkpoints. The published summary is sufficient for repeating this planning exercise without visiting the site. For new evidence, verify the script fingerprint and revision, check all attempts and screen a new summary. Never silently combine series.

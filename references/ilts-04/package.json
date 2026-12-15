@@ -9,9 +9,12 @@
     "series": "playwright test --repeat-each=3",
     "compare": "node compare.js",
     "check": "node --test comparison.test.js",
-    "check:reader": "node --test virtual-reader.test.js"
+    "check:reader": "node --test virtual-reader.test.js",
+    "voiceover": "playwright test --config=playwright.voiceover.config.js",
+    "check:voiceover": "node --test voiceover-reader.test.js"
   },
   "devDependencies": {
+    "@guidepup/guidepup": "0.41.0",
     "@guidepup/virtual-screen-reader": "0.33.0",
     "@playwright/test": "1.66.0"
   }
