@@ -4,7 +4,7 @@
 
 ## Try it
 
-Open the private link from your operator in a browser on the prepared computer. The five steps stay visible. **Help** explains what leaves the computer. **Saved journeys** lists every approved version. Both dialogs close with Escape.
+The person who set up a11yQuest is called the operator. Open the private link they gave you in a browser on the prepared computer. The five steps stay visible. **Help** explains what leaves the computer. **Saved journeys** lists every approved version. Both dialogs close with Escape.
 
 1. **Describe.** The address and steps start empty. Choose **Use Story pitch example** to fill both fields, or enter your own steps for a prepared site. Use public test data and press Enter between actions. For a guided choice, change the second line to “Change Topic” and choose **Review plan**. Select the intended topic and choose **Apply choice**. If none matches, go back and edit the brief. Nothing has visited the site.
 2. **Review plan.** Check the starting point, each control, the result to observe, where to stop and what to avoid. Approval saves the version locally. You can leave now and return later.
@@ -37,7 +37,7 @@ Open **Preview example steps** to read a numbered example while keeping your wor
 
 The instruction sits directly above the **Steps to follow** text area. A long action may wrap across several visible lines. Press Enter only when you want to start a new action. If a step needs correction, follow the error link to return to your text.
 
-For example, **Open the story pitch form** already includes a check that the form opens. Put the next action, such as changing Topic, on the next line. If a result you need is missing from the plan, stop and ask your operator to prepare it.
+For example, **Open the story pitch form** already includes a check that the form opens. Put the next action, such as changing Topic, on the next line. If a result you need is missing, [keep the line and ask for that check](#when-a-line-describes-a-result).
 
 For [#37](https://github.com/coryj627/a11yquest/issues/37), the [browser checks](../../web/browser.test.mjs) cover entry, preview and correction in a 320 × 200 CSS pixel window. Guidepup Virtual found the instruction, example button and preview. A separate keyboard check at 100%, 200%, 400% and 500% page zoom in Chrome for Testing covered seven states at each zoom level, down to 256 × 162 CSS pixels. The instructions and steps field stayed visible on focus. No page scrolled horizontally. axe-core 4.14.1 reported no violations under the selected A, AA and best-practice checks in these views.
 
@@ -53,7 +53,7 @@ If the app asks about “The form loads”, compare that line with the previous 
 
 - **Same result.** If step 1 already checks that the story pitch dialog opens, select **Keep the result of step 1 and remove this repeated line**, then **Apply choice**. Review the removal under **Your clarifications**. The dialog opening stays in **Actions in order**.
 - **Another action.** Choose a replacement only if it means what you intended. **Edit brief** returns to the line and selects it for correction.
-- **Missing action or result.** Stop and ask your operator to prepare it. For example, checking that the dialog opens leaves the arrival of a confirmation email unverified.
+- **Missing action or result.** Keep your line. Ask the person who set up a11yQuest to add the missing action or check before you continue. For example, if you need to check that focus moves to Topic, a check that the dialog opens cannot confirm that.
 
 If the extra line comes after the last prepared action, use [the correction link](#correct-a-step-after-clarification) to edit it yourself. Check the final result and stopping point before saving.
 
@@ -65,6 +65,8 @@ The [browser checks](../../web/browser.test.mjs) cover a keyboard revision from 
 
 A separate Chrome keyboard check at 100%, 200%, 400% and 500% zoom covered the question, unanswered choice, selected choice, end-of-route error and final review. No page scrolled horizontally. axe-core 4.14.1 reported no violations under the selected A, AA and best-practice rules in these 20 views.
 
+In Chrome, one author reported saving the Story pitch revision with VoiceOver and the keyboard alone. The only reported difficulty was the instruction to ask an “operator” for help. The revised guidance explains when to edit wording and when to keep the line and ask the person who set up a11yQuest to add a missing action or check. The session used a fresh workspace with site visits and observation logging disabled. Guidepup Virtual found the revised guidance during clarification and at the end of a route.
+
 ## Correct a step after clarification
 
 An action is something the visitor does, such as following the title link for **A Year in Provence**. Opening the book details is the expected result of that action. The plan already checks for the book heading.
@@ -72,7 +74,7 @@ An action is something the visitor does, such as following the title link for **
 If you accept a suggestion and a later step goes beyond the prepared route, the editor keeps your change. The error names the first unsupported step and explains where the route ends.
 
 1. Follow the **Go to step** link to select the line in **Steps to follow**.
-2. If it only repeats the expected result, delete the selected line. If you need a different action, keep it and stop until the operator can prepare it.
+2. If it only repeats the expected result, delete the selected line. If it describes a missing action or check, keep it and ask the person who set up a11yQuest to add it before you continue.
 3. Choose **Review plan** after editing. Check your clarifications, the actions and the stopping point before saving. You can return to the saved version without changing it. No site opens during correction.
 
 For [#39](https://github.com/coryj627/a11yquest/issues/39), the [browser checks](../../web/browser.test.mjs) cover new journeys and revisions, keyboard focus and selection, retained corrections, the original version and the final two-action plan. A separate test interrupts the preview and checks that a later edit supersedes the earlier choice. Guidepup Virtual checks whether the error, expected result and link can be found.

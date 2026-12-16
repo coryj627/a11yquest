@@ -209,7 +209,8 @@ function clarify(input, { task, index, options, previous }) {
       el('p', 'Expected result — ' + previous.outcome),
       el('p', 'If your line repeats this result, you can remove the line and keep the check.'));
   }
-  context.append(el('p', 'If you need a different action or result, stop here and ask your operator to prepare it.'));
+  context.append(el('p', 'Choose Edit brief to change your wording. If an action or check you need is missing, keep your line. ' +
+    'Ask the person who set up a11yQuest to add it before you continue.'));
   const group = el('fieldset');
   group.setAttribute('aria-describedby', context.id);
   group.append(el('legend', previous ? 'What should happen to this line?' : 'Which action did you mean?'));

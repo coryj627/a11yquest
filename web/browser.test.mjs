@@ -274,7 +274,7 @@ test('an unsupported result stays editable with no default or approval', async t
   await page.locator('#url').fill(sites[0].url);
   await brief.fill(lines);
   await page.getByRole('button', { name: 'Review plan' }).press('Enter');
-  await expect(page.getByText(/stop here and ask your operator/)).toBeVisible();
+  await expect(page.getByRole('group')).toHaveAccessibleDescription(/Edit brief.*keep your line.*person who set up a11yQuest/);
   await page.getByRole('button', { name: 'Apply choice' }).press('Enter');
   await expect(page.locator('#error')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Approve and save plan' })).toHaveCount(0);
@@ -396,6 +396,7 @@ test('Guidepup Virtual finds the previous check, repeat choice, reviewed result 
   await expect(page.getByRole('heading', { name: 'Clarify step 2' })).toBeFocused();
   const question = await readForm('Apply choice');
   assert.match(question, /The category loads[\s\S]*Open Travel[\s\S]*The Travel heading appears/);
+  assert.match(question, /keep your line.*person who set up a11yQuest/);
   assert.match(question, /Keep the result of step 1[\s\S]*Apply choice/);
   await page.getByRole('radio', { name: /Keep the result/ }).press('Space');
   await page.getByRole('button', { name: 'Apply choice' }).press('Enter');
@@ -409,5 +410,6 @@ test('Guidepup Virtual finds the previous check, repeat choice, reviewed result 
   const log = await readForm();
   assert.match(log, /Step 3 goes beyond[\s\S]*Last action[\s\S]*Expected result[\s\S]*Go to step 3/);
   assert.ok(log.includes(books.actions[1].outcome));
+  assert.ok(log.includes('add the missing action or check before you continue'));
   await expect(page.locator('#brief')).toHaveValue(/Choose another book$/);
 });

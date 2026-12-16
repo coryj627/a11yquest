@@ -40,7 +40,8 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
         'Expected result — ' + last.outcome + '\n' +
         'If step ' + (i + 1) + ' repeats that result, remove just that line. The plan keeps the check. ' : '';
       throw new Problem('Step ' + (i + 1) + ' goes beyond the prepared route.\n' + end +
-        'If you need another action or a different result, stop and ask your operator to prepare it.', 'brief', i + 1);
+        'If you need another action or a different result, keep this line. ' +
+        'Ask the person who set up a11yQuest to add the missing action or check before you continue.', 'brief', i + 1);
     }
     const phrase = normalize(task);
     const matches = options.filter(a => [a.label, ...(a.aliases ?? [])].some(p => normalize(p) === phrase));
