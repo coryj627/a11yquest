@@ -144,20 +144,25 @@ function editor(input = {}, initial = false) {
   const brief = $('brief');
   url.value = input.url || '';
   brief.value = input.brief || '';
+  // Native focus can leave the instruction just outside a magnified viewport.
+  brief.onfocus = () => brief.scrollIntoView({ block: 'nearest' });
   let replacements = input.replacements ?? [];
   for (const site of prepared) {
-    const option = button(site.name, () => {
+    const option = button('Use ' + site.name + ' example', () => {
       replacements = [];
       url.value = site.url;
       brief.value = site.example.map((line, i) => (i + 1) + '. ' + line).join('\n');
       $('error').hidden = true;
       clearInvalid();
-      brief.focus();
       status.textContent = site.name + ' example loaded. Edit any line before review.';
+      brief.setSelectionRange(0, 0);
+      brief.focus();
     });
+    option.setAttribute('aria-describedby', 'exampleHint');
     option.prepend(icon(site.name === 'Story pitch' ? 'storm' : 'book'));
     option.append(el('small', site.url));
     $('examples').append(option);
+    $('exampleSteps').append(el('h3', site.name), list(site.example, true));
   }
   if (input.source) work.querySelector('.actions').prepend(button('Back to saved version', () => openSaved(input.source)));
   work.querySelector('form').onsubmit = e => {

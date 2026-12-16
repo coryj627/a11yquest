@@ -10,6 +10,14 @@ The ordered progress list identifies the current stage. Check marks on the list 
 
 The [authoring module](../../../web/author.mjs) compares complete lines with observed actions reachable after the preceding step. It ignores case, leading numbering, repeated spaces and trailing periods or exclamation marks. It never interprets arbitrary prose as a selector or permission. Ask for explicit replacement if a line has no unique match. Preserve clarified text with the private review. Fail closed on unknown sites, missing inputs, unsafe text or unsupported actions. Use a maximum of 32 actions and 4,000 characters. The authoritative definition contains only prepared data.
 
+## Examples at high zoom
+
+[Issue #37](https://github.com/coryj627/a11yquest/issues/37) · [Author guide and verification](../web-authoring.md#examples-and-steps-at-high-zoom)
+
+- Leave the new journey fields empty. Show examples outside the controls. Use the same prepared data for the native disclosure and the example buttons. Previewing must preserve the draft. Each load button identifies the example and describes the replacement of both fields.
+- Keep the one-action-per-line instruction directly above the textarea and include it in the accessible description alongside any error. Native focus alone can scroll the instruction off screen. Reserve space for it with scroll margins and use nearest-edge scrolling on focus. Start a loaded example at the first line. Preserve the error link's selection when correcting a later line.
+- Check the empty form, loaded example, edits, open preview, error, correction and final review by keyboard. At a narrow width and high zoom, verify the instruction remains in view on entry and return, without horizontal page scrolling. Check the exposed names and descriptions with a screen reader and repeat the original keyboard task without hints.
+
 ## Recovery after clarification
 
 [Issue #39](https://github.com/coryj627/a11yquest/issues/39) · [Author instructions and verification](../web-authoring.md#correct-a-step-after-clarification)

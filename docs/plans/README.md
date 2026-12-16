@@ -44,9 +44,10 @@ Follow-up from study preparation · [#34 — Keep generated journey IDs compatib
 
 Follow-ups from the [participant sessions](independent-authoring.md#participant-observations)
 
-- [#37 — Clear examples and step formatting at high zoom](https://github.com/coryj627/a11yquest/issues/37)
+- [#37 — Clear examples and step formatting at high zoom](https://github.com/coryj627/a11yquest/issues/37) · [Guide and verification](web-authoring.md#examples-and-steps-at-high-zoom) · [Specification](specs/web-authoring.md#examples-at-high-zoom)
 - [#38 — Descriptively named ZIP downloads](https://github.com/coryj627/a11yquest/issues/38)
 - [#39 — Preserve clarifications when the next step needs correction](https://github.com/coryj627/a11yquest/issues/39)
+- [#42 — Clarify alternative action wording and expected results](https://github.com/coryj627/a11yquest/issues/42) · [High-zoom retest](web-authoring.md#examples-and-steps-at-high-zoom)
 
 ## Earlier research
 

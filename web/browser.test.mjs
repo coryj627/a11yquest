@@ -58,7 +58,7 @@ test('keyboard authoring, real execution, revision, history and download at narr
   await key('Tab');
   await key('Enter');
   await expect(page.getByRole('textbox', { name: 'Starting URL' })).toBeFocused();
-  await activate('Test topics ' + site.url);
+  await activate('Use Test topics example ' + site.url);
   await expect(page.getByRole('textbox', { name: 'Steps to follow' })).toBeFocused();
   await activate('Review plan');
   await title('Clarify step 1');
@@ -119,6 +119,64 @@ async function authoringPage(t, options) {
   await expect(page.getByRole('button', { name: 'Review plan' })).toBeVisible();
   return page;
 }
+
+test('short, narrow editor keeps examples separate and the step instruction in view', async t => {
+  const page = await authoringPage(t, { viewport: { width: 320, height: 200 } });
+  const key = code => page.keyboard.press(code);
+  const url = page.getByRole('textbox', { name: 'Starting URL' });
+  const brief = page.getByRole('textbox', { name: 'Steps to follow' });
+  const hint = page.locator('#briefHint');
+  const story = sites[0];
+  const example = story.example.map((step, i) => (i + 1) + '. ' + step).join('\n');
+  for (const field of [url, brief]) {
+    await expect(field).toHaveValue('');
+    assert.equal(await field.getAttribute('placeholder'), null);
+  }
+  await key('Tab');
+  await key('Enter');
+  await key('Tab');
+  await expect(url).toBeFocused();
+  await key('Tab');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveAccessibleDescription(/one action per line/);
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await key('Tab');
+  const load = page.getByRole('button', { name: /Use Story pitch example/ });
+  await expect(load).toBeFocused();
+  await expect(load).toHaveAccessibleDescription(/replaces both fields/);
+  await key('Enter');
+  await expect(url).toHaveValue(story.url);
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(example);
+  assert.equal(await brief.evaluate(input => input.scrollTop), 0);
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await key('ControlOrMeta+a');
+  const edit = 'Open the pitch form\nChange Topic to Product question\nCancel';
+  await page.keyboard.type(edit + '\nCheck for the closed dialog');
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await key('Tab');
+  await key('Tab');
+  await key('Tab');
+  const preview = page.locator('summary', { hasText: 'Preview example steps' });
+  await expect(preview).toBeFocused();
+  await key('Enter');
+  await expect(page.getByText(story.example[1], { exact: true })).toBeVisible();
+  await expect(brief).toHaveValue(edit + '\nCheck for the closed dialog');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await key('Enter');
+  await key('Tab');
+  await expect(page.getByRole('button', { name: 'Review plan' })).toBeFocused();
+  await key('Enter');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(brief).toHaveAccessibleDescription(/one action per line.*Step 4 goes beyond/);
+  await key('Tab');
+  await key('Enter');
+  await expect(brief).toBeFocused();
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await expect(url).toHaveValue(story.url);
+  await key('Backspace');
+  await expect(brief).toHaveValue(edit + '\n');
+});
 
 for (const revising of [false, true]) {
   test('recover from an extra outcome after clarification during ' + (revising ? 'revision' : 'creation'), async t => {
@@ -219,7 +277,9 @@ test('Guidepup Virtual finds the authoring form, route boundary and correction l
     await virtual.stop();
     return phrases.join('\n');
   });
-  assert.match(await readForm(), /Describe your journey[\s\S]*Starting URL[\s\S]*Steps to follow[\s\S]*button, Review plan/);
+  const initial = await readForm();
+  assert.match(initial, /Describe your journey[\s\S]*Starting URL[\s\S]*Steps to follow[\s\S]*button, Review plan/);
+  assert.match(initial, /one action per line[\s\S]*Use Story pitch example[\s\S]*Preview example steps/);
   const books = sites[1];
   await page.locator('#url').fill(books.url);
   await page.locator('#brief').fill([...books.example, 'Choose another book'].join('\n'));

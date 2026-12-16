@@ -6,13 +6,27 @@
 
 Open the private link from your operator in a browser on the prepared computer. The five steps stay visible. **Help** explains what leaves the computer. **Saved journeys** lists every approved version. Both dialogs close with Escape.
 
-1. **Describe.** Choose **Story pitch** to fill in the address and steps. You can edit either field. Use public test data, one action per line. For a guided choice, change the second line to “Change Topic” and choose **Review plan**. Select the intended option. If none matches, go back and edit the brief. Nothing has visited the site.
+1. **Describe.** The address and steps start empty. Choose **Use Story pitch example** to fill both fields, or enter your own steps for a prepared site. Use public test data and press Enter between actions. For a guided choice, change the second line to “Change Topic” and choose **Review plan**. Select the intended option. If none matches, go back and edit the brief. Nothing has visited the site.
 2. **Review plan.** Check the starting point, each control, the result to observe, where to stop and what to avoid. Approval saves the version locally. You can leave now and return later.
 3. **Run journey.** Decide separately whether to allow one Playwright visit. The website can record activity. An account visit also sends the prepared test credentials to the configured site. Consequential actions require their own approval and are unavailable in this interface. You can skip execution and export an unexecuted version.
 4. **Results.** Check confirmed actions, the first unconfirmed action and any remaining steps. When a reader route is available after a completed browser run, review and allow one separate Guidepup Virtual visit. A later attempt never replaces the original. To revise, change “Media request” to “Product question”, review the differences and save the new version. No permission carries over.
 5. **Export.** Review the route, sample data, file list and omissions. Download only if the contents are suitable for the recipient. Keep the private link, original evidence and credentials to yourself. The recipient starts with `README.txt` in a new folder.
 
 Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow keys to choose a radio option. The skip link takes you to the current heading. A field error links back to the field. **Previous errors** retains messages for this page session. Saved run interruptions remain with their revision after restart.
+
+## Examples and steps at high zoom
+
+Open **Preview example steps** to read a numbered example while keeping your work. The **Use** buttons replace both fields with the chosen example and move focus to the first step. You can edit either field before review.
+
+The instruction sits directly above the **Steps to follow** text area. A long action may wrap across several visible lines. Press Enter only when you want to start a new action. If a step needs correction, follow the error link to return to your text.
+
+For example, **Open the story pitch form** already includes a check that the form opens. Put the next action, such as changing Topic, on the next line. If a result you need is missing from the plan, stop and ask your operator to prepare it.
+
+For [#37](https://github.com/coryj627/a11yquest/issues/37), the [browser checks](../../web/browser.test.mjs) cover entry, preview and correction in a 320 × 200 CSS pixel window. Guidepup Virtual found the instruction, example button and preview. A separate keyboard check at 100%, 200%, 400% and 500% page zoom in Chrome for Testing covered seven states at each zoom level, down to 256 × 162 CSS pixels. The instructions and steps field stayed visible on focus. No page scrolled horizontally. axe-core 4.14.1 reported no violations under the selected A, AA and best-practice checks in these views.
+
+In a repeat of the story pitch task without hints, the author reported saving the original and revision independently after a clarification, an error and an edit. Their initial wording included the form opening as a separate step. The exact zoom level and error were not recorded. This was a repeat participant, so the result cannot establish how a first-time author would interpret the form.
+
+In a separate check, a line describing the dialog appearing prompted the app to suggest Topic choices. The app also needed clarification for an alternative way of naming the Cancel action. [Issue #42](https://github.com/coryj627/a11yquest/issues/42) tracks these wording and outcome problems. The high-zoom changes leave action matching unchanged.
 
 ## Correct a step after clarification
 
