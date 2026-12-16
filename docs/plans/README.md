@@ -6,7 +6,7 @@
 
 [GitHub Issues](https://github.com/coryj627/a11yquest/issues) tracks deliverables. [GitHub Milestones](https://github.com/coryj627/a11yquest/milestones) groups the work by outcome. Keep live status, blockers, and completion evidence on GitHub. Review the register during planning, as scope changes, and at milestone close.
 
-The five milestones below group the original 17 deliverables and their follow-ups. Each link opens its GitHub record.
+The first five milestones cover the original 17 deliverables and their follow-ups. Milestone 6 takes the web app beyond prepared sites. Each link opens its GitHub record.
 
 ### [Project foundations](https://github.com/coryj627/a11yquest/milestone/1)
 
@@ -48,6 +48,22 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#38 — Descriptively named ZIP downloads](https://github.com/coryj627/a11yquest/issues/38) · [Handoff and checks](web-authoring.md#share-one-revision) · [Specification](specs/web-authoring.md#download)
 - [#39 — Preserve clarifications when the next step needs correction](https://github.com/coryj627/a11yquest/issues/39)
 - [#42 — Clarify alternative action wording and expected results](https://github.com/coryj627/a11yquest/issues/42) · [Guide and checks](web-authoring.md#when-a-line-describes-a-result) · [Specification](specs/web-authoring.md#action-wording-and-repeated-results)
+
+### [Authoring journeys on unfamiliar websites](https://github.com/coryj627/a11yquest/milestone/6)
+
+[Milestone plan and delivery order](unfamiliar-site-authoring.md) · [Discovery and evaluation specification](specs/unfamiliar-site-authoring.md)
+
+- [#46 — Scope and acceptance checks](https://github.com/coryj627/a11yquest/issues/46)
+- [#47 — Seven cases and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/47)
+- [#48 — Guest discovery permissions](https://github.com/coryj627/a11yquest/issues/48)
+- [#49 — Rendered observations and change detection](https://github.com/coryj627/a11yquest/issues/49)
+- [#50 — Screened requests to the operator-configured provider API](https://github.com/coryj627/a11yquest/issues/50)
+- [#51 — Discovery one interaction at a time](https://github.com/coryj627/a11yquest/issues/51)
+- [#52 — Accessible authoring and review](https://github.com/coryj627/a11yquest/issues/52)
+- [#53 — Save, reopen and replay](https://github.com/coryj627/a11yquest/issues/53)
+- [#54 — Edit, export and reader handoff](https://github.com/coryj627/a11yquest/issues/54)
+- [#55 — Technical trial and matched comparison](https://github.com/coryj627/a11yquest/issues/55)
+- [#56 — Independent author sessions](https://github.com/coryj627/a11yquest/issues/56)
 
 ## Earlier research
 
