@@ -3,7 +3,8 @@ import { hash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { verify } from '../../a11yquest-interview/scripts/review.mjs';
+import { selectProject, versionDirectory } from './project.mjs';
+import { checkStartingState, verify } from '../../a11yquest-interview/scripts/review.mjs';
 import { screen } from '../../a11yquest-interview/scripts/share.mjs';
 import { fields, route, text } from '../../a11yquest-interview/scripts/route.mjs';
 
@@ -132,7 +133,7 @@ function repair(plan, prior) {
     result?.outcome === 'indeterminate' && result.reason === 'identity' &&
     Array.isArray(result.confirmed) && step && step.path === result.stoppedAt &&
     result.confirmed.every((path, i) => path === plan.steps[i].path) &&
-    prior.commandCount === index + 1 && typeof prior.run === 'string' &&
+    prior.commandCount === index + (plan.login ? 2 : 1) && typeof prior.run === 'string' &&
     /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(prior.run),
     'Link an interrupted run that stopped before acting on this control.');
   assert(step.within, 'Only add a named scope to the unresolved control.');
@@ -153,15 +154,16 @@ function repair(plan, prior) {
   plan.repairOf = { run: prior.run, scriptSha256: prior.scriptSha256 };
 }
 
-export function compile(reviewed, observed, previous, options = {}) {
+export function compile(reviewed, observed, previous, options = {}, catalog) {
   verify(reviewed);
+  const selection = selectProject(reviewed.draft, catalog);
   const { definition, environment } = reviewed.draft;
   const { journey } = definition;
   const { id, revision, start } = journey;
   const actions = route(definition);
   const reviewKey = reviewed.review.key;
   if (observed === undefined) {
-    return { reviewKey, environment, start, forbid: journey.stop.forbid, steps: actions.map(
+    return { reviewKey, ...selection, environment, start, forbid: journey.stop.forbid, steps: actions.map(
       ({ path, instruction, methods, outcome }) => ({ path, instruction, methods, outcome })) };
   }
   fields(observed, ['reviewKey', 'steps']);
@@ -172,10 +174,7 @@ export function compile(reviewed, observed, previous, options = {}) {
   const url = new URL(start.url);
   assert(url.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname),
     'Use HTTPS or a loopback test site.');
-  const conditions = start.conditions.map(c => c.toLowerCase());
-  const guest = ['fresh guest session', 'guest, signed out'];
-  assert(conditions.some(c => guest.includes(c)) &&
-    conditions.every(c => [...guest, 'fresh browser session'].includes(c)), 'Only fresh guest journeys are supported.');
+  if (!selection) checkStartingState(reviewed.draft);
   let dialog;
   const steps = actions.map((step, i) => {
     try {
@@ -190,19 +189,24 @@ export function compile(reviewed, observed, previous, options = {}) {
       assert.fail('Step ' + (i + 1) + '. ' + error.message);
     }
   });
-  const plan = { journey: { id, revision }, reviewKey, environment, start: url.href, conditions: start.conditions,
+  const plan = { journey: { id, revision }, reviewKey, ...selection, environment, start: url.href, conditions: start.conditions,
     stop: journey.stop, steps, limits: budgets(options, previous?.limits), maxSteps: steps.length, repairDepth: 0 };
+  if (plan.login) assert(plan.limits.maxCommands >= 2, 'Allow commands for sign-in and the starting visit.');
   if (previous !== undefined) repair(plan, previous);
   return plan;
 }
 
 function main() {
   const { values, positionals } = parseArgs({
-    allowPositionals: true, options: { 'repair-of': { type: 'string' }, limits: { type: 'string' } },
+    allowPositionals: true, options: {
+      'repair-of': { type: 'string' }, limits: { type: 'string' }, project: { type: 'string' },
+    },
   });
-  const [record, observations, output] = positionals;
-  if (positionals.length === 1 && !Object.keys(values).length) {
-    console.log(JSON.stringify(compile(read(record)), null, 2));
+  const [record, observations, destination] = positionals;
+  const reviewed = read(record);
+  const catalog = 'project' in values ? read(join(text(values.project), 'project.json')) : undefined;
+  if (positionals.length === 1 && !('repair-of' in values || 'limits' in values)) {
+    console.log(JSON.stringify(compile(reviewed, undefined, undefined, {}, catalog), null, 2));
     return;
   }
   assert(positionals.length === 3, 'Supply the reviewed file, observation file and new output directory.');
@@ -214,8 +218,9 @@ function main() {
     prior = JSON.parse(bytes);
     fields(prior);
   }
-  const plan = compile(read(record), read(observations), prior, 'limits' in values ? read(values.limits) : {});
+  const plan = compile(reviewed, read(observations), prior, 'limits' in values ? read(values.limits) : {}, catalog);
   const script = render(plan);
+  const output = catalog ? versionDirectory(values.project, reviewed, destination, source) : destination;
   mkdirSync(output, { mode: 0o700 });
   // One successor per original, including concurrent proposals. Only the
   // trusted host can choose a workspace and preserve the local receipts.

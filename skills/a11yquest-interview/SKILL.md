@@ -19,6 +19,8 @@ Before any onward transfer, follow [Screen a transfer locally](references/sharin
 
 Before exploring, identify each permitted visit, environment, data and low-risk action. Start with a fresh guest context. Use the [guest limits and network restrictions](../a11yquest-playwright/references/generation.md#limits-results-and-repairs). If you cannot enforce the scope, work from supplied information. Preserve the first interruption and stop on a limit. An alternative strategy cannot extend permission.
 
+For a [project journey](../a11yquest-playwright/references/projects.md), identify the project, environment and intended starting account or guest state. Use a designated test alias only. Keep private values and session files with the operator. Distinguish starting signed in from a request to test signing in. Account setup requires separate permission. Never explore an authenticated page through an assistant's existing browser profile.
+
 ## Work out the route
 
 Before proposing a route, identify the evidence for each target and transition. **When the site is unavailable and supplied clues leave a required choice or transition unknown, ask for that one missing detail and stop.** For instance, ask for a distinguishing product name. Never choose the first item, ask for its position, invent a typical checkout flow or put a missing route into the assumptions list.

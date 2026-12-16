@@ -2,7 +2,7 @@
 
 [Workflow controls plan and verification](../workflow-controls.md) · [Product charter](../a11yquest-charter.md) · [Issue #13](https://github.com/coryj627/a11yquest/issues/13) · [End-to-end authoring](https://github.com/coryj627/a11yquest/milestone/4)
 
-The current workflow supports fresh guest visits using public or synthetic information. The assistant handles technical checks. You decide what may be shared and what actions may be taken. You can ask to see the proposed text, withhold details or stop at any point.
+The current workflow supports fresh guest visits and [designated test accounts](project-environments.md). The assistant handles technical checks. You decide what may be shared and what actions may be taken. You can ask to see the proposed text, withhold details or stop at any point.
 
 ## Before you start
 
@@ -17,7 +17,7 @@ For example, you can permit opening a public catalog once and searching for a sa
 | Information | Default handling |
 |---|---|
 | Goals, steps, and clarifications | Keep the approved intent in the project. Screen relevant text before sharing it with an external model. |
-| Passwords, keys, and account values | Use named references only. The guest runner refuses a journey that needs private bindings. |
+| Passwords, keys, and account values | Reference names only. The operator supplies private credentials outside the project for authorized test account setup. Never paste them into chat. |
 | Cookies, session tokens, and saved browser state | Keep within the chosen execution environment. Exclude from model context and portable exports. |
 | Screenshots, user images, DOM captures, accessibility trees, and raw transcripts | Treat as sensitive. Keep raw evidence local by default. Use a screened, minimal representation for external analysis. |
 | Execution reports and exports | Provide a sanitized copy. Preserve the original evidence under the project's access controls. |
@@ -42,7 +42,9 @@ For every exploration or replay, identify the actual environment, exact visit, a
 
 For generated Playwright tests the [one-use permission](../../../skills/a11yquest-playwright/references/generation.md) binds the reviewed script, environment, origin and prefix. A permission for the start alone grants no interactions. The runner records consumption before visiting. Keep the local history intact. Digests detect changes inside a trusted workspace. They cannot authenticate a person or prevent the workspace owner from issuing new permissions.
 
-Fresh guest contexts start empty. The runner blocks third-party requests, redirects, service workers, WebSockets and methods other than GET, HEAD and OPTIONS. A website can still record visits or change data through a permitted request. Native form checks and common English action labels give an additional stop. They cannot recognize every consequence, language or change on a site. If any effect is unclear or might already have occurred, stop and resolve it before considering another attempt.
+All browser contexts start empty. The runner blocks third-party requests, redirects, service workers, WebSockets and methods other than GET, HEAD and OPTIONS. The sole write exception is a separately authorized sign-in request for a designated test account. This sends the username and password to the specified site and may create a server session. The site must show the expected account before any journey action. Sign-in setup cannot replace a task that asks to test logging in.
+
+A website can still record visits or change data through a permitted request. Native form checks and common English action labels give an additional stop. They cannot recognize every consequence, language or change on a site. If any effect is unclear or might already have occurred, stop and resolve it before considering another attempt.
 
 Assisted continuation must be identified in the report. Playwright assistance cannot bypass an authorization boundary. Exported scripts should retain the approved stopping point and explain any execution permissions a receiving team must provide.
 
@@ -63,4 +65,4 @@ Private results keep screened control identities, matched state, confirmed synth
 
 ## Decisions to settle before collecting sensitive evidence
 
-Set retention, deletion and access policies before using shared storage or collecting sensitive evidence. For now keep each original and its receipts in a protected local workspace. Project environments and designated test accounts remain in [#14](https://github.com/coryj627/a11yquest/issues/14).
+Set retention, deletion and access policies before using shared storage or collecting sensitive evidence. Keep each original and its receipts in a protected local workspace. Keep credential files and sessions outside the project. See the [project plan and verification](../project-environments.md).

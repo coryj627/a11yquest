@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { finalize, preview } from '../../skills/a11yquest-interview/scripts/review.mjs';
+import { modelContext, reportSummary } from '../../skills/a11yquest-interview/scripts/share.mjs';
 import { compile } from '../../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitions } from '../ilts-04/revisions.js';
 
@@ -84,7 +85,7 @@ test('a repair must reference an interrupted run of the same reviewed intent', (
   assert.throws(() => compile(record, observed, prior), /interrupted run/);
 });
 
-function workspace(t) {
+function workspace(t, project) {
   // Resolve the existing locked @playwright/test from the parent. npm ci in
   // references/ilts-04 is the only package install needed by these tests.
   const base = fileURLToPath(new URL('../ilts-04/results/', import.meta.url));
@@ -96,6 +97,10 @@ function workspace(t) {
     writeFileSync(join(dir.path, 'reviewed.json'), JSON.stringify(record));
     writeFileSync(join(dir.path, 'observed.json'), JSON.stringify(observed));
     const args = [generator, 'reviewed.json', 'observed.json', name];
+    if (project) {
+      writeFileSync(join(dir.path, 'project.json'), JSON.stringify(project));
+      args.push('--project', dir.path);
+    }
     if (prior) args.push('--repair-of', prior);
     if (limits) {
       writeFileSync(join(dir.path, 'limits.json'), JSON.stringify(limits));
@@ -103,11 +108,14 @@ function workspace(t) {
     }
     const result = spawnSync(process.execPath, args, { cwd: dir.path, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    const cwd = join(dir.path, name);
+    const { id, revision } = data.draft.definition.journey;
+    const cwd = project ? join(dir.path, 'journeys', 'journey-' + id, 'revision-' + revision, 'version-' + name)
+      : join(dir.path, name);
     const source = readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8');
     const digest = hash('sha256', source);
     assert.ok(result.stdout.includes(digest));
-    return { cwd, digest, source, environment: data.draft.environment,
+    return { cwd, digest, source, root: dir.path, project: data.draft.project, account: data.draft.account,
+      environment: data.draft.environment,
       origin: new URL(data.draft.definition.journey.start.url).origin, lowRisk: data.steps.map(s => s.path) };
   }
   return generate;
@@ -133,27 +141,28 @@ async function site(t, serve) {
   const server = createServer(async (req, res) => {
     requests.push(req.url);
     res.setHeader('content-type', 'text/html; charset=utf-8');
-    res.end(await serve(req.url, res));
+    res.end(await serve(req.url, res, req));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   return { requests, url: 'http://127.0.0.1:' + server.address().port + '/' };
 }
 
-function permit({ cwd, digest, environment, origin, lowRisk }, patch = {}) {
-  const scope = { scriptSha256: digest, environment, origin, lowRisk, id: randomUUID(), ...patch };
+function permit({ cwd, digest, project, environment, account, origin, lowRisk }, patch = {}) {
+  const scope = { scriptSha256: digest, project, environment, account, signIn: account && true,
+    origin, lowRisk, id: randomUUID(), ...patch };
   const bytes = JSON.stringify(scope);
   const file = join(cwd, scope.id + '.json');
   writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
   return { A11YQUEST_SCOPE: file, A11YQUEST_RUN: hash('sha256', bytes) };
 }
 
-async function run(file, expected = 0, permission = permit(file)) {
+async function run(file, expected = 0, permission = permit(file), args = []) {
   const { cwd } = file;
   const cli = fileURLToPath(new URL('../ilts-04/node_modules/@playwright/test/cli.js', import.meta.url));
   const output = await promisify(execFile)(process.execPath, [cli, 'test', 'journey.spec.mjs',
-    '--workers=1', '--retries=0', '--reporter=line', '--output', join(cwd, 'test-results')], {
-    cwd, env: { ...process.env, A11YQUEST_SCOPE: '', ...permission }, timeout: 45000,
+    '--workers=1', '--retries=0', '--reporter=line', '--output', join(cwd, 'test-results'), ...args], {
+    cwd, env: { ...process.env, A11YQUEST_SCOPE: '', A11YQUEST_BINDINGS: '', ...permission }, timeout: 45000,
   }).catch(error => error);
   assert.equal(output.code ?? 0, expected, output.stdout + output.stderr);
   assert.doesNotMatch(output.stdout + output.stderr, /PRIVATE-CANARY/);
@@ -445,4 +454,236 @@ test('failed value checks withhold the unexpected value and raw browser diagnost
   for (const path of readdirSync(join(file.cwd, 'test-results'), { recursive: true })) {
     if (path.endsWith('.md')) assert.doesNotMatch(readFileSync(join(file.cwd, 'test-results', path), 'utf8'), /PRIVATE-CANARY/);
   }
+});
+
+function catalog(url) {
+  return {
+    format: 1, id: 'shop', data: { query: { value: 'blue mugs' } },
+    environments: {
+      qa: {
+        origin: new URL(url).origin, login: { path: '/session', identity: 'Current account' },
+        accounts: {
+          buyer: { username: { external: 'BUYER_USER' }, password: { external: 'BUYER_PASSWORD' } },
+          seller: { username: { external: 'SELLER_USER' }, password: { external: 'SELLER_PASSWORD' } },
+        },
+      },
+      public: { origin: 'https://example.org' },
+    },
+  };
+}
+
+function accountTask(url, account = 'buyer') {
+  const data = buttonTask(url, 'Next');
+  Object.assign(data.draft, { project: 'shop', environment: 'qa', account });
+  const journey = data.draft.definition.journey;
+  journey.start.conditions = ['Fresh test account session'];
+  journey.id = account + '-demo';
+  data.steps[0].url = url + 'done';
+  return data;
+}
+
+function authorize(file, scope = {}, patch = {}) {
+  const { project, environment, account, origin } = file;
+  const key = account.toUpperCase();
+  const values = { [key + '_USER']: 'PRIVATE-CANARY-' + account, [key + '_PASSWORD']: 'PRIVATE-CANARY-&=' + account };
+  const path = join(file.root, randomUUID() + '.json');
+  writeFileSync(path, JSON.stringify({ project, environment, account, origin, values, ...patch }),
+    { flag: 'wx', mode: 0o600 });
+  return { ...permit(file, scope), A11YQUEST_BINDINGS: path };
+}
+
+async function accountSite(t, options = {}) {
+  const logins = [];
+  const server = await site(t, async (path, res, req) => {
+    if (path === '/session') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const data = new URLSearchParams(body);
+      const id = ['buyer', 'seller'].find(account => data.get('username') === 'PRIVATE-CANARY-' + account &&
+        data.get('password') === 'PRIVATE-CANARY-&=' + account);
+      logins.push({ id, method: req.method, reused: !!req.headers.cookie });
+      if (options.redirect) res.writeHead(302, { location: options.redirect });
+      else if (!id || options.deny) res.statusCode = 403;
+      else if (!options.noCookie) res.setHeader('set-cookie', 'sid=PRIVATE-CANARY-' + id + '; HttpOnly; Path=/');
+      return 'PRIVATE-CANARY';
+    }
+    const id = options.wrong || (options.switchAtResult && path === '/done')
+      ? 'other' : req.headers.cookie?.split('-').at(-1);
+    const button = '<button type="button" onclick="location.href=\'/done\'">Next</button>';
+    const marker = '<div role="status" aria-label="Current account">' + id + '</div>';
+    return marker + '<p>PRIVATE-CANARY</p>' + (path === '/done' ? '<h1>Done</h1>' :
+      '<section aria-label="Catalog">' + button + '</section>' + (options.duplicate ? button : ''));
+  });
+  return { ...server, logins };
+}
+
+test('project accounts use the reviewed identity and fresh isolated sessions without exporting secrets', async t => {
+  const { url, requests, logins } = await accountSite(t);
+  const generate = workspace(t, catalog(url));
+  const buyer = generate(accountTask(url), 'first');
+  const seller = generate(accountTask(url, 'seller'), 'first');
+  assert.doesNotMatch(buyer.source, /SELLER_USER|PRIVATE-CANARY|blue mugs|example\.org/);
+  assert.match(buyer.source, /BUYER_PASSWORD/);
+  assert.notEqual(buyer.cwd, seller.cwd);
+  await run(buyer, 0, authorize(buyer));
+  const [sale] = await run(seller, 0, authorize(seller));
+  const purchases = await run(buyer, 0, authorize(buyer));
+  assert.equal(purchases.length, 2);
+  assert.equal(sale.report.account, 'seller');
+  for (const { report } of purchases) {
+    assert.equal(report.account, 'buyer');
+    assert.equal(report.project, 'shop');
+    assert.equal(report.startingState, 'verified');
+    assert.deepEqual(report.events.flatMap(e => e.commands.value.map(c => c.input)), ['signIn', 'goto', 'click']);
+    assert.doesNotMatch(JSON.stringify(report), /PRIVATE-CANARY|BUYER_PASSWORD/);
+    assert.doesNotMatch(JSON.stringify(reportSummary(report)), /buyer|shop|PRIVATE-CANARY/);
+  }
+  assert.deepEqual(logins, ['buyer', 'seller', 'buyer'].map(id => ({ id, method: 'POST', reused: false })));
+  assert.deepEqual(requests, Array(3).fill(['/session', '/', '/done']).flat());
+});
+
+
+test('project review binds account and environment and rejects unsafe configuration or drift', () => {
+  const url = 'https://qa.example.org/';
+  const task = accountTask(url);
+  for (const materialOnly of [true, false]) {
+    const { summary } = preview(task.draft, materialOnly);
+    assert.match(summary, /Project shop, environment qa/);
+    assert.match(summary, /test account buyer/);
+    assert.doesNotMatch(summary, /BUYER_PASSWORD/);
+  }
+  const [record, observed] = inputs(task);
+  assert.throws(() => compile(record, observed));
+  const plan = (project, options = {}) => compile(record, observed, undefined, options, project);
+  for (const edit of [
+    p => p.id = 'different', p => delete p.environments.qa, p => delete p.environments.qa.accounts.buyer,
+    p => p.environments.qa.origin = 'https://elsewhere.example.org',
+    p => p.environments.qa.login.identityRole = 'password',
+    p => p.environments.qa.login.path = '//example.org/signin',
+    p => p.environments.qa.login.path = '/session?token=private',
+    p => p.environments.qa.accounts.buyer.username = { value: 'literal' },
+    p => p.environments.qa.accounts.buyer.password = { value: 'literal' },
+    p => p.environments.qa.accounts.seller.password.external = 'BUYER_PASSWORD',
+    p => p.environments.qa.storageState = 'session.json',
+  ]) {
+    const project = catalog(url);
+    edit(project);
+    assert.throws(() => plan(project));
+  }
+  assert.throws(() => plan(catalog(url), { maxCommands: 1 }));
+  assert.throws(() => modelContext(catalog(url), 'Provider'));
+  assert.throws(() => modelContext({ purpose: 'mapping', observations: ['username=PRIVATE-CANARY'] }, 'Provider'));
+  const unsafe = structuredClone(task.draft);
+  unsafe.definition.journey.variables.username = { value: 'PRIVATE-CANARY' };
+  assert.throws(() => preview(unsafe), /Withhold/);
+  assert.throws(() => modelContext({ purpose: 'mapping', account: 'buyer' }, 'Provider'));
+  assert.throws(() => modelContext({ purpose: 'mapping', values: { BUYER_USER: 'private' } }, 'Provider'));
+  assert.throws(() => preview({ ...task.draft, account: 'buyer@example.org' }));
+  assert.throws(() => preview({ ...task.draft, project: '../other' }));
+  assert.throws(() => preview({ ...task.draft, account: undefined }));
+  record.draft.account = 'seller';
+  assert.throws(() => plan(catalog(url)), /acceptance/);
+});
+
+test('project history pins reviews, preserves shared literals, and keeps guest visits independent', async t => {
+  const { url, requests } = await site(t, () =>
+    '<input aria-label="Search" type="search"><p>PRIVATE-CANARY</p>');
+  const task = buttonTask(url, 'Search');
+  Object.assign(task.draft, { project: 'shop', environment: 'qa' });
+  const journey = task.draft.definition.journey;
+  journey.variables = { query: { value: 'blue mugs' } };
+  journey.steps = [{ id: 'next', action: 'Enter', target: 'Search', value: { ref: 'query' }, outcome: 'Query entered' }];
+  task.steps = [{ path: 'next', control: { role: 'searchbox', name: 'Search' } }];
+  const project = catalog(url);
+  const generate = workspace(t, project);
+  assert.throws(() => generate(task, '../outside'), /alias/);
+  const first = generate(task, 'original');
+  assert.doesNotMatch(first.source, /BUYER_USER|SELLER_PASSWORD/);
+  assert.deepEqual(await run(first, 1, permit(first, { project: undefined })), []);
+  const [result] = await run(first);
+  assert.equal(result.report.project, 'shop');
+  assert.deepEqual(requests, ['/']);
+  project.data.query.value = 'green mugs';
+  assert.throws(() => generate(task, 'stale'), /shared test data/);
+  journey.variables.query.value = 'green mugs';
+  assert.throws(() => generate(task, 'conflict'), /new revision/);
+  journey.parent = { id: journey.id, revision: 1 };
+  journey.revision++;
+  const next = generate(task, 'original');
+  assert.notEqual(first.cwd, next.cwd);
+  assert.match(first.source, /blue mugs/);
+  assert.match(next.source, /green mugs/);
+  assert.deepEqual(JSON.parse(readFileSync(result.file)), result.report);
+});
+
+test('foreign or incomplete permissions and private bindings cannot start account setup', async t => {
+  const { url, requests } = await accountSite(t);
+  const file = workspace(t, catalog(url))(accountTask(url), 'first');
+  for (const patch of [{ project: 'other' }, { account: 'seller' }, { environment: 'public' }, { signIn: false }]) {
+    assert.deepEqual(await run(file, 1, authorize(file, patch)), []);
+  }
+  for (const patch of [{ project: 'other' }, { account: 'seller' }, { origin: 'https://example.org' },
+    { environment: 'public' }, { values: { BUYER_USER: 'PRIVATE-CANARY' } }, { values: {} }]) {
+    const results = await run(file, 1, authorize(file, {}, patch));
+    assert.ok(results.every(({ report }) => report.commandCount === 0 &&
+      report.startingState === 'unverified' && report.unassisted.reason === 'account bindings'));
+  }
+  const missing = await run(file, 1, permit(file));
+  assert.equal(missing.length, 7);
+  assert.deepEqual(requests, []);
+});
+
+test('account verification stops on rejected login, absent cookies, redirects or mismatched identity', async t => {
+  const other = await site(t, () => 'unexpected');
+  for (const options of [{ deny: true }, { noCookie: true }, { redirect: other.url }, { wrong: true }]) {
+    const { url, requests } = await accountSite(t, options);
+    const file = workspace(t, catalog(url))(accountTask(url), 'first');
+    const [{ report }] = await run(file, 1, authorize(file));
+    assert.equal(report.startingState, 'unverified');
+    assert.equal(report.unassisted.stoppedAt, 'setup');
+    assert.deepEqual(report.unassisted.unreached, ['next']);
+    assert.deepEqual(requests, options.wrong ? ['/session', '/'] : ['/session']);
+    assert.doesNotMatch(JSON.stringify(report), /PRIVATE-CANARY/);
+    assert.throws(() => compile(...inputs(accountTask(url)), report, {}, catalog(url)), /interrupted run/);
+    const diagnostics = join(file.cwd, 'test-results');
+    for (const path of readdirSync(diagnostics, { recursive: true })) {
+      if (path.endsWith('.md')) assert.doesNotMatch(readFileSync(join(diagnostics, path), 'utf8'), /PRIVATE-CANARY/);
+    }
+  }
+  assert.deepEqual(other.requests, []);
+});
+
+test('project repairs require a fresh grant and a run from the same private history', async t => {
+  const { url, logins } = await accountSite(t, { duplicate: true });
+  const task = accountTask(url);
+  const project = catalog(url);
+  const generate = workspace(t, project);
+  const initial = generate(task, 'first');
+  const grant = authorize(initial);
+  const [prior] = await run(initial, 1, grant);
+  assert.equal(prior.report.unassisted.reason, 'identity');
+  task.steps[0].within = { role: 'region', name: 'Catalog' };
+  assert.throws(() => workspace(t, project)(task, 'fork', prior.file), /this project revision/);
+  const repaired = generate(task, 'second', prior.file);
+  assert.deepEqual(await run(repaired, 1, grant), []);
+  const [{ report }] = await run(repaired, 0, authorize(repaired));
+  assert.equal(report.revalidation, 'completed');
+  assert.equal(report.repairOf.run, prior.report.run);
+  assert.equal(logins.length, 2);
+  assert.ok(logins.every(entry => !entry.reused));
+  assert.deepEqual(JSON.parse(readFileSync(prior.file)), prior.report);
+});
+
+test('account sessions refuse trace capture and stop when identity changes during a journey', async t => {
+  const { url, requests } = await accountSite(t, { switchAtResult: true });
+  const task = accountTask(url);
+  const file = workspace(t, catalog(url))(task, 'first');
+  assert.deepEqual(await run(file, 1, authorize(file), ['--trace=on']), []);
+  assert.deepEqual(requests, []);
+  const [{ report }] = await run(file, 1, authorize(file));
+  assert.equal(report.startingState, 'verified');
+  assert.equal(report.unassisted.reason, 'account identity');
+  assert.equal(report.unassisted.stoppedAt, 'next');
+  assert.deepEqual(report.unassisted.confirmed, []);
+  assert.deepEqual(requests, ['/session', '/', '/done']);
 });

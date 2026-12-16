@@ -4,6 +4,8 @@ Use Node.js 24.19 or later from this skill's folder. You maintain the private fi
 
 ## Prepare one draft
 
+For [project journeys](../../a11yquest-playwright/references/projects.md) also include the reviewed `project` and exact environment alias. For a signed-in start, use `account` with the non-private test alias and `Fresh test account session` in the starting conditions. Omit `account` for guest visits. Copy only needed shared sample literals into journey variables. Keep all login values with the operator.
+
 Create a local JSON object like the following. Keep the supplied `goal` or ordered `tasks`, or both. Each list entry is a single line of screened text. Keep `questions` and `assumptions` explicit, even if empty. Each material assumption must say what it changes. Omit unused optional fields.
 
 ```json

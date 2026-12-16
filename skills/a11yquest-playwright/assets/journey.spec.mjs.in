@@ -1,8 +1,8 @@
-// Reusable guest journey. Install @playwright/test 1.66.0 and Chromium.
+// Reusable journey. Install @playwright/test 1.66.0 and Chromium.
 // Keep runs/ private. A reviewed plan grants no permission to execute.
 import { expect, test } from '@playwright/test';
 import { hash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 
 const plan = /* PLAN */;
 const scriptSha256 = hash('sha256', readFileSync(new URL(import.meta.url)));
@@ -16,7 +16,10 @@ function consumePermission(info, folder) {
     const bytes = readFileSync(process.env.A11YQUEST_SCOPE);
     if (info.retry || info.repeatEachIndex || hash('sha256', bytes) !== process.env.A11YQUEST_RUN) return;
     const scope = JSON.parse(bytes);
-    if (Object.keys(scope).length !== 5 || scope.scriptSha256 !== scriptSha256 ||
+    const keys = plan.account ? 8 : plan.project ? 6 : 5;
+    if (Object.keys(scope).length !== keys || scope.scriptSha256 !== scriptSha256 ||
+      scope.project !== plan.project || scope.account !== plan.account ||
+      (plan.account && scope.signIn !== true) ||
       scope.environment !== plan.environment || scope.origin !== new URL(plan.start).origin ||
       typeof scope.id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(scope.id) ||
       !Array.isArray(scope.lowRisk) || scope.lowRisk.length > plan.maxSteps ||
@@ -25,6 +28,26 @@ function consumePermission(info, folder) {
     writeFileSync(new URL(scope.id + '.used', folder), '', { flag: 'wx', mode: 0o600 });
     return scope.lowRisk.length;
   } catch { return; }
+}
+
+// The isolated worker gets a private filename only. Fail before making
+// requests if the supplied values belong to a different execution scope.
+function bindings() {
+  const fd = openSync(process.env.A11YQUEST_BINDINGS, 'r');
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || (process.platform !== 'win32' && (stat.mode & 0o077))) throw new Error();
+    const data = JSON.parse(readFileSync(fd));
+    if (Object.keys(data).length !== 5 || data.project !== plan.project || data.environment !== plan.environment ||
+      data.origin !== new URL(plan.start).origin || data.account !== plan.account ||
+      Object.keys(data.values).length !== 2) throw new Error();
+    const username = data.values[plan.login.username];
+    const password = data.values[plan.login.password];
+    if (![username, password].every(v => typeof v === 'string' && v.trim())) throw new Error();
+    return { username, password };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // A backstop for obvious English labels, never a substitute for reviewing
@@ -58,11 +81,21 @@ function projectedTree(nodes) {
 
 test.use({
   browserName: 'chromium', locale: 'en-US', storageState: { cookies: [], origins: [] },
-  trace: 'off', screenshot: 'off', video: 'off',
+  trace: 'off', screenshot: 'off', video: 'off', extraHTTPHeaders: {}, ignoreHTTPSErrors: false,
   serviceWorkers: 'block', acceptDownloads: false, actionTimeout: 5000, navigationTimeout: 15000,
 });
 
-test('Reviewed guest journey', async ({ page, browser }, info) => {
+test('Reviewed journey', async ({ page, browser }, info) => {
+  if (plan.account) {
+    const use = info.project.use;
+    const recording = [use.trace, use.screenshot, use.video].some(mode => mode && mode !== 'off');
+    if (recording || use.contextOptions?.recordHar || use.contextOptions?.recordVideo ||
+        use.httpCredentials || use.storageState || use.extraHTTPHeaders || use.ignoreHTTPSErrors ||
+        use.contextOptions?.httpCredentials || use.contextOptions?.extraHTTPHeaders ||
+        process.env.PWDEBUG || process.env.DEBUG) {
+      throw new Error('Use the isolated runner without recording, debugging or inherited account settings.');
+    }
+  }
   const folder = new URL('runs/', import.meta.url);
   const authorizedSteps = consumePermission(info, folder);
   if (authorizedSteps === undefined) {
@@ -76,7 +109,8 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
     format: 1, series: scriptSha256, run: randomUUID(), scriptSha256, repairOf: plan.repairOf,
     reviewKey: plan.reviewKey, journey: plan.journey, target: 'playwright', modelCalls: 0,
     attempt: 1, startedAt: new Date().toISOString(), limits, maxSteps, repairDepth, authorizedSteps,
-    environment: { browser: browser.browserType().name(), version: browser.version(),
+    project: plan.project, account: plan.account, startingState: 'unverified',
+    environment: { name: plan.environment, browser: browser.browserType().name(), version: browser.version(),
       playwright: info.config.version, locale: info.project.use.locale, viewport: page.viewportSize() },
     sources: { browserState: 'Screened Playwright ariaSnapshotJSON projection',
       domFocus: 'Screened document.activeElement', commands: 'Playwright' },
@@ -94,6 +128,16 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
     timedOut = true;
     page.close({ reason: 'Journey timeout' }).catch(() => {});
   }, limits.timeoutMs);
+
+  async function verifyAccount() {
+    if (!plan.account) return;
+    const before = stage;
+    stage = 'account identity';
+    const identity = byRole(page, plan.login.identity);
+    await expect(identity).toBeVisible();
+    if ((await identity.innerText()).trim() !== plan.account) throw new Error('Unexpected test account.');
+    stage = before;
+  }
 
   async function checkpoint(checkpoint, commands = []) {
     const [aria, focus] = await Promise.allSettled([
@@ -170,10 +214,35 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
         await response.dispose();
       }
     });
+    stage = 'starting state';
+    const context = page.context();
+    if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();
+    if (plan.login) {
+      stage = 'account bindings';
+      const form = bindings();
+      // The only allowed write is a separately permitted setup request.
+      // Playwright shares the in-memory cookie jar with this browser context.
+      await dispatch('signIn', async () => {
+        const response = await context.request.post(new URL(plan.login.path, origin).href, {
+          form, maxRedirects: 0, maxRetries: 0, timeout: Math.max(1, limits.timeoutMs - elapsed()),
+        });
+        try {
+          if (!response.ok()) throw new Error('Account setup refused.');
+        } finally {
+          await response.dispose();
+        }
+      }, async () => {
+        if (!(await context.cookies(plan.start)).length) throw new Error('Missing session.');
+      });
+    }
     await dispatch('goto', async () => {
       const response = await page.goto(plan.start);
       expect(response?.ok()).toBe(true);
-    }, () => expect(page).toHaveURL(plan.start));
+    }, async () => {
+      await expect(page).toHaveURL(plan.start);
+      await verifyAccount();
+    });
+    run.startingState = 'verified';
 
     for (const step of plan.steps) {
       current = step;
@@ -230,10 +299,12 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
         }
         // A transient highlight or a reset field cannot authorize the next action.
         if (lastValue) await lastValue();
+        await verifyAccount();
         await expect(page).toHaveURL(expectedURL);
         expectedURL = step.url ?? expectedURL;
         await dispatch(step.input, act, async () => {
           await effect();
+          await verifyAccount();
           await expect(page).toHaveURL(expectedURL);
         });
         lastValue = step.value !== undefined ? effect : undefined;
@@ -257,7 +328,7 @@ test('Reviewed guest journey', async ({ page, browser }, info) => {
     const filename = hash('sha256', bytes) + '.json';
     writeFileSync(new URL(filename, folder), bytes, { flag: 'wx', mode: 0o600 });
     console.log('Private result', filename, run.unassisted.outcome, confirmed.length, 'of', plan.steps.length);
-    if (run.blockedRequests) console.log('Requests blocked by the guest policy', run.blockedRequests);
+    if (run.blockedRequests) console.log('Requests blocked by the network policy', run.blockedRequests);
     if (!complete) console.log('Stopped at', run.unassisted.stoppedAt, stage, 'Unreached', run.unassisted.unreached);
     // End page activity before removing the network guard. Finish in-flight
     // fetch handlers while Playwright's request context is still available.

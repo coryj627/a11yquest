@@ -8,7 +8,7 @@ import { fields, lines, text } from './route.mjs';
 // match cannot decide whether a person's name or an arbitrary ID is private.
 const sensitive = [
   /@|(?:^|[\s"'(])(?:file:|data:|\/(?:Users|home|private|tmp)\/|[a-z]:[\\/])/i,
-  /(?:password|passcode|passwd|pwd|cookies?|authorization|token|session(?:[-_ ]?id)?|secret|signature|api[-_ ]?key|access[-_ ]?key|storageState|localStorage|sessionStorage)["']?\s*(?:[:=]|\bis\b)/i,
+  /(?:username|password|passcode|passwd|pwd|cookies?|authorization|token|session(?:[-_ ]?id)?|secret|signature|api[-_ ]?key|access[-_ ]?key|storageState|localStorage|sessionStorage)["']?\s*(?:[:=]|\bis\b)/i,
   /[?&#;](?:code|auth|key|sid|sig|jwt|state|sso|ticket|email|user)=/i,
   /\b(?:bearer|basic)\s+\S{6,}|\b(?:sk-|gh[pousr]_)\w{12,}|eyJ[\w-]+\.[\w-]+\.|BEGIN .*PRIVATE KEY/i,
   /[a-z0-9_-]{40,}|(?:\d[ -]?){13,19}|<\/?[a-z][^>]*>/i,
@@ -19,7 +19,7 @@ export function screen(value) {
   if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
       screen(key);
-      if (/password|passcode|secret|token|cookie|sessionid|api[-_]?key/i.test(key)) {
+      if (/username|password|passcode|secret|token|cookie|sessionid|api[-_]?key/i.test(key)) {
         assert((typeof item?.external === 'string' || typeof item?.ref === 'string') &&
           Object.keys(item).length === 1, unsafe);
       }
