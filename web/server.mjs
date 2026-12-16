@@ -38,9 +38,9 @@ export async function listen(handle) {
       if (!(length > 0 && length <= 32768)) return deny();
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      const visit = req.url === '/api/visitallow' && new AbortController();
-      if (visit) res.once('close', () => { if (!res.writableEnded) visit.abort(); });
-      const response = await handle(req.url.slice(5), JSON.parse(Buffer.concat(chunks)), visit?.signal);
+      const operation = ['/api/visitallow', '/api/providersend'].includes(req.url) && new AbortController();
+      if (operation) res.once('close', () => { if (!res.writableEnded) operation.abort(); });
+      const response = await handle(req.url.slice(5), JSON.parse(Buffer.concat(chunks)), operation?.signal);
       if (req.url === '/api/download') {
         res.setHeader('Content-Disposition', 'attachment; filename="' + response.filename + '"');
         res.setHeader('Content-Type', 'application/zip');
@@ -65,6 +65,7 @@ if (import.meta.main) {
   if (new Set(prepared.map(s => s.url)).size !== prepared.length) throw new Error('Use distinct starting addresses.');
   const { url } = await serve(resolve(A11YQUEST_HOME || join(homedir(), '.a11yquest')), {
     prepared, project: config.project, bindings: A11YQUEST_BINDINGS && resolve(A11YQUEST_BINDINGS),
+    provider: process.env.A11YQUEST_PROVIDER,
   });
   console.log('Open this private link on this computer. Keep it out of messages and recordings.\n' + url);
 }

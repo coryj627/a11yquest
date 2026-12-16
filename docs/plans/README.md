@@ -57,7 +57,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#47 — Seven cases and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/47) · [Frozen guest cases and verification](specs/guest-cases-v1.md)
 - [#48 — Guest discovery permissions](https://github.com/coryj627/a11yquest/issues/48) · [Author guide](web-authoring.md#check-a-new-address) · [Scope and verification](specs/guest-permissions.md)
 - [#49 — Rendered observations and change detection](https://github.com/coryj627/a11yquest/issues/49) · [Evidence, comparison and verification](specs/guest-observations.md)
-- [#50 — Screened requests to the operator-configured provider API](https://github.com/coryj627/a11yquest/issues/50)
+- [#50 — Screened requests to the operator-configured provider API](https://github.com/coryj627/a11yquest/issues/50) · [Operator setup and trial](specs/provider-requests.md) · [Author review](web-authoring.md#request-a-first-step-suggestion)
 - [#51 — Discovery one interaction at a time](https://github.com/coryj627/a11yquest/issues/51)
 - [#52 — Accessible authoring and review](https://github.com/coryj627/a11yquest/issues/52)
 - [#53 — Save, reopen and replay](https://github.com/coryj627/a11yquest/issues/53)

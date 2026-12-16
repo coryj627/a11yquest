@@ -70,6 +70,8 @@ Keep raw captures and receipts separate from the screened projection. Do not sen
 
 [#50 — Screened provider access](https://github.com/coryj627/a11yquest/issues/50) · [Existing text release procedure](../../../skills/a11yquest-interview/references/sharing.md)
 
+The [first provider implementation and trial](provider-requests.md) cover one optional suggestion on a previously observed page. The [author reviews the exact transfer](../web-authoring.md#request-a-first-step-suggestion). No suggestion can dispatch a browser action or approve a plan.
+
 Use an operator-configured provider API first. The operator configures the approved endpoint, model, effort and limits on the local server. Keep credentials outside the project and use them only to authenticate requests to that endpoint. Exclude secrets from the browser, model input, logs, errors, journeys and exports. Neither the visited page nor a model reply can select the recipient.
 
 Keep the provider replaceable. Reuse the [matched trial](cross-site-evaluation.md#running-the-comparison) design with isolated, tool-free API requests. Start with Sonnet 4.6 at medium effort. Never exceed Sonnet 5.5 at medium effort. On missing configuration, failed authentication or an unavailable or unexpected model, preserve the draft and explain how to get help. Never fall back to a signed-in assistant or another model.

@@ -36,7 +36,7 @@ async function visit(id, url, counts, signal) {
 
 // Each workspace owns at most one pending or running visit. No browser,
 // account, path, request headers or execution steps come from the client.
-export function discovery(root, prepared) {
+export function discovery(root, prepared, onObservation) {
   const known = new Set(prepared.map(site => new URL(site.url).origin));
   let pending, active;
 
@@ -47,6 +47,7 @@ export function discovery(root, prepared) {
   return async function handle(action, data, disconnect) {
     if (action === 'visitpreview') {
       if (active) throw new Problem('Stop the current visit before checking another address.');
+      onObservation();
       pending = undefined;
       let address;
       try {
@@ -94,9 +95,9 @@ export function discovery(root, prepared) {
     try {
       record(id, 'started', { urlSha256: hash('sha256', url), environment: 'Public',
         policy: 2, action: 'guest-document', maxRequests: 1, timeoutMs });
-      let outcome;
+      let outcome, observation;
       try {
-        const observation = await visit(id, url, counts, signal);
+        observation = await visit(id, url, counts, signal);
         signal.throwIfAborted();
         write(join(root, 'visit-' + id + '-observation.json'), JSON.stringify(observation));
         // Only counts and fixed vocabulary belong in the receipt and editor.
@@ -111,6 +112,7 @@ export function discovery(root, prepared) {
       const result = { outcome, ...counts, elapsedMs: Math.round(performance.now() - start),
         uncertain: outcome !== 'completed' && counts.requests > 0 };
       record(id, 'finished', result);
+      if (outcome === 'completed') onObservation(observation);
       return result;
     } finally {
       active = undefined;

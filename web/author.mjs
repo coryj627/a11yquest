@@ -16,6 +16,16 @@ export class Problem extends Error {
 const normalize = line => line.trim().replace(/^\d+[.)]\s*/, '').replace(/[.!]+$/, '')
   .replace(/\s+/g, ' ').toLowerCase();
 
+export function briefSteps(brief) {
+  const tasks = typeof brief === 'string' ? brief.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
+  if (!tasks.length || tasks.length > 32 || brief.length > 4000) {
+    throw new Problem('Give 1 to 32 steps, one per line, using up to 4,000 characters.', 'brief');
+  }
+  try { screen(tasks); }
+  catch { throw new Problem('Remove private data, links with sign-in details or markup from your steps.', 'brief'); }
+  return tasks;
+}
+
 // Require an entire phrase, including the method and value. A substring match
 // would turn "Don't choose Cancel" or "Choose Cancel and submit" into a click.
 export function propose({ url, brief, clarifications = [] }, previous, prepared = sites) {
@@ -24,13 +34,7 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
   if (!site || address.username || address.password) {
     throw new Problem('Enter a starting address listed under Prepared sites. No site was opened.', 'url');
   }
-  const tasks = typeof brief === 'string' ? brief.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
-  if (!tasks.length || tasks.length > 32 || brief.length > 4000) {
-    throw new Problem('Give 1 to 32 steps, one per line, using up to 4,000 characters.', 'brief');
-  }
-  try { screen(tasks); }
-  catch { throw new Problem('Remove private data, links with sign-in details or markup from your steps.', 'brief'); }
-
+  const tasks = briefSteps(brief);
   const selected = [];
   for (const [i, task] of tasks.entries()) {
     const last = selected.at(-1);
