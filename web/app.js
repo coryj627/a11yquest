@@ -235,8 +235,15 @@ function reviewVisit(draft, { token, url, details }) {
         show(1, titles[result.outcome]);
         work.append(el('p', url, 'lead'),
           el('p', result.uncertain ? 'A request was sent. Its effect is uncertain.' :
-            result.requests ? 'One page was requested.' : 'No page request was sent.'),
-          el('p', 'No links were followed and no journey was saved. A new visit needs your permission.'));
+            result.requests ? 'One page was requested.' : 'No page request was sent.'));
+        if (result.observation) {
+          const { scope, headings, controls, unavailable } = result.observation;
+          work.append(el('p', unavailable ? 'We couldn’t get a stable view of the page or dialog.' :
+            'We found ' + headings + (headings === 1 ? ' heading and ' : ' headings and ') +
+            controls + (controls === 1 ? ' control' : ' controls') +
+            (scope === 'page' ? ' on the page.' : ' in the dialog.')));
+        }
+        work.append(el('p', 'No links were followed and no journey was saved. A new visit needs your permission.'));
         actions(button('Return to your draft', back, true));
       }, 'Opening one page…', failed);
     }, true));
