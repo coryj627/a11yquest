@@ -8,6 +8,7 @@ if (hasLink) {
   history.replaceState(null, '', '/');
 }
 let prepared;
+let discovery;
 let busy = false;
 
 function el(tag, text, style) {
@@ -91,18 +92,22 @@ function problem(message, field, step) {
   err.focus();
 }
 
+function post(action, data) {
+  return fetch('/api/' + action, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Workspace': access }, body: JSON.stringify(data) });
+}
+
 async function request(action, data, next, wait = '', fail = problem) {
   if (busy) return;
   busy = true;
   $('error').hidden = true;
   clearInvalid();
   status.textContent = wait;
-  const controls = [...work.querySelectorAll('button, input, textarea')];
+  const controls = [...work.querySelectorAll('button:not(#stopVisit), input, textarea')];
   if (action !== 'home') controls.push($('saved'));
   for (const control of controls) control.disabled = true;
   try {
-    const res = await fetch('/api/' + action, { method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Workspace': access }, body: JSON.stringify(data) });
+    const res = await post(action, data);
     if (res.status === 403) return fail('Open the private link your operator provided for this session.');
     const result = res.ok && action === 'download' ? await res.blob() : await res.json();
     if (!res.ok) {
@@ -111,7 +116,8 @@ async function request(action, data, next, wait = '', fail = problem) {
     }
     next(result);
   } catch {
-    fail('Connection interrupted. Check Saved journeys before allowing another run.');
+    fail(action.startsWith('visit') ? 'Connection interrupted. Ask the person who set up a11yQuest to check the visit before trying again.'
+      : 'Connection interrupted. Check Saved journeys before allowing another run.');
   } finally {
     busy = false;
     if (status.textContent === wait) status.textContent = '';
@@ -151,10 +157,34 @@ function editor(input = {}, initial = false) {
   // Native focus can leave the instruction just outside a magnified viewport.
   brief.onfocus = () => brief.scrollIntoView({ block: 'nearest' });
   let replacements = input.replacements ?? [];
+  function draft() {
+    const lines = stepLines(brief.value);
+    return { url: url.value, brief: brief.value, source: input.source,
+      replacements: replacements.filter(({ index, value }) =>
+        url.value === input.url && lines[index]?.[0].trim() === value) };
+  }
+  if (discovery && !input.source) {
+    const hint = $('urlHint');
+    const check = button('Review a guest visit', () => {
+      const current = draft();
+      request('visitpreview', { url: current.url }, choice => reviewVisit(current, choice));
+    });
+    check.setAttribute('aria-describedby', hint.id);
+    hint.after(check);
+    url.oninput = () => {
+      const address = URL.parse(url.value);
+      check.hidden = !url.value || prepared.some(site => site.url === address?.href);
+      hint.textContent = check.hidden
+        ? 'Use a prepared site to make a plan. Enter a new public HTTPS address to check one page.'
+        : 'You can check this page as a guest. No visit until you allow it. Only prepared sites support journey plans.';
+    };
+    url.oninput();
+  }
   for (const site of prepared) {
     const option = button('Use ' + site.name + ' example', () => {
       replacements = [];
       url.value = site.url;
+      url.oninput?.();
       brief.value = site.example.map((line, i) => (i + 1) + '. ' + line).join('\n');
       $('error').hidden = true;
       clearInvalid();
@@ -171,11 +201,45 @@ function editor(input = {}, initial = false) {
   if (input.source) work.querySelector('.actions').prepend(button('Back to saved version', () => openSaved(input.source)));
   work.querySelector('form').onsubmit = e => {
     e.preventDefault();
-    const lines = stepLines(brief.value);
-    preview({ url: url.value, brief: brief.value, source: input.source,
-      replacements: replacements.filter(({ index, value }) =>
-        url.value === input.url && lines[index]?.[0].trim() === value) });
+    preview(draft());
   };
+}
+
+function reviewVisit(draft, { token, url, details }) {
+  const back = () => editor(draft);
+  const failed = message => { back(); problem(message); };
+  show(1, 'Allow one guest visit?');
+  work.append(el('p', url, 'lead'), list(details));
+  actions(button('Return without visiting', () => request('visitstop', { token }, back, '', failed)),
+    button('Allow one guest visit', () => {
+      show(1, 'Checking the page');
+      work.append(el('p', url, 'lead'));
+      // Cancellation must be available while the visit request is outstanding.
+      const stop = button('Stop visit', async () => {
+        stop.disabled = true;
+        status.textContent = 'Stopping the visit…';
+        try {
+          if (!(await post('visitstop', { token })).ok) throw new Error();
+        } catch {
+          if (stop.isConnected) {
+            stop.disabled = false;
+            status.textContent = 'Could not confirm the stop. The visit has a 30-second limit.';
+          }
+        }
+      });
+      stop.id = 'stopVisit';
+      actions(stop);
+      request('visitallow', { token, url }, result => {
+        const titles = { completed: 'The page opened', cancelled: 'Visit stopped',
+          expired: 'Visit timed out', unverified: 'Could not verify the page' };
+        show(1, titles[result.outcome]);
+        work.append(el('p', url, 'lead'),
+          el('p', result.uncertain ? 'A request was sent. Its effect is uncertain.' :
+            result.requests ? 'One page was requested.' : 'No page request was sent.'),
+          el('p', 'No links were followed and no journey was saved. A new visit needs your permission.'));
+        actions(button('Return to your draft', back, true));
+      }, 'Opening one page…', failed);
+    }, true));
 }
 
 function preview(input) {
@@ -379,5 +443,7 @@ $('saved').onclick = () => request('home', {}, home => {
 });
 request('home', {}, home => {
   prepared = home.sites;
+  discovery = home.discovery;
+  $('guestHelp').hidden = !discovery;
   editor({}, true);
 });

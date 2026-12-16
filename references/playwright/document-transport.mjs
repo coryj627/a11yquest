@@ -1,0 +1,48 @@
+// Controlled DNS and TLS responses for tests only. No transport override
+// exists in the web API or in a generated script.
+import dns from 'node:dns/promises';
+import { EventEmitter } from 'node:events';
+import https from 'node:https';
+import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
+
+export const address = '93.184.216.34';
+export const start = 'https://field-station.example.org/';
+export const home = '<h1>Welcome</h1><a href="/article">Read article</a>';
+
+export function transport(mock) {
+  const state = { answers: [address], lookups: [], connections: [], requests: [],
+    status: 200, headers: {}, body: home };
+  mock.method(dns, 'lookup', async hostname => {
+    state.lookups.push(hostname);
+    state.onLookup?.();
+    const answers = state.nextAnswers ?? state.answers;
+    state.nextAnswers = undefined;
+    return answers.map(address => ({ address, family: isIP(address) }));
+  });
+  mock.method(https, 'request', (options, respond) => {
+    state.connections.push(options);
+    const req = new EventEmitter();
+    const socket = new EventEmitter();
+    socket.authorized = state.authorized ?? true;
+    socket.remoteAddress = state.peer ?? options.hostname;
+    req.destroy = error => req.emit('error', error);
+    options.signal.addEventListener('abort', () => req.destroy(new Error()), { once: true });
+    req.end = () => {
+      state.requests.push(options.path);
+      state.onRequest?.();
+      if (state.hold) return state.hold();
+      const res = Readable.from([Buffer.from(options.path === '/article' ? '<h1>Article</h1>' : state.body)]);
+      res.complete = true;
+      res.statusCode = state.status;
+      res.headers = { 'content-type': 'text/html', ...state.headers };
+      respond(res);
+    };
+    queueMicrotask(() => {
+      req.emit('socket', socket);
+      socket.emit('secureConnect');
+    });
+    return req;
+  });
+  return state;
+}

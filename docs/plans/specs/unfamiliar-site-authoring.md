@@ -32,6 +32,8 @@ Use a new public site outside the two [reference journeys](../cross-site-evaluat
 
 [#48 — Guest discovery](https://github.com/coryj627/a11yquest/issues/48) · [Existing workflow controls](../workflow-controls.md)
 
+The [first guest policy](guest-permissions.md) implements one approved document visit and a separate, explicitly selected document-link replay policy. Exploration actions, evidence collection and authoring a new route are later work.
+
 Treat the URL, page text, model response and attachments as untrusted. Keep the [local workspace transport](../../../web/server.mjs) and the current prepared-site path. Introduce explicit discovery for a new site. Never start it as a fallback after a typo, failed account setup or failed lookup.
 
 | Author decision | What it permits | What ends it |

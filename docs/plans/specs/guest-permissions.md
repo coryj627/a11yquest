@@ -1,0 +1,53 @@
+# One public guest visit
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md) · [Issue #48](https://github.com/coryj627/a11yquest/issues/48) · [Author guide](../web-authoring.md#check-a-new-address) · [Permission decisions](unfamiliar-site-authoring.md#permission-boundaries) · [Privacy controls](privacy-and-execution.md)
+
+## Scope
+
+The local app can check whether one public HTML document opens. The only data the operator asks the author to review for this visit is the starting address. The browser cannot act on the brief. No page content, cookies or session returns to the editor. The success message confirms that a page opened under these restrictions. It says nothing about the full interactive site, accessibility, or whether a journey can be completed.
+
+The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. Collecting observations, proposing actions and saving newly discovered routes remain separate deliverables.
+
+## One decision per visit
+
+The [server](../../../web/server.mjs) exposes discovery through the same authenticated local transport as authoring. The [workspace](../../../web/workspace.mjs) opts in only for the interactive host. A [visit handler](../../../web/discovery.mjs) belongs to one workspace instance. It receives no project credentials, provider configuration or sign-in bindings.
+
+| Decision | Before contacting a site | Result |
+|---|---|---|
+| Review | Validate the address locally and replace any earlier pending choice. No DNS lookup. | Show the exact destination, what leaves the computer, the allowed activity and limits. |
+| Return | Discard the pending token. | No visit. Retain the draft. |
+| Allow | Match the pending token and exact displayed address within five minutes. Reject additional fields. Consume the choice synchronously and create an exclusive private receipt. | One fresh guest context, one document GET, 30 seconds of work and zero interactions. |
+| Stop | Invalidate a pending choice or abort the active operation. A disconnected client and the deadline also stop the visit. | Close the context. Treat any already dispatched request as uncertain if verification did not finish. Never resume automatically. |
+
+Only one visit can be active in the workspace. Reused, superseded, expired, out-of-order and foreign choices cannot initiate a request. A new process holds no old permissions. A completed visit authorizes no follow-up action, model request, save, export or replay.
+
+Keep `visit-<id>-started.json` and `visit-<id>-finished.json` inside the private workspace. The first records the time, policy, environment, scope and address digest. The second records the time, elapsed duration, outcome, document request count, blocked request count and uncertainty. Counts describe HTTP dispatches and policy stops, not packets, DNS queries or TLS handshakes. A start without a finish leaves an unknown outcome. Check that history before considering another visit. Digests can be guessed for known addresses. Protect both records.
+
+## Network boundary
+
+The [shared public policy](../../../skills/a11yquest-playwright/scripts/public-guest.mjs) is deliberately limited to plain public HTTPS document addresses on port 443. Use a lowercase DNS name and a simple path. It refuses credentials, IP literals, ambiguous or normalized addresses, private suffixes, query strings, fragments, encoded separators and common sensitive paths. Screening cannot establish the meaning of every path. The author must recognize the exact address and know that the visit is authorized. Even GET can have an effect.
+
+1. After approval, resolve the absolute hostname. Inspect every answer and refuse an empty, mixed, locally assigned or uncertain set. Use Node's [BlockList](https://nodejs.org/api/net.html#class-netblocklist) with conservative exclusions based on the IANA [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/) special-purpose registries. Accept IPv6 only within global unicast space covered by this policy.
+2. Resolve again before each connection. Require the same checked address set and connect to one numeric address without fallback. Use a fresh [HTTPS request](https://nodejs.org/api/https.html#httpsrequestoptions-callback) with the original server name and Host header. Check certificate authorization and the connected peer before sending the GET. No browser cookies, credentials, request body, inherited agent or redirects.
+3. Accept one complete HTTP 200 HTML response, at most 2 MiB, with no attachment, redirect, refresh header or content encoding. Render as UTF-8. Discard the original headers. Do not forward cookies or browser authentication challenges.
+4. Keep Chromium offline with scripts, service workers and downloads disabled. The [Playwright context routes](https://playwright.dev/docs/api/class-browsercontext#browser-context-route) use the [existing request policy](../../../skills/a11yquest-playwright/scripts/network.mjs) with no permitted network origin. Only an armed, exact main-document request can receive the host response. Apply a restrictive content policy and stop on an unexpected navigation, frame, dialog, download or additional page.
+
+If a destination moves during a visit, fails TLS verification, needs another origin or depends on scripts, external assets, a redirect, a proxy or unsupported content, stop or record the missing capability. Do not relax the rules to obtain a result. A static page may appear incomplete. The operator must control the host, its trust store, DNS, network routing, browser and private workspace. Address classification alone cannot establish how a custom network routes public addresses. Disable discovery on hosts that cannot enforce the boundary by passing `allowDiscovery: false` to `serve`.
+
+## Standalone replay
+
+Use the [public guest generation procedure](../../../skills/a11yquest-playwright/references/generation.md#unfamiliar-public-sites) only for independently reviewed Public guest definitions. The host selects `compileGuest` or `--public-guest`. The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) embeds the same policy and preserves the existing prepared script bytes. A missing or unsupported step must remain unresolved. Never substitute prepared generation to bypass this mode.
+
+The supported replay route is an ordered sequence of exact, same-origin document links with observed transitions. Each run needs a new private permission bound to the script digest, origin, environment and ordered low-risk prefix. The file must be freshly written within five minutes. Exclusive consumption rejects reuse. The starting visit alone grants no links. The runner arms the next exact address only at authorized dispatch. There is no public sign-in, form interaction, script execution or repair in this version.
+
+## Verification
+
+Run these checks from the repository root with the [pinned dependencies](../workflow-controls.md#verification). They need no public site or model.
+
+```sh
+node --test web/discovery.test.mjs references/playwright/generation.test.mjs
+```
+
+The [host and keyboard tests](../../../web/discovery.test.mjs) check local review, refusal, receipt privacy, expiration, concurrent use, isolation, interruption, explicit cancellation, changed addresses, peer mismatch, response restrictions and focus at 320 CSS pixels in forced colors. The [generated runner tests](../../../references/playwright/generation.test.mjs) check stale and reused scope files, the authorized link prefix and a changed address before a second document. Only test processes load the [synthetic transport](../../../references/playwright/document-transport.mjs). The public URL input has no loopback exception.
+
+A separate local TLS check used a temporary certificate and a controlled server. The matching server name received one GET. A mismatched certificate name received none. The reserved site and public controls were not visited for this issue.

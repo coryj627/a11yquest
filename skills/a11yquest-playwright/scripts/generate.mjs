@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
+import { publicAddress } from './public-guest.mjs';
 import { selectProject, versionDirectory } from './project.mjs';
 import { checkStartingState, verify } from '../../a11yquest-interview/scripts/review.mjs';
 import { screen } from '../../a11yquest-interview/scripts/share.mjs';
@@ -120,10 +121,27 @@ function budgets(options, inherited) {
   return limits;
 }
 
+function validateGuest(plan) {
+  assert(plan.guestPolicy === 1 && plan.environment === 'Public' && !plan.project && !plan.account &&
+    !plan.login && !plan.repairDepth, 'Public discovery requires a fresh, independent guest journey.');
+  const start = publicAddress(plan.start);
+  assert(start.href === plan.start && plan.steps.length && plan.steps.every(step =>
+    step.control.role === 'link' && step.input === 'click' && step.shows &&
+    publicAddress(step.url).origin === start.origin), 'Only reviewed public document links are supported.');
+}
+
 export function render(plan) {
   const template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
+  // Keep prepared scripts byte-identical so saved approvals still verify.
+  const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
+  let network = restrictRequests.toString();
+  if (mode === 'public') {
+    validateGuest(plan);
+    network += '\n' + readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
+  }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return template.replace('/* NETWORK */', () => restrictRequests.toString())
+  return template.replace(/^\/\* (public|prepared) \*\/([^\n]*\n)/gm, (_, scope, line) => scope === mode ? line : '')
+    .replace('/* NETWORK */', () => network)
     .replace('/* PLAN */', () => JSON.stringify(plan, null, 2));
 }
 
@@ -198,10 +216,19 @@ export function compile(reviewed, observed, previous, options = {}, catalog) {
   return plan;
 }
 
+// Selected by the trusted host, never by page data or a missing catalog entry.
+export function compileGuest(reviewed, observed, limits) {
+  assert(observed && !reviewed.draft.project && !reviewed.draft.account);
+  const plan = { ...compile(reviewed, observed, undefined, limits), guestPolicy: 1 };
+  validateGuest(plan);
+  return plan;
+}
+
 function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true, options: {
       'repair-of': { type: 'string' }, limits: { type: 'string' }, project: { type: 'string' },
+      'public-guest': { type: 'boolean' },
     },
   });
   const [record, observations, destination] = positionals;
@@ -220,7 +247,10 @@ function main() {
     prior = JSON.parse(bytes);
     fields(prior);
   }
-  const plan = compile(reviewed, read(observations), prior, 'limits' in values ? read(values.limits) : {}, catalog);
+  const limits = 'limits' in values ? read(values.limits) : {};
+  assert(!values['public-guest'] || (!catalog && !source), 'A public guest cannot use a project or repair.');
+  const plan = values['public-guest'] ? compileGuest(reviewed, read(observations), limits)
+    : compile(reviewed, read(observations), prior, limits, catalog);
   const script = render(plan);
   const output = catalog ? versionDirectory(values.project, reviewed, destination, source) : destination;
   mkdirSync(output, { mode: 0o700 });

@@ -11,7 +11,7 @@ const files = new Map([['/', ['index.html', 'text/html']], ['/app.js', ['app.js'
   ['/site.css', ['site.css', 'text/css']]]);
 
 export async function serve(root, options) {
-  return listen(workspace(root, options));
+  return listen(workspace(root, { allowDiscovery: true, ...options }));
 }
 
 // Share the same authenticated local transport with the author-only study.
@@ -38,7 +38,9 @@ export async function listen(handle) {
       if (!(length > 0 && length <= 32768)) return deny();
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      const response = await handle(req.url.slice(5), JSON.parse(Buffer.concat(chunks)));
+      const visit = req.url === '/api/visitallow' && new AbortController();
+      if (visit) res.once('close', () => { if (!res.writableEnded) visit.abort(); });
+      const response = await handle(req.url.slice(5), JSON.parse(Buffer.concat(chunks)), visit?.signal);
       if (req.url === '/api/download') {
         res.setHeader('Content-Disposition', 'attachment; filename="' + response.filename + '"');
         res.setHeader('Content-Type', 'application/zip');

@@ -7,12 +7,13 @@ import { compile } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { changes, describe, Problem, propose } from './author.mjs';
 import { bundle, payload, run, write } from './artifacts.mjs';
 import { sites } from './sites.mjs';
+import { discovery } from './discovery.mjs';
 
 const read = path => JSON.parse(readFileSync(path));
 const fingerprint = revision => hash('sha256', payload(revision)['replay.json']);
 const expired = 'This choice expired. Reopen the saved journey or review your brief again.';
 
-export function workspace(root, { prepared = sites, project, bindings } = {}) {
+export function workspace(root, { prepared = sites, project, bindings, allowDiscovery = false } = {}) {
   mkdirSync(root, { mode: 0o700, recursive: true });
   const stat = lstatSync(root);
   if (!stat.isDirectory() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
@@ -21,6 +22,7 @@ export function workspace(root, { prepared = sites, project, bindings } = {}) {
   const saved = new Map();
   const tickets = new Map();
   const running = new Map();
+  const visits = allowDiscovery ? discovery(root, prepared) : undefined;
   for (const entry of readdirSync(root)) {
     if (!/^j-[a-f0-9]{8}x?[a-f0-9]{8}-\d+\.json$/.test(entry)) continue;
     const record = read(join(root, entry));
@@ -84,9 +86,15 @@ export function workspace(root, { prepared = sites, project, bindings } = {}) {
         ? ticket('run', { key, target: 'reader', count: history.length }) : undefined };
   }
 
-  return async function handle(action, data) {
+  return async function handle(action, data, disconnect) {
     switch (action) {
+      case 'visitpreview':
+      case 'visitallow':
+      case 'visitstop':
+        if (!visits) throw new Problem('New site visits are disabled in this workspace.');
+        return visits(action, data, disconnect);
       case 'home': return {
+        ...(visits && { discovery: true }),
         sites: prepared.map(({ name, url, example }) => ({ name, url, example })),
         saved: [...saved.values()].sort((a, b) => b.savedAt - a.savedAt).map(({ key, name, draft, savedAt }) =>
           ({ key, name, savedAt, revision: draft.definition.journey.revision, tasks: draft.tasks })),

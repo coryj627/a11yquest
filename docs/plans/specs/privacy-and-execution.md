@@ -4,6 +4,8 @@
 
 The current workflow supports fresh guest visits and [designated test accounts](project-environments.md). The assistant handles technical checks. You decide what may be shared and what actions may be taken. You can ask to see the proposed text, withhold details or stop at any point.
 
+The [new address check](guest-permissions.md) permits one separately approved guest document. It has no sign-in, action, data sharing or replay permission. Its network limits are stricter than the prepared journey controls below.
+
 ## Before you start
 
 Choose the environment and check where the browser will run. An ordinary visit sends requests to the target website. The website and its third-party services may record visits and interactions. Use designated test data, even for a form you plan to cancel.
