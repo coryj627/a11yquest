@@ -17,6 +17,8 @@ Stop at an unresolved identity, unsupported condition, private journey input, co
 
 Before exploration identify the exact starting address, approved low-risk steps in order and number of visits. Use the same guest restrictions and limits described in [generation](references/generation.md). If the host cannot enforce that scope, work from supplied observations or stop. Keep the first attempt. No retry, alternative, assistance or model suggestion grants a visit or expands the permitted actions.
 
+For unfamiliar public sites, use the [public guest policy](references/generation.md#unfamiliar-public-sites) and generate with `--public-guest`. Only separately approved document links are supported. A one-page check in the web app gives no replay or interaction rights. Stop if the requested route needs a capability outside that policy.
+
 ## Observe and bind
 
 Use the host's Playwright browser in a fresh scoped context. For signed-in exploration require the same private setup and identity checks or use screened, operator-supplied observations. Start at the exact reviewed URL. Inspect the rendered accessibility snapshot, roles, names, relevant grouping, current values, destination and focus. Follow the required controls in order. Verify state changes after each authorized interaction. Inspect a new page or dialog before proceeding. Do not inspect application source or tests, request selectors, try ambiguous candidates, skip to a destination, submit data or repeat an uncertain action.

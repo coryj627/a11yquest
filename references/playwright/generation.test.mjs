@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { finalize, preview } from '../../skills/a11yquest-interview/scripts/review.mjs';
 import { modelContext, reportSummary } from '../../skills/a11yquest-interview/scripts/share.mjs';
-import { compile } from '../../skills/a11yquest-playwright/scripts/generate.mjs';
+import { compile, compileGuest, render } from '../../skills/a11yquest-playwright/scripts/generate.mjs';
+import { start } from './document-transport.mjs';
 import { definitions } from '../ilts-04/revisions.js';
 import { site } from './site.mjs';
 
@@ -97,6 +98,7 @@ function workspace(t, project) {
     writeFileSync(join(dir.path, 'reviewed.json'), JSON.stringify(record));
     writeFileSync(join(dir.path, 'observed.json'), JSON.stringify(observed));
     const args = [generator, 'reviewed.json', 'observed.json', name];
+    if (data.publicGuest) args.push('--public-guest');
     if (project) {
       writeFileSync(join(dir.path, 'project.json'), JSON.stringify(project));
       args.push('--project', dir.path);
@@ -350,6 +352,54 @@ function buttonTask(url, label) {
     steps: [{ path: 'next', control: { role: 'button', name: label }, shows: { role: 'heading', name: 'Done' } }],
   };
 }
+
+test('public guest generation is explicit, limited to documents and leaves prepared script bytes intact', () => {
+  assert.equal(hash('sha256', render({}).replaceAll('\r\n', '\n')),
+    '9968abd65f5ae695eff30363e1669a1acf2a9f3a123ee033c937dc53902e7d0a');
+  assert.throws(() => compileGuest(...inputs(pitch())), /document links/);
+  for (const url of ['http://127.0.0.1/', 'https://internal.local/', start + '?data=private']) {
+    const data = buttonTask(url, 'Read article');
+    data.draft.environment = 'Public';
+    data.steps[0].control.role = 'link';
+    data.steps[0].url = url + 'article';
+    assert.throws(() => compileGuest(...inputs(data)));
+  }
+});
+
+test('standalone public replay pins each authorized link and rejects a changed address', async t => {
+  const data = buttonTask(start, 'Read article');
+  data.publicGuest = true;
+  data.draft.environment = 'Public';
+  data.steps[0].control.role = 'link';
+  data.steps[0].url = start + 'article';
+  data.steps[0].shows.name = 'Article';
+  const generate = workspace(t);
+  const transport = new URL('document-transport.mjs', import.meta.url);
+  for (const mode of ['full', 'start-only', 'changed']) {
+    const file = generate(data, mode);
+    assert.ok(file.source.includes('protectGuest'));
+    // Preload synthetic responses in the test worker only. The generated
+    // script has no bypass switch, credentials or external helper imports.
+    writeFileSync(join(file.cwd, 'offline.mjs'), `
+      import { mock } from 'node:test';
+      import { transport } from ${JSON.stringify(transport.href)};
+      const state = transport(mock);
+      if (${mode === 'changed'}) state.onRequest = () => { state.answers = ['127.0.0.1']; };
+    `);
+    const scope = permit(file, mode === 'start-only' ? { lowRisk: [] } : {});
+    const permission = { ...scope, NODE_OPTIONS: '--import=./offline.mjs' };
+    if (mode === 'full') {
+      const stale = permit(file);
+      utimesSync(stale.A11YQUEST_SCOPE, 1, 1);
+      assert.deepEqual(await run(file, 1, { ...permission, ...stale }), []);
+    }
+    const [{ report }] = await run(file, mode === 'full' ? 0 : 1, permission);
+    assert.equal(report.requests, mode === 'full' ? 2 : 1);
+    assert.equal(report.unassisted.outcome, mode === 'full' ? 'completed' : 'indeterminate');
+    if (mode !== 'full') assert.equal(report.unassisted.stoppedAt, 'next');
+    if (mode === 'start-only') assert.equal((await run(file, 1, permission)).length, 1);
+  }
+});
 
 test('production consequences and native submissions stop even when included in the prefix', async t => {
   const generate = workspace(t);

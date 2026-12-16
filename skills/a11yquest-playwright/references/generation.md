@@ -31,6 +31,14 @@ Run `node scripts/generate.mjs reviewed.json observations.json new-folder`. A ne
 
 For a separately permitted run, work inside the new folder with the generated file. Use `npm install --prefix . --save-exact --ignore-scripts @playwright/test@1.66.0` and `npx playwright install --only-shell chromium`. Keep the explicit npm prefix so an ancestor's package stays untouched. No model, a11yQuest checkout or skill is needed for replay.
 
+## Unfamiliar public sites
+
+Use `node scripts/generate.mjs reviewed.json observations.json new-folder --public-guest` for a reviewed, unconfigured public route. Require the Public environment, fresh guest conditions and exact same-origin HTTPS document links with observable transitions. Only plain page addresses on DNS hosts are supported. No query, private data, account, form, script, redirect or repair is available in this mode. Never drop the flag to work around a stop.
+
+The standalone test includes the document policy. The host checks public addresses at resolution and connection, authenticates the original hostname and delivers bounded HTML to an offline browser. Only the starting document and independently authorized link prefix can be requested. A site can still record a request or act on a GET. Verify the effect before giving permission.
+
+Use the five-field grant below. Create the private file at the time of approval, readable only by the operator. Public guest replay refuses files at least five minutes old, future timestamps and reused IDs. If it expires, ask for a fresh decision. Never refresh or copy an old file. Protect local permissions, clocks and history.
+
 ## Authorize one guest visit
 
 The operator handles this in a trusted, private workspace. Keep all data and diagnostics outside Git, cloud sync and automatic model context. Use the pinned runner with no inherited config, custom reporters or recording flags. Check the script digest printed by the generator against the file the operator inspected.

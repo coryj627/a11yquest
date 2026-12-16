@@ -15,7 +15,8 @@ const noReader = { state: 'notApplicable', reason: 'Browser only' };
 // of the visit and every step in the prefix. The script contains no permission.
 function consumePermission(info, folder) {
   try {
-    const bytes = readFileSync(process.env.A11YQUEST_SCOPE);
+/* prepared */    const bytes = readFileSync(process.env.A11YQUEST_SCOPE);
+/* public */    const bytes = freshGuestPermission(process.env.A11YQUEST_SCOPE);
     if (info.retry || info.repeatEachIndex || hash('sha256', bytes) !== process.env.A11YQUEST_RUN) return;
     const scope = JSON.parse(bytes);
     const keys = plan.account ? 8 : plan.project ? 6 : 5;
@@ -82,13 +83,15 @@ function projectedTree(nodes) {
 }
 
 test.use({
+/* public */  javaScriptEnabled: false, offline: true,
   browserName: 'chromium', locale: 'en-US', storageState: { cookies: [], origins: [] },
   trace: 'off', screenshot: 'off', video: 'off', extraHTTPHeaders: {}, ignoreHTTPSErrors: false,
   serviceWorkers: 'block', acceptDownloads: false, actionTimeout: 5000, navigationTimeout: 15000,
 });
 
 test('Reviewed journey', async ({ page, browser }, info) => {
-  if (plan.account) {
+/* prepared */  if (plan.account) {
+/* public */  if (plan.guestPolicy) {
     const use = info.project.use;
     const recording = [use.trace, use.screenshot, use.video].some(mode => mode && mode !== 'off');
     if (recording || use.contextOptions?.recordHar || use.contextOptions?.recordVideo ||
@@ -119,6 +122,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     events: [], commandCount: 0, blockedRequests: 0,
   };
   const confirmed = [];
+/* public */  let guard;
   let current;
   let stage = 'start';
   let expectedURL = plan.start;
@@ -181,10 +185,12 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     const command = { id: ++run.commandCount, actor: 'Playwright', input, dispatch: 'uncertain' };
     stage = 'dispatch';
     try {
+/* public */      guard.arm(current ? current.url : plan.start);
       await action();
       command.dispatch = 'sent';
       stage = 'outcome';
       await check();
+/* public */      guard.confirm();
       if (current?.value !== undefined) command.confirmedValue = current.value;
       stage = 'evidence';
     } finally {
@@ -194,7 +200,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 
   try {
     const origin = new URL(plan.start).origin;
-    await restrictRequests(page, origin, run);
+/* prepared */    await restrictRequests(page, origin, run);
+/* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
     stage = 'starting state';
     const context = page.context();
     if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();
@@ -297,6 +304,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     throw new Error('Journey interrupted. Check the private result for the step and phase.');
   } finally {
     clearTimeout(deadline);
+/* public */    guard?.stop();
     const complete = confirmed.length === plan.steps.length;
     run.elapsedMs = elapsed();
     if (!complete && (timedOut || run.elapsedMs >= limits.timeoutMs)) stage = 'timeout';
@@ -314,7 +322,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     // End page activity before removing the network guard. Finish in-flight
     // fetch handlers while Playwright's request context is still available.
     const context = page.context();
-    await Promise.all(context.pages().map(tab => tab.close()));
-    await context.unrouteAll({ behavior: 'wait' });
+/* prepared */    await Promise.all(context.pages().map(tab => tab.close()));
+/* prepared */    await context.unrouteAll({ behavior: 'wait' });
+/* public */    await context.close();
   }
 });
