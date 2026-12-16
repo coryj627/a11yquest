@@ -21,6 +21,7 @@ export function checkRoute(id, draft, plan, original) {
   assert.deepEqual(draft.assumptions, []);
   assert.equal(plan.stop.after, plan.steps.at(-1).path);
   assert.equal(plan.stop.forbid.length, 1);
+  assert.match(plan.stop.forbid[0], catalog ? /^add (?:anything )?to (?:the )?basket\.?$/i : /^submit (?:a |the )?pitch\.?$/i);
   assert.ok(plan.steps.every(step => step.methods.length === 0));
   const dialog = { role: 'dialog', name: 'Pitch a storm story' };
   const actual = plan.steps.map(s => [s.input, s.control.role, s.control.name, s.within ?? null,
@@ -81,28 +82,39 @@ export function browserSeries(plan, digest, runs) {
     assert.ok(report.events.every(e => e.phase === 'unassisted' && e.attempt === 1));
     const commands = report.events.flatMap(e => e.commands.value);
     assert.equal(commands.length, report.commandCount);
+    const stopped = report.unassisted.stoppedAt;
     if (outcome === 'completed') {
       assert.deepEqual(confirmed, paths);
-      assert.equal(report.startingState, 'verified');
-      assert.deepEqual(report.events.map(e => [e.checkpoint, e.step]),
-        [['after', undefined], ...paths.flatMap(path => [['before', path], ['after', path]])]);
-      assert.ok(report.events.every(e => e.browserState.value.urlMatches));
-      assert.deepEqual(report.events.filter(e => e.checkpoint === 'after').map(e => e.commands.value.length),
-        Array(paths.length + 1).fill(1));
-      assert.deepEqual(commands.map(c => c.input), ['goto', ...plan.steps.map(s => s.input)]);
-      assert.ok(commands.every(c => c.dispatch === 'sent'));
-      for (const [i, step] of plan.steps.entries()) {
-        assert.equal(commands[i + 1].confirmedValue, step.value);
-      }
+      assert.equal(stopped, undefined);
     } else {
       assert.equal(outcome, 'indeterminate');
-      const stopped = report.unassisted.stoppedAt;
       if (stopped === 'setup') assert.equal(confirmed.length, 0);
       else {
         assert.ok(confirmed.length < paths.length);
         assert.equal(stopped, paths[confirmed.length]);
       }
       assert.deepEqual(report.unassisted.unreached, paths.slice(confirmed.length + (stopped === 'setup' ? 0 : 1)));
+    }
+
+    // Every confirmed prefix needs the same evidence, even when a later step
+    // stopped. Permit partial observations only at the interruption itself.
+    const expected = [['after', undefined], ...paths.flatMap(path => [['before', path], ['after', path]])];
+    const verified = stopped === 'setup' ? 0 : 1 + 2 * confirmed.length;
+    const maximum = outcome === 'completed' ? verified : stopped === 'setup' ? 1 : verified + 2;
+    assert.ok(report.events.length >= verified && report.events.length <= maximum);
+    assert.deepEqual(report.events.map(e => [e.checkpoint, e.step]), expected.slice(0, report.events.length));
+    if (verified) assert.equal(report.startingState, 'verified');
+    for (const [i, event] of report.events.entries()) {
+      const after = event.checkpoint === 'after';
+      assert.equal(event.commands.value.length, after ? 1 : 0);
+      if (i >= verified) continue;
+      assert.equal(event.browserState.value.urlMatches, true);
+      if (!after) continue;
+      const command = event.commands.value[0];
+      const step = i === 0 ? undefined : plan.steps[i / 2 - 1];
+      assert.equal(command.input, step ? step.input : 'goto');
+      assert.equal(command.dispatch, 'sent');
+      assert.equal(command.confirmedValue, step?.value);
     }
     for (const n of [report.elapsedMs, report.blockedRequests, exit]) assert.ok(Number.isSafeInteger(n) && n >= 0);
     return { completed: exit === 0 && outcome === 'completed', confirmed: confirmed.length,

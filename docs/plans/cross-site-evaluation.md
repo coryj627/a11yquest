@@ -75,6 +75,8 @@ VoiceOver and NVDA were unexecuted in this paired evaluation. The generated scri
 
 ## Verification and data boundaries
 
-Run `node --test references/evaluation/score.test.mjs` offline. The [scorer](../../references/evaluation/score.mjs) checks required controls, the edit delta, series identity, evidence order, command dispatch, confirmed values and process status. Each private result file was verified against its content digest. The [tests](../../references/evaluation/score.test.mjs) include a same-destination substitution, mixed or assisted evidence, a retained first interruption and an unsuccessful process exit.
+Run `node --test references/evaluation/score.test.mjs` offline. The [scorer](../../references/evaluation/score.mjs) checks required controls, prohibitions, the edit delta, series identity, evidence order, command dispatch, confirmed values and process status. Each private result file was verified against its content digest. The [tests](../../references/evaluation/score.test.mjs) include a same-destination substitution, mixed or assisted evidence, a retained first interruption and an unsuccessful process exit.
+
+Review exposed two gaps in the evaluator. Replacing the forbidden action or dropping an after-checkpoint from a partially confirmed run could escape detection. Regression tests reproduced both cases. The stricter evaluator rechecked every original run and produced byte-identical measurements.
 
 Only public task text, fixed instructions, measurement fields and evaluator logic are included. Private drafts, model replies, author responses, review keys, permission files, browser records and reader streams stay outside the repository. The [specification](specs/cross-site-evaluation.md) describes the inputs, stopping rules, repeat counts and operator procedure.

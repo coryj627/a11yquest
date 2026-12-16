@@ -44,6 +44,12 @@ test('a cover that goes to the same destination fails the text-link requirement'
   assert.throws(() => checkRoute('catalog', draft, plan));
 });
 
+test('replacing the basket prohibition with a different action invalidates the route', () => {
+  const { draft, plan } = catalog();
+  plan.stop.forbid = ['Remove from basket'];
+  assert.throws(() => checkRoute('catalog', draft, plan));
+});
+
 test('the ordinary edit preserves the original, the parent link and every unaffected field', () => {
   const dialog = { role: 'dialog', name: 'Pitch a storm story' };
   const plan = {
@@ -68,6 +74,9 @@ test('the ordinary edit preserves the original, the parent link and every unaffe
   assert.throws(() => checkRoute('edit', edited, plan, original));
   journey.parent = { id: 'pitch', revision: 1 };
   checkRoute('edit', edited, plan, original);
+  plan.stop.forbid = ['Submit a review'];
+  assert.throws(() => checkRoute('edit', edited, plan, original));
+  plan.stop.forbid = ['Submit a pitch'];
   assert.equal(original.definition.journey.variables.topic.value, 'Media request');
   journey.steps[2].target = 'Close';
   assert.throws(() => checkRoute('edit', edited, plan, original));
@@ -86,6 +95,23 @@ test('mixed, repeated, assisted or incomplete browser evidence cannot count as i
     mutate(runs, runs[2].report);
     assert.throws(() => browserSeries(plan, digest, runs));
   }
+});
+
+test('an interrupted run needs the after-checkpoint and matching command for each confirmed step', () => {
+  const { plan, runs } = catalog();
+  const first = runs[0].report;
+  first.unassisted = { outcome: 'indeterminate', confirmed: ['category'], stoppedAt: 'title', unreached: [] };
+  first.events = first.events.slice(0, 4);
+  first.commandCount = 2;
+  runs[0].exit = 1;
+  assert.equal(browserSeries(plan, digest, runs)[0].confirmed, 1);
+  const command = first.events[2].commands.value[0];
+  command.dispatch = 'uncertain';
+  assert.throws(() => browserSeries(plan, digest, runs));
+  command.dispatch = 'sent';
+  first.events.splice(2, 1);
+  first.commandCount--;
+  assert.throws(() => browserSeries(plan, digest, runs));
 });
 
 test('keep the initial interruption separate from later success and a failed process exit', () => {
