@@ -73,7 +73,9 @@ Authors can stop after an earlier prepared action by ending the brief there. A p
 
 ## Operator setup
 
-Use Node.js 24.19 or later and npm. The web host uses system `tar` with ZIP support (bsdtar on macOS and Windows 11). On systems with GNU tar, install Info-ZIP `zip` as well. The tests use `unzip` outside Windows. From the checkout root run the following once. Installation needs package and browser access unless these are already cached.
+Use Node.js 24.19 or later and npm. Check `tar --version` on the host. System bsdtar on macOS and Windows 11 writes ZIP directly. **GNU tar hosts also require Info-ZIP**. Check that `zip -v` works in the shell that starts the app. If an export reports a missing tool, install it and review the export again. The saved revision remains available. The tests use `unzip` outside Windows.
+
+From the checkout root run the following once. Installation needs package and browser access unless these are already cached.
 
 ```sh
 npm ci --prefix references/ilts-04 --ignore-scripts

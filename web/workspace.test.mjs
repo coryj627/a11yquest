@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import test from 'node:test';
 import { finalize, preview as review } from '../skills/a11yquest-interview/scripts/review.mjs';
-import { propose } from './author.mjs';
+import { Problem, propose } from './author.mjs';
 import { serve } from './server.mjs';
 import { sites } from './sites.mjs';
 import { workspace } from './workspace.mjs';
@@ -62,6 +62,26 @@ test('ZIP names identify the public task, revision and same-task copies without 
   assert.ok(!catalog.inventory.some(path => path.startsWith('native-reference/')));
   const { cwd } = await extract(t, app, first);
   assert.match(execFileSync(process.execPath, ['native-reference/revisions.js'], { cwd, encoding: 'utf8' }), /Media request/);
+});
+
+test('a missing ZIP tool gives setup guidance and keeps the saved revision', async t => {
+  const app = workspace(temporary(t));
+  const saved = await approve(app, input(books));
+  for (const [missing, hint] of [['zip', 'Info-ZIP'], ['tar', 'system tar']]) {
+    const mock = t.mock.method(childProcess, 'execFileSync', command => {
+      if (command === 'tar' && missing === 'zip') return 'tar (GNU tar)';
+      throw Object.assign(new Error('PRIVATE-CANARY'), { code: 'ENOENT', path: command });
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(app('export', saved), error =>
+        error instanceof Problem && error.message.includes(hint) && !error.message.includes('PRIVATE-CANARY'));
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+  assert.match((await app('export', saved)).filename, /^book-search-revision-1-/);
 });
 
 test('match whole steps, keep order and resolve ambiguous values before approval', () => {

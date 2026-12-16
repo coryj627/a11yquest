@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { archive } from '../references/ilts-04/export/archive.js';
 import { reportSummary } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
+import { Problem } from './author.mjs';
 
 const exec = promisify(execFile);
 const pilot = new URL('../references/ilts-04/', import.meta.url);
@@ -121,5 +122,11 @@ export async function bundle(revision, attempts, exportLabel) {
     }
     const bytes = archive(staging.path, inventory, 'zip');
     return { filename, inventory, bytes, sha256: digest(bytes), reference };
+  } catch (error) {
+    if (error.code === 'ENOENT' && ['zip', 'tar'].includes(error.path)) {
+      const tool = error.path === 'zip' ? 'Info-ZIP (zip)' : 'system tar';
+      throw new Problem('Your journey is saved. Ask your operator to install ' + tool + ' and then choose Review export again.');
+    }
+    throw error;
   } finally { staging.remove(); }
 }
