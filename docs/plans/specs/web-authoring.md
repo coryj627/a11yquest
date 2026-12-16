@@ -1,0 +1,65 @@
+# Local web authoring interface
+
+[Parent plan and verification](../web-authoring.md) · [Issue #16](https://github.com/coryj627/a11yquest/issues/16) · [Accessible web authoring](https://github.com/coryj627/a11yquest/milestone/5) · [Definition](journey-definition.md) · [Evidence](journey-evidence.md) · [Project environments](project-environments.md)
+
+## Interface contract
+
+Use one local Node process for a single trusted operator and author. The [server](../../../web/server.mjs) binds a random port on IPv4 loopback. Only the HTML shell, JavaScript and CSS are public on that port. The launch link carries a random secret in its fragment. The app removes it from the address and uses tab session storage. JSON requests require the exact host, origin and workspace header. No cross-origin access, embedding, third-party assets or public file browser are needed. The session ends with the process. These checks cannot protect a compromised desktop.
+
+The ordered progress list identifies the current stage. Check marks on the list mean the author moved past a stage. Actual execution status comes from attempts alone. The heading receives focus when the stage changes. Use native labels, fieldsets, radio buttons, details and dialogs. Provide a text description for each example. Announce work in progress and link field errors back to their input. Keep full control names, values, restrictions and outcomes available without color or images.
+
+The [authoring module](../../../web/author.mjs) compares complete lines with observed actions reachable after the preceding step. It ignores case, leading numbering, repeated spaces and trailing periods or exclamation marks. It never interprets arbitrary prose as a selector or permission. Ask for explicit replacement if a line has no unique match. Preserve clarified text with the private review. Fail closed on unknown sites, missing inputs, unsafe text or unsupported actions. Use a maximum of 32 actions and 4,000 characters. The authoritative definition contains only prepared data.
+
+## Prepare another site
+
+The two [built-in sites](../../../web/sites.mjs) use the [screened pilot observations](../../../references/evaluation/briefs.json). To add another, supply the absolute path of a private JSON file in `A11YQUEST_SITES` at startup. Keep the file under operator control. Observe the actual site with permission first. Confirm every transition is low risk, that the account and environment are correct and that every name and sample may appear in a portable archive. Do not include secrets or raw browser data. This illustrative entry requires an actual fixture at the configured address.
+
+```json
+{
+  "sites": [{
+    "name": "Test catalog",
+    "url": "http://127.0.0.1:8080/",
+    "environment": "qa",
+    "forbid": ["Place order"],
+    "example": ["Open the catalog", "Enter blue mugs"],
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open the catalog",
+        "aliases": ["Open catalog"],
+        "control": { "role": "button", "name": "Catalog" },
+        "shows": { "role": "heading", "name": "Products" },
+        "outcome": "The Products heading appears."
+      },
+      {
+        "id": "query",
+        "after": "open",
+        "label": "Enter blue mugs",
+        "action": "Enter",
+        "control": { "role": "textbox", "name": "Search" },
+        "value": "blue mugs",
+        "outcome": "The search field contains blue mugs."
+      }
+    ]
+  }]
+}
+```
+
+- Use a distinct canonical HTTPS or loopback starting URL per entry. Provide a short public name and an array of example lines. The example fills the form without submitting it. Use a separate host configuration to switch accounts at the same URL.
+- Omit `after` for a first step. Otherwise name its required immediate predecessor. Use unique IDs along a route. Alternative values may share the same step ID. Labels must be distinct among siblings. An alias must have the same meaning. One site has one fixed set of prohibitions.
+- The default action is Activate. Follow the [generator vocabulary](../../../skills/a11yquest-playwright/references/generation.md) for control, action, within, shows, hides, value and destination URL. Supply public literals only. A value action binds the variable named by its step ID. The generator checks control identity, methods, dialog scope, stops and same-origin effects. The operator remains responsible for meaning and risk.
+- For signed-in setup add the [project catalog](../../../skills/a11yquest-playwright/references/projects.md) as the top-level `project` object beside `sites`. Set the site's `project`, `environment` and `account` to the corresponding aliases. Supply a separate private file path in `A11YQUEST_BINDINGS`. Each sign-in needs a new run decision. Incorrect credentials, missing scope or account mismatch cannot fall back to guest execution.
+
+## State and authority
+
+[Workspace](../../../web/workspace.mjs) holds pending decisions in memory. Tickets expire after 30 minutes or eviction from the most recent 64. Each ticket is consumed once for its action. Approval uses the server's exact pending draft and the [interview check](../../../skills/a11yquest-interview/scripts/review.mjs). Saving a revision uses exclusive creation, a parent reference and a new review. If another edit has taken the next number, reopen the latest version. Reopening saved work requires fresh run and download decisions.
+
+Review does not grant a visit. Each run binds the saved revision, target and attempt count. Check the current observations, project and rendered script before dispatch. The [independent runner](../../../web/replay.mjs) uses the existing one-use scope for Playwright and a separate receipt for the virtual strategy. Both use the [same network restrictions](../../../skills/a11yquest-playwright/scripts/network.mjs). The latest browser attempt must complete before the app offers the virtual visit. The reader uses only the reviewed public routes with a bounded search. The app never starts a native reader or retries automatically.
+
+Keep each attempt in a separate private folder. An empty attempt list means unexecuted. Missing evidence, a lost receipt or a conflicting process exit yields unknown progress. The first result remains accessible. Treat local files and diagnostics as sensitive. The operator manages retention and deletion. Do not sync or publish the workspace.
+
+## Download
+
+[Artifact assembly](../../../web/artifacts.mjs) reuses the generator, screened summary and [archive writer](../../../references/ilts-04/export/archive.js). Build from an explicit inventory in private staging. Keep only reviewed intent, replay instructions and dependencies, selected scripts, public configuration and a progress summary. Exclude original author wording, clarification history, unrelated project data, sessions, credentials, permissions, raw measurements and transcripts. The script includes its review fingerprint. A matching native reference is separately packaged with its own setup, restrictions, pilot history and revision numbers.
+
+Serve the exact previewed bytes only after a download choice. Another attempt invalidates the preview. Check the source before extracting into a clean folder. A digest detects drift within a trusted workspace. It cannot authenticate a replacement archive. The recipient must review and authorize each visit independently.

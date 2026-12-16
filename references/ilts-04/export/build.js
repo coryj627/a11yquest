@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { archive } from './archive.js';
 import { createHash } from 'node:crypto';
 import {
   chmodSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { gzipSync } from 'node:zlib';
 import { join, resolve } from 'node:path';
 import { definitions } from '../revisions.js';
 
@@ -81,17 +80,10 @@ try {
     chmodSync(path, 0o644);
     utimesSync(path, 0, 0);
   }
-  // Keep usernames, IDs, local times and extended attributes out of headers.
-  // Explicit members also prevent stray files entering the archive during staging.
-  const bsd = execFileSync('tar', ['--version'], { encoding: 'utf8' }).includes('bsdtar');
-  const owner = bsd ? ['--uid', '0', '--gid', '0'] : ['--owner=0', '--group=0'];
   const members = Object.keys(files).sort().map(file => name + '/' + file);
-  const tar = execFileSync('tar', [
-    '-cf', '-', '--format=ustar', '--numeric-owner', ...owner, ...members,
-  ], { cwd: staging.path, env: { ...process.env, COPYFILE_DISABLE: '1', TAR_OPTIONS: '' } });
   mkdirSync(destination, { recursive: true });
   const output = resolve(destination, name + '.tar.gz');
-  writeFileSync(output, gzipSync(tar), { flag: 'wx' });
+  writeFileSync(output, archive(staging.path, members), { flag: 'wx' });
   console.log('Created', output);
 } finally {
   staging.remove();

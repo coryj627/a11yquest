@@ -1,0 +1,54 @@
+# Author a journey on this computer
+
+[Issue #16](https://github.com/coryj627/a11yquest/issues/16) · [Accessible web authoring](https://github.com/coryj627/a11yquest/milestone/5) · [Delivery register](README.md) · [Interface specification](specs/web-authoring.md) · [Privacy controls](specs/privacy-and-execution.md)
+
+## Try it
+
+Open the private link from your operator in a browser on the prepared computer. The five steps stay visible. **Help** explains what leaves the computer. **Saved journeys** lists every approved version. Both dialogs close with Escape.
+
+1. **Describe.** Choose **Story pitch** to fill in the address and steps. You can edit either field. Use public test data, one action per line. For a guided choice, change the second line to “Change Topic” and choose **Review plan**. Select the intended option. If none matches, go back and edit the brief. Nothing has visited the site.
+2. **Review plan.** Check the starting point, each control, the result to observe, where to stop and what to avoid. Approval saves the version locally. You can leave now and return later.
+3. **Run journey.** Decide separately whether to allow one Playwright visit. The website can record activity. An account visit also sends the prepared test credentials to the configured site. Consequential actions require their own approval and are unavailable in this interface. You can skip execution and export an unexecuted version.
+4. **Results.** Check confirmed actions, the first unconfirmed action and any remaining steps. When a reader route is available after a completed browser run, review and allow one separate Guidepup Virtual visit. A later attempt never replaces the original. To revise, change “Media request” to “Product question”, review the differences and save the new version. No permission carries over.
+5. **Export.** Review the route, sample data, file list and omissions. Download only if the contents are suitable for the recipient. Keep the private link, original evidence and credentials to yourself. The recipient starts with `README.txt` in a new folder.
+
+Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow keys to choose a radio option. The skip link takes you to the current heading. A field error links back to the field. **Previous errors** retains messages for this page session. Saved run interruptions remain with their revision after restart.
+
+## Scope
+
+The host matches whole instructions to screened observations for prepared sites. No AI provider receives the brief, the controls or the results. The [Sonnet baseline](cross-site-evaluation.md) is unchanged. This interface does not send free-form text to a model, accept images or explore an unfamiliar site on its own. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.
+
+| Prepared task | Browser and reader availability |
+|---|---|
+| Story pitch | Open the dialog, change Topic to Media request, Product question or Sponsorship, then use Cancel. The complete route has a virtual strategy. Media request and Product question include the matching [verified native reference](ilts-04-export.md) as a separate archive. |
+| Book search | Open Travel, then follow the text title for A Year in Provence. Browser and virtual execution are available. No native artifact is available. |
+| Additional prepared sites | Playwright uses the supplied controls and observations. The reference reader scripts cannot be assigned to unrelated tasks. |
+
+Authors can stop after an earlier prepared action by ending the brief there. A partial pitch route has no matching reader strategy. VoiceOver and NVDA require separate prepared desktops. Results from prior pilots are never counted as attempts here.
+
+## Operator setup
+
+Use Node.js 24.19 or later, npm and a system `tar` supporting ustar. From the checkout root run the following once. Installation needs package and browser access unless these are already cached.
+
+```sh
+npm ci --prefix references/ilts-04 --ignore-scripts
+cd references/ilts-04
+npx playwright install --only-shell chromium
+cd ../..
+```
+
+Start the local host with `node web/server.mjs`. Open the printed link on this computer. Treat it like a password. Keep the process running during a session. Stop it with Control+C after pending visits finish. A restart issues a new link. The default private history is `~/.a11yquest`. Set `A11YQUEST_HOME` to a separate private directory per author or study session. Keep this folder outside the checkout and shared storage. A POSIX directory must be accessible only to its owner. Use one host per folder.
+
+## Verification and limits
+
+Run the following from the root after setup. The tests use local fixtures and the pinned browser.
+
+```sh
+node --test web/*.test.mjs references/interview/*.test.mjs references/playwright/*.test.mjs references/evaluation/*.test.mjs references/ilts-04/*.test.js references/ilts-04/export/*.test.js
+```
+
+- The keyboard test at 320 CSS pixels with forced colors covers validation, clarification, separate approval, a real loopback visit, revision, download, saved history, Help and focus return. Guidepup Virtual discovered the authoring heading, fields and review button. The tests caught a duplicate icon/dialog ID and loss of focus on closing history. Both were corrected.
+- A separate axe-core 4.14.1 check flagged error association and heading order. After correction, the tested initial desktop and phone views, help, error, history, reviews, permissions, results and export previews had no reported violations under the selected A, AA and best-practice rules. Automated checks cannot establish independent usability. [Issue #17](https://github.com/coryj627/a11yquest/issues/17) is the participant study.
+- The first live Playwright visits completed both examples. Guidepup Virtual completed the catalog. The first pitch reader visit lost its record. A separate diagnostic reproduced an unfinished image request during shutdown. The corrected runner closes pages and drains intercepted requests before disposing of the context.
+- On fresh verification both Playwright journeys completed again. Guidepup Virtual completed the catalog in 20 commands. The pitch reader used 20 commands and confirmed only opening the dialog. It reached the option but could not verify the changed selection. Cancel remained unreached. No site defect is inferred. No native reader was run.
+- A synthetic account test checked that review made no request, one permission produced one sign-in and a visit, and no credential value or binding path entered the export. A separate extracted guest archive matched its preview and ran a one-step local journey with a fresh dependency install. The first offline install lacked a cached package. Fetching locked dependencies resolved it.

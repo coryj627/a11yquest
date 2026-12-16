@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { restrictRequests } from './network.mjs';
 import { selectProject, versionDirectory } from './project.mjs';
 import { checkStartingState, verify } from '../../a11yquest-interview/scripts/review.mjs';
 import { screen } from '../../a11yquest-interview/scripts/share.mjs';
@@ -119,10 +120,11 @@ function budgets(options, inherited) {
   return limits;
 }
 
-function render(plan) {
+export function render(plan) {
   const template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return template.replace('/* PLAN */', () => JSON.stringify(plan, null, 2));
+  return template.replace('/* NETWORK */', () => restrictRequests.toString())
+    .replace('/* PLAN */', () => JSON.stringify(plan, null, 2));
 }
 
 function repair(plan, prior) {

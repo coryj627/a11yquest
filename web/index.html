@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>New journey · a11yQuest</title>
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <!-- A guided route for authors who need to know where a test will stop.
+       A numbered line holds position beside one working page.
+       Dark ink and violet on paper keep active choices distinct.
+       Keyboard focus follows the question. Results retain each attempt.
+       On narrow screens the list wraps above the form. -->
+  <a class="skip" href="#title">Skip to this step</a>
+  <svg aria-hidden="true" width="0" height="0" class="symbols">
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 9a9 9 0 1 1 .7 8M3 4v5h5M12 7v5l3 2"/></symbol>
+    <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.55 2.55 0 1 1 4.1 2.1c-1 .7-1.6 1.2-1.6 2.3M12 17h.01"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-4-2 3-3a4.95 4.95 0 0 1 7 7l-3 3m-5 3-3 3a4.95 4.95 0 0 1-7-7l3-3"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8.5 12l2 2 5-5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zM12 6v14"/></symbol>
+    <symbol id="storm" viewBox="0 0 24 24"><path d="M6 16a4 4 0 0 1 0-8 6.4 6.4 0 0 1 12 0 4 4 0 0 1 0 8M13 10l-4 6h5l-4 6"/></symbol>
+  </svg>
+  <header>
+    <div class="bar">
+      <span class="brand">
+        <svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none">
+          <path d="M29 20a12 12 0 1 0-11 9M16 18l14 13" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/>
+          <circle cx="16.5" cy="17.5" r="4.5" fill="currentColor"/>
+        </svg>a11yQuest
+      </span>
+      <nav aria-label="Workspace">
+        <button class="plain" id="saved"><svg aria-hidden="true"><use href="#history"/></svg>Saved journeys</button>
+        <button class="plain" id="helpButton"><svg aria-hidden="true"><use href="#question"/></svg>Help</button>
+      </nav>
+    </div>
+  </header>
+  <div class="layout">
+    <aside aria-label="Journey progress">
+      <h2 id="journeyName">New journey</h2>
+      <ol id="progress" role="list">
+        <li>Describe</li>
+        <li>Review plan</li>
+        <li>Run journey</li>
+        <li>Results</li>
+        <li>Export</li>
+      </ol>
+    </aside>
+    <main>
+      <span id="position" hidden></span>
+      <div id="status" role="status"></div>
+      <h1 id="title" tabindex="-1" aria-describedby="position">Describe your journey</h1>
+      <div id="error" tabindex="-1" hidden></div>
+      <div id="work"></div>
+      <noscript>Enable JavaScript to save your plan and run the local tests.</noscript>
+      <details id="issues" hidden>
+        <summary>Previous errors</summary>
+        <ol></ol>
+      </details>
+    </main>
+  </div>
+
+  <template id="editor">
+    <p class="lead">Where should the test start, and what should it do?</p>
+    <form novalidate>
+      <label for="url">Starting URL</label>
+      <div class="field">
+        <svg aria-hidden="true"><use href="#link"/></svg>
+        <input type="url" id="url" placeholder="https://ilovethunderstorms.com/" aria-describedby="urlHint" autocomplete="off" required>
+      </div>
+      <p id="urlHint" class="hint">Use a prepared site below. No visit until you allow a run.</p>
+      <label for="brief">Steps to follow</label>
+      <p id="briefHint" class="hint">Write one action per line. Use public test data only.</p>
+      <textarea id="brief" aria-describedby="briefHint" rows="4" maxlength="4000" autocomplete="off" required
+        placeholder="1. Open the story pitch form&#10;2. Change Topic to Media request&#10;3. Choose Cancel"></textarea>
+      <section aria-labelledby="sitesTitle" class="examples">
+        <h2 id="sitesTitle">Prepared sites</h2>
+        <p class="hint">Choose an example to fill both fields.</p>
+        <div class="row" id="examples"></div>
+      </section>
+      <div class="actions">
+        <span class="privacy"><svg aria-hidden="true"><use href="#shield"/></svg>Stays on this computer. No AI sharing.</span>
+        <button type="submit" class="primary">Review plan <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
+    </form>
+  </template>
+
+  <dialog id="help" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">Authoring a journey</h2>
+    <p>Use a prepared website and public test data. Try an example, edit one line, then review the proposed actions. If a step is unclear, choose a replacement only if it means the same thing.</p>
+    <h3>What leaves this computer?</h3>
+    <p>The app matches steps locally. No AI provider receives your text or browser activity. Use text to describe a control. Never paste passwords, personal information or sign-in links.</p>
+    <p>Approving saves the plan locally. Each run needs separate permission. The site may record visits and actions. Purchases, submissions and other consequential actions require separate approval and are unavailable here.</p>
+    <h3>When a run stops</h3>
+    <p>Open Saved journeys to find the first attempt and all later results. Check what happened before you allow another visit. An interruption alone does not identify a defect.</p>
+    <form method="dialog"><button>Close help</button></form>
+  </dialog>
+  <dialog id="library" aria-labelledby="libraryTitle">
+    <h2 id="libraryTitle">Saved journeys</h2>
+    <div id="versions"></div>
+    <form method="dialog"><button>Close saved journeys</button></form>
+  </dialog>
+</body>
+</html>

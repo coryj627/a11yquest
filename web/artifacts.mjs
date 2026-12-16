@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { hash } from 'node:crypto';
+import { mkdtempDisposableSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { archive } from '../references/ilts-04/export/archive.js';
+import { reportSummary } from '../skills/a11yquest-interview/scripts/share.mjs';
+import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
+
+const exec = promisify(execFile);
+const pilot = new URL('../references/ilts-04/', import.meta.url);
+const source = path => readFileSync(new URL(path, import.meta.url));
+const json = value => JSON.stringify(value, null, 2) + '\n';
+const digest = value => hash('sha256', value);
+export const write = (path, bytes) => writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+
+// Only these files can travel. Never walk a project, run or evidence folder.
+export function payload({ plan, reader, reviewed }) {
+  const pkg = JSON.parse(readFileSync(new URL('package.json', pilot)));
+  delete pkg.scripts;
+  const files = {
+    'package.json': json(pkg),
+    'journey.spec.mjs': render(plan),
+    'definition.json': json(reviewed.draft.definition),
+    'replay.mjs': source('replay.mjs'),
+  };
+  if (reader) {
+    files['reader.mjs'] = source('reader.mjs');
+    files['network.mjs'] = source('../skills/a11yquest-playwright/scripts/network.mjs');
+    for (const name of ['virtual-route.js', 'virtual-reader.js']) files[name] = readFileSync(new URL(name, pilot));
+  }
+  files['replay.json'] = json({ plan, reader, files: Object.fromEntries(
+    Object.entries(files).map(([name, content]) => [name, digest(content)])) });
+  return files;
+}
+
+export async function run(revision, target, dir, bindings) {
+  const files = payload(revision);
+  // The process only sees newly materialized, reviewed files and pinned dependencies.
+  for (const [name, data] of Object.entries(files)) write(join(dir, name), data);
+  symlinkSync(fileURLToPath(new URL('node_modules', pilot)), join(dir, 'node_modules'), 'junction');
+  const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;
+  let exit = 0;
+  try {
+    await exec(process.execPath, ['replay.mjs', '--allow-once', target], {
+      cwd: dir, timeout: 75000, env: { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot,
+        PLAYWRIGHT_BROWSERS_PATH, A11YQUEST_BINDINGS: revision.plan.account ? bindings : undefined },
+    });
+  } catch (error) { exit = error.code; }
+
+  const folder = join(dir, 'runs');
+  const names = readdirSync(folder);
+  const results = names.filter(name => name.endsWith('.json'));
+  assert.equal(results.length, 1);
+  const data = readFileSync(join(folder, results[0]));
+  const result = JSON.parse(data);
+  if (target === 'reader') {
+    assert.equal(exit, 0);
+    const { outcome, confirmed, commands, elapsedMs, reason } = result;
+    return { target, outcome, confirmed, commands, elapsedMs, reason };
+  }
+  const receipt = JSON.parse(readFileSync(join(folder, names.find(name => name.endsWith('.receipt')))));
+  assert.equal(receipt.result, digest(data) + '.json');
+  assert.equal(receipt.exit, exit);
+  assert.equal(result.reviewKey, revision.reviewed.review.key);
+  return { ...reportSummary(result), target, elapsedMs: result.elapsedMs, commands: result.commandCount,
+    reason: result.unassisted.reason };
+}
+
+export async function bundle(revision, attempts) {
+  const { reader, plan } = revision;
+  const files = payload(revision);
+  files['package-lock.json'] = readFileSync(new URL('package-lock.json', pilot));
+  files.LICENSE = source('../LICENSE');
+  files['progress.json'] = json(attempts.map(({ target, outcome, confirmed, unreached, channels }) =>
+    ({ target, outcome, confirmed, unreached, channels })));
+  const manual = plan.steps.map((s, i) => (i + 1) + '. ' + s.instruction + ' ' + s.outcome).join('\n');
+  const staging = mkdtempDisposableSync(join(tmpdir(), 'a11yquest-'));
+  try {
+    // The separately verified native handoff has fixed sequence pins and
+    // evidence of its own. Never present its runs as runs of this revision.
+    const reference = reader === 'pitch' ? ['Media request', 'Product question'].indexOf(plan.steps[1].value) + 1 : 0;
+    if (reference) {
+      await exec(process.execPath, ['export/build.js', String(reference), staging.path], { cwd: pilot });
+      const file = 'ilts-04-pitch-' + reference + '.tar.gz';
+      files['native-reference.tar.gz'] = readFileSync(join(staging.path, file));
+    }
+    files['README.txt'] = [
+      'Review the source and authorize the visit before replay. Use a fresh folder for each person.',
+      'Start at ' + plan.start + ' in ' + plan.environment + '. ' + plan.conditions.join('. '),
+      manual, 'Stop after the last result. Never do the following.', ...plan.stop.forbid,
+      'Use Node 24.19 or later. Run npm ci --ignore-scripts then npx playwright install --only-shell chromium.',
+      plan.account && 'Supply a private A11YQUEST_BINDINGS file for the test account before sign-in. See account.txt.',
+      'To allow one Playwright visit, run node replay.mjs --allow-once browser',
+      reader && 'After browser completion, separately allow one Guidepup Virtual visit with node replay.mjs --allow-once reader',
+      'Each run starts fresh. Keep runs/ private. Review any interruption before repeating.',
+      'progress.json describes only earlier authoring attempts. An empty list means unexecuted.',
+      reference && 'The separate native-reference.tar.gz includes the matching ILTS-04 VoiceOver and NVDA scripts and setup. Its revision numbers and historical results belong to that reference alone.',
+      'No native reader was run by this interface.',
+    ].filter(Boolean).join('\n\n') + '\n';
+    if (plan.account) {
+      files['account.txt'] = 'Create a private file outside the folder, readable only by you. Set A11YQUEST_BINDINGS to its absolute path. Replace both placeholders with designated test values before allowing one sign-in.\n' +
+        json({ project: plan.project, environment: plan.environment, origin: new URL(plan.start).origin,
+          account: plan.account, values: { [plan.login.username]: '<test user>', [plan.login.password]: '<test password>' } });
+    }
+    const inventory = Object.keys(files).sort();
+    for (const name of inventory) {
+      const path = join(staging.path, name);
+      write(path, files[name]);
+      utimesSync(path, 0, 0);
+    }
+    return { inventory, bytes: archive(staging.path, inventory), reference };
+  } finally { staging.remove(); }
+}
