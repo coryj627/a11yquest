@@ -1,0 +1,113 @@
+import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { preview } from '../skills/a11yquest-interview/scripts/review.mjs';
+import { route } from '../skills/a11yquest-interview/scripts/route.mjs';
+import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
+import { pitch, sites } from './sites.mjs';
+
+export class Problem extends Error {
+  constructor(message, field) {
+    super(message);
+    this.field = field;
+  }
+}
+
+const normalize = line => line.trim().replace(/^\d+[.)]\s*/, '').replace(/[.!]+$/, '')
+  .replace(/\s+/g, ' ').toLowerCase();
+
+// Require an entire phrase, including the method and value. A substring match
+// would turn "Don't choose Cancel" or "Choose Cancel and submit" into a click.
+export function propose({ url, brief, clarifications = [] }, previous, prepared = sites) {
+  const address = typeof url === 'string' && URL.parse(url.trim());
+  const site = address && prepared.find(s => s.url === address.href);
+  if (!site || address.username || address.password) {
+    throw new Problem('Enter a starting address listed under Prepared sites. No site was opened.', 'url');
+  }
+  const tasks = typeof brief === 'string' ? brief.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
+  if (!tasks.length || tasks.length > 32 || brief.length > 4000) {
+    throw new Problem('Give 1 to 32 steps, one per line, using up to 4,000 characters.', 'brief');
+  }
+  try { screen(tasks); }
+  catch { throw new Problem('Remove private data, links with sign-in details or markup from your steps.', 'brief'); }
+
+  const selected = [];
+  for (const [i, task] of tasks.entries()) {
+    const options = site.actions.filter(a => a.after === selected.at(-1)?.id);
+    if (!options.length) {
+      throw new Problem('Step ' + (i + 1) + ' goes beyond the prepared route. Edit the brief or ask the operator to prepare this action.', 'brief');
+    }
+    const matches = options.filter(a => [a.label, ...(a.aliases ?? [])].some(p => normalize(p) === normalize(task)));
+    if (matches.length !== 1) {
+      return { question: { index: i, task, tasks, options: options.map(a => a.label) } };
+    }
+    selected.push(matches[0]);
+  }
+
+  const parent = previous?.draft.definition.journey;
+  const id = parent?.id ?? 'j-' + randomBytes(8).toString('hex');
+  const revision = (parent?.revision ?? 0) + 1;
+  const variables = {};
+  const steps = selected.map(({ id, action = 'Activate', control, value, outcome }) => {
+    const step = { id, action, target: control.name, outcome };
+    if (value !== undefined) {
+      variables[id] = { value };
+      step.value = { ref: id };
+    }
+    return step;
+  });
+  const account = site.account;
+  const definition = { format: 1, sequences: [], journey: {
+    id, revision, ...(parent && { parent: { id, revision: parent.revision } }),
+    start: { url: site.url, conditions: [account ? 'Fresh test account session' : 'Fresh guest session'] },
+    variables, steps, stop: { after: steps.at(-1).id, forbid: site.forbid },
+  } };
+  const draft = { environment: site.environment ?? 'Public', tasks, assumptions: [], questions: [], definition };
+  if (clarifications.length) draft.clarifications = clarifications;
+  if (site.project) draft.project = site.project;
+  if (account) draft.account = account;
+  const observations = selected.map(action => {
+    const binding = { path: action.id, control: action.control };
+    for (const field of ['within', 'shows', 'hides', 'url']) {
+      if (field in action) binding[field] = action[field];
+    }
+    return binding;
+  });
+  return { draft, observations, name: site.name, key: preview(draft).key,
+    reader: strategy(site, selected) };
+}
+
+// Permit the pilot reader only for its exact, observed route. An operator's
+// project that happens to use the same labels must never dispatch it.
+function strategy(site, selected) {
+  if (site.account || site.project || !sites.includes(site)) return;
+  if (site !== pitch) return 'links';
+  if (selected.length === 3) return 'pitch';
+}
+
+export function describe({ draft, name, observations, reader }) {
+  const { start, stop, revision } = draft.definition.journey;
+  const steps = route(draft.definition).map(({ instruction, outcome }, i) => {
+    const { control, within, url } = observations[i];
+    return { instruction, outcome, role: control.role, within: within?.name, url };
+  });
+  return { name, revision, url: start.url, account: draft.account, environment: draft.environment,
+    project: draft.project, steps, forbid: stop.forbid, tasks: draft.tasks, clarifications: draft.clarifications, reader };
+}
+
+export function changes(before, after) {
+  const a = describe(before);
+  const b = describe(after);
+  const result = [];
+  if (a.account !== b.account || a.environment !== b.environment || a.project !== b.project) {
+    result.push('The starting environment or account changed. Check the new starting point.');
+  }
+  if (!isDeepStrictEqual(a.forbid, b.forbid)) result.push('The list of prohibited actions changed.');
+  if (a.url !== b.url) result.push('Start changed from ' + a.url + ' to ' + b.url + '.');
+  for (let i = 0; i < Math.max(a.steps.length, b.steps.length); i++) {
+    if (!isDeepStrictEqual(a.steps[i], b.steps[i])) {
+      result.push('Step ' + (i + 1) + ' was “' + (a.steps[i]?.instruction ?? 'absent') +
+        '” and is now “' + (b.steps[i]?.instruction ?? 'removed') + '”.');
+    }
+  }
+  return result.length ? result : ['The wording changed. The actions and stop are the same.'];
+}

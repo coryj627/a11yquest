@@ -1,0 +1,316 @@
+const $ = id => document.getElementById(id);
+const work = $('work');
+const status = $('status');
+const hasLink = /^#[a-f0-9]{64}$/.test(location.hash);
+const access = hasLink ? location.hash.slice(1) : sessionStorage.getItem('workspace');
+if (hasLink) {
+  sessionStorage.setItem('workspace', access);
+  history.replaceState(null, '', '/');
+}
+let prepared;
+let busy = false;
+
+function el(tag, text, style) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (style) node.className = style;
+  return node;
+}
+
+function button(text, act, primary) {
+  const node = el('button', text, primary ? 'primary' : '');
+  node.type = 'button';
+  node.onclick = act;
+  return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#' + name);
+  svg.append(use);
+  return svg;
+}
+
+function list(items, ordered = false) {
+  const node = el(ordered ? 'ol' : 'ul');
+  for (const item of items) node.append(el('li', item));
+  return node;
+}
+
+function details(label, content) {
+  const d = el('details');
+  d.append(el('summary', label), content);
+  return d;
+}
+
+function actions(...buttons) {
+  const group = el('div', '', 'actions');
+  group.append(...buttons);
+  work.append(group);
+}
+
+function clearInvalid() {
+  for (const input of work.querySelectorAll('[aria-invalid]')) {
+    input.removeAttribute('aria-invalid');
+    input.setAttribute('aria-describedby', input.id + 'Hint');
+  }
+}
+
+function problem(message, field) {
+  const err = $('error');
+  err.hidden = false;
+  err.replaceChildren(message + ' ');
+  const input = field && $(field);
+  if (input) {
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', field + 'Hint error');
+    const link = el('a', 'Go to ' + input.labels[0].textContent);
+    link.href = '#' + field;
+    err.append(link);
+  }
+  $('issues').hidden = false;
+  $('issues').querySelector('ol').append(el('li', message));
+  err.focus();
+}
+
+async function request(action, data, next, wait = '') {
+  if (busy) return;
+  busy = true;
+  $('error').hidden = true;
+  clearInvalid();
+  status.textContent = wait;
+  const controls = [...work.querySelectorAll('button, input, textarea')];
+  if (action !== 'home') controls.push($('saved'));
+  for (const control of controls) control.disabled = true;
+  try {
+    const res = await fetch('/api/' + action, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Workspace': access }, body: JSON.stringify(data) });
+    if (res.status === 403) return problem('Open the private link your operator provided for this session.');
+    const result = res.ok && action === 'download' ? await res.blob() : await res.json();
+    if (!res.ok) {
+      for (const control of controls) control.disabled = false;
+      return problem(result.error, result.field);
+    }
+    next(result);
+  } catch {
+    problem('Connection interrupted. Check Saved journeys before allowing another run.');
+  } finally {
+    busy = false;
+    if (status.textContent === wait) status.textContent = '';
+    for (const control of controls) control.disabled = false;
+  }
+}
+
+function show(step, heading, name = 'New journey', initial = false) {
+  $('journeyName').textContent = name;
+  $('position').textContent = 'Step ' + step + ' of 5';
+  [...$('progress').children].forEach((li, index) => {
+    const num = index + 1;
+    const label = li.lastChild.textContent;
+    const mark = el('span');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.append(num < step ? icon('check') : String(num));
+    li.replaceChildren(mark, label);
+    li.classList.toggle('past', num < step);
+    if (num === step) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
+  });
+  document.title = heading + ' · a11yQuest';
+  $('title').textContent = heading;
+  $('error').hidden = true;
+  status.textContent = '';
+  work.replaceChildren();
+  if (!initial) $('title').focus();
+}
+
+function editor(input = {}, initial = false) {
+  show(1, input.source ? 'Revise your journey' : 'Describe your journey', input.source ? 'New revision' : undefined, initial);
+  work.append($('editor').content.cloneNode(true));
+  const url = $('url');
+  const brief = $('brief');
+  url.value = input.url || '';
+  brief.value = input.brief || '';
+  for (const site of prepared) {
+    const option = button(site.name, () => {
+      url.value = site.url;
+      brief.value = site.example.map((line, i) => (i + 1) + '. ' + line).join('\n');
+      $('error').hidden = true;
+      clearInvalid();
+      brief.focus();
+      status.textContent = site.name + ' example loaded. Edit any line before review.';
+    });
+    option.prepend(icon(site.name === 'Story pitch' ? 'storm' : 'book'));
+    option.append(el('small', site.url));
+    $('examples').append(option);
+  }
+  if (input.source) work.querySelector('.actions').prepend(button('Back to saved version', () => openSaved(input.source)));
+  work.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    preview({ url: url.value, brief: brief.value, source: input.source });
+  };
+}
+
+function preview(input) {
+  request('preview', input, data => {
+    if (data.question) return clarify(input, data.question);
+    show(2, 'Review your plan', data.name);
+    work.append(el('p', 'Check the actions, values and stopping point. Approval saves this version without visiting the site.', 'lead'));
+    if (data.changes) work.append(el('h2', 'Changes in revision ' + data.revision), list(data.changes));
+    work.append(details('Your steps', list(data.tasks)));
+    route(data);
+    actions(button('Edit brief', () => editor(input)),
+      button('Approve and save plan', () => request('approve', { token: data.approve }, s => permit(s)), true));
+  });
+}
+
+function clarify(input, { task, tasks, index, options }) {
+  show(1, 'Clarify step ' + (index + 1));
+  work.append(el('p', '“' + task + '” does not match one prepared action. Replace it only if a choice preserves your intention. Otherwise edit the brief or stop here.'));
+  const group = el('fieldset');
+  group.append(el('legend', 'Which action did you mean?'));
+  for (const option of options) {
+    const label = el('label', option);
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'option';
+    radio.value = option;
+    label.prepend(radio);
+    group.append(label);
+  }
+  work.append(group);
+  actions(button('Edit brief', () => editor(input)), button('Replace this step', () => {
+    const choice = group.querySelector(':checked');
+    if (!choice) return problem('Choose an action or return to your brief.');
+    const clarifications = [...(input.clarifications ?? []),
+      'Step ' + (index + 1) + ' changed from “' + task + '” to “' + choice.value + '”.'];
+    tasks[index] = choice.value;
+    preview({ ...input, clarifications, brief: tasks.join('\n') });
+  }, true));
+}
+
+function route(data, container = work) {
+  if (data.clarifications && !data.inventory) {
+    container.append(el('h2', 'Your clarifications'), list(data.clarifications));
+  }
+  const start = data.account ? 'Sign in once as test account ' + data.account :
+    'Start as a guest in a fresh browser';
+  container.append(el('h2', 'Starting point'), el('p', data.url),
+    el('p', [data.project, data.environment, start].filter(Boolean).join(' · '), 'muted'));
+  const steps = el('ol', '', 'route');
+  for (const [i, s] of data.steps.entries()) {
+    const row = el('li');
+    row.append(el('strong', s.instruction), el('p', ({ button: 'Button', combobox: 'List of options', link: 'Link', textbox: 'Text field', searchbox: 'Search field' })[s.role] +
+        (s.within ? ' in “' + s.within + '”' : ''), 'hint'), el('p', s.outcome + (i === data.steps.length - 1 ? ' Stop here.' : '')));
+    if (s.url) row.append(el('p', s.url, 'hint'));
+    steps.append(row);
+  }
+  container.append(el('h2', 'Actions in order'), steps);
+  if (data.forbid.length) container.append(el('h2', 'Never do these actions'), list(data.forbid));
+}
+
+const version = s => s.name + ' · Revision ' + s.revision;
+const edit = s => button('Revise journey', () => editor({ source: s.key, url: s.url, brief: s.tasks.join('\n') }));
+const exportButton = s => button('Review export', () => request('export', { key: s.key }, e => reviewExport(s, e),
+  'Preparing a private preview…'), true);
+
+function permit(s, reader = false) {
+  const target = reader ? 'Guidepup Virtual' : 'Playwright';
+  show(3, 'Allow one ' + target + ' run?', version(s));
+  work.append(el('p', 'Your plan is saved. This will open the site once on this computer and try only the steps below. The site may record the visit.', 'lead'));
+  if (s.account) work.append(el('p', 'This includes sending the prepared test credentials to the site and checking the signed-in account.'));
+  route(s);
+  work.append(el('p', 'Purchases, submissions and other consequential actions need separate approval. This app stops before them.'));
+  const run = button('Allow one run', () => request('run', { token: reader ? s.virtual : s.run }, results,
+    target + ' is running. You can reopen this attempt in Saved journeys.'), true);
+  actions(button('View results without running', () => results(s)), edit(s), run);
+}
+
+function results(s) {
+  show(4, 'Journey results', version(s));
+  work.append(el('p', s.url, 'lead'));
+  if (!s.attempts.length) work.append(el('p', 'No attempts yet. Your plan is saved and can be exported without running.'));
+  if (s.attempts.length) work.append(el('h2', 'Attempt history'));
+  for (const [index, a] of s.attempts.entries()) {
+    const complete = a.outcome === 'completed';
+    const target = a.target === 'reader' ? 'Guidepup Virtual' : 'Playwright';
+    const outcome = { completed: 'Completed', running: 'In progress', unknown: 'Evidence unavailable' }[a.outcome] || 'Interrupted';
+    const section = el('article', '', complete ? 'complete' : 'interrupt');
+    section.append(el('h3', 'Attempt ' + (index + 1) + ' · ' + target + ' · ' + outcome));
+    if (a.confirmed !== undefined) {
+      section.append(el('p', a.confirmed + ' of ' + s.steps.length + ' steps confirmed · ' +
+        a.commands + ' commands · ' + a.elapsedMs + ' ms'));
+      if (!complete) {
+        if (a.reason === 'selection') section.append(el('p', 'The reader reached the option but could not confirm the new selection.'));
+        else section.append(el('p', 'The test could not verify progress. Check the site and setup before retrying.'));
+        if (a.unreached === s.steps.length) section.append(el('p', 'Stopped during setup. All steps remain untested.'));
+        else if (s.steps[a.confirmed]) {
+          section.append(el('p', 'First unconfirmed action — ' + s.steps[a.confirmed].instruction));
+          const rest = s.steps.slice(a.confirmed + 1);
+          if (rest.length) section.append(el('p', 'Not reached'), list(rest.map(step => step.instruction)));
+        }
+      }
+    } else if (!s.busy) section.append(el('p', 'Progress is unknown. Check the site and setup before you allow another attempt.'));
+    work.append(section);
+  }
+  work.append(el('p', s.reader ? 'Each Guidepup Virtual attempt needs a separate visit.' :
+    'No virtual reader strategy is available for this route.', 'muted'),
+  el('p', 'VoiceOver and NVDA have not run here.', 'muted'));
+  const routeBox = details('Review the saved plan', el('div'));
+  work.append(routeBox);
+  route(s, routeBox.lastChild);
+  if (s.busy) return actions(button('Refresh results', () => openSaved(s.key)));
+  const buttons = [button('Review Playwright run', () => permit(s))];
+  if (s.virtual) buttons.push(button('Review virtual reader run', () => permit(s, true)));
+  actions(...buttons, edit(s), exportButton(s));
+  work.append(button('Start a new journey', () => editor()));
+}
+
+function reviewExport(s, data) {
+  show(5, 'Review your export', version(s));
+  work.append(el('p', 'Download one revision for your team. No files are sent to anyone.', 'lead'));
+  route(data);
+  work.append(el('h2', 'Included in the download'),
+    el('p', 'The definition, site addresses, visible control names, sample values, review fingerprint, Playwright test, setup instructions and progress counts for ' + data.attempts.length + ' attempts.'));
+  if (data.account) work.append(el('p', 'Includes the account alias, sign-in path and names of required settings.'));
+  if (data.reader) work.append(el('p', 'Includes a Guidepup Virtual script for this route.'));
+  work.append(el('p', data.reference ? 'The separate native reference includes VoiceOver and NVDA scripts and historical pilot results. Those results belong to the reference journey.' :
+    'No matching native scripts are available for this route.'));
+  work.append(details('Review all files', list(data.inventory)), el('h2', 'Kept out'),
+    el('p', 'Your original brief, other revisions, credentials, session data, run permissions, raw observations and reader transcripts.'));
+  actions(button('Back to results', () => results(s)), button('Download journey', () =>
+    request('download', { token: data.download }, blob => {
+      const link = el('a');
+      link.download = 'journey-r' + s.revision + '.tar.gz';
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      results(s);
+      status.textContent = 'Download requested. Check your browser’s downloads.';
+    }), true));
+}
+
+function openSaved(key) {
+  request('open', { key }, results);
+}
+
+$('helpButton').onclick = () => $('help').showModal();
+$('saved').onclick = () => request('home', {}, home => {
+  const versions = $('versions');
+  versions.replaceChildren();
+  if (!home.saved.length) versions.append(el('p', 'Approve a plan to save your first journey here.'));
+  for (const s of home.saved) {
+    const entry = button(version(s), () => {
+      $('library').close();
+      openSaved(s.key);
+    });
+    entry.append(el('small', s.tasks.join(' · ')), el('small', new Date(s.savedAt).toLocaleString()));
+    versions.append(entry);
+  }
+  $('library').showModal();
+});
+request('home', {}, home => {
+  prepared = home.sites;
+  editor({}, true);
+});

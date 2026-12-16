@@ -4,6 +4,8 @@ import { expect, test } from '@playwright/test';
 import { hash, randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 
+/* NETWORK */
+
 const plan = /* PLAN */;
 const scriptSha256 = hash('sha256', readFileSync(new URL(import.meta.url)));
 const byRole = (scope, { role, name }) => scope.getByRole(role, { name, exact: true });
@@ -191,29 +193,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
   }
 
   try {
-    // A normal route continuation can follow redirects without another
-    // interception. Inspect one response at a time and refuse redirects.
     const origin = new URL(plan.start).origin;
-    await page.context().routeWebSocket('**/*', socket => {
-      run.blockedRequests++;
-      return socket.close();
-    });
-    await page.context().route('**/*', async route => {
-      const request = route.request();
-      function block() {
-        run.blockedRequests++;
-        return route.abort('blockedbyclient');
-      }
-      if (new URL(request.url()).origin !== origin ||
-          !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return block();
-      const response = await route.fetch({ maxRedirects: 0, timeout: 15000 });
-      try {
-        if (response.status() >= 300 && response.status() < 400 && response.headers().location) return block();
-        await route.fulfill({ response });
-      } finally {
-        await response.dispose();
-      }
-    });
+    await restrictRequests(page, origin, run);
     stage = 'starting state';
     const context = page.context();
     if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();

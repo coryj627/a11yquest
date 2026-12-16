@@ -37,7 +37,7 @@ The five milestones below group the 17 planned deliverables. Each link opens its
 
 ### [Accessible web authoring](https://github.com/coryj627/a11yquest/milestone/5)
 
-16. [#16 — Deliver the accessible web interface](https://github.com/coryj627/a11yquest/issues/16)
+16. [#16 — Deliver the accessible web interface](https://github.com/coryj627/a11yquest/issues/16) · [Local setup, guide and verification](web-authoring.md) · [Interface specification](specs/web-authoring.md)
 17. [#17 — Verify independent authoring and revision with keyboard and screen reader users](https://github.com/coryj627/a11yquest/issues/17)
 
 ## Earlier research
