@@ -54,7 +54,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 [Milestone plan and delivery order](unfamiliar-site-authoring.md) · [Discovery and evaluation specification](specs/unfamiliar-site-authoring.md)
 
 - [#46 — Scope and acceptance checks](https://github.com/coryj627/a11yquest/issues/46)
-- [#47 — Seven cases and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/47)
+- [#47 — Seven cases and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/47) · [Frozen guest cases and verification](specs/guest-cases-v1.md)
 - [#48 — Guest discovery permissions](https://github.com/coryj627/a11yquest/issues/48)
 - [#49 — Rendered observations and change detection](https://github.com/coryj627/a11yquest/issues/49)
 - [#50 — Screened requests to the operator-configured provider API](https://github.com/coryj627/a11yquest/issues/50)
