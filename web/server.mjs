@@ -10,7 +10,7 @@ import { sites } from './sites.mjs';
 const files = new Map([['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/site.css', ['site.css', 'text/css']]]);
 
-export function serve(root, options) {
+export async function serve(root, options) {
   return listen(workspace(root, options));
 }
 
