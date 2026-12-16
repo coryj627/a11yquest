@@ -96,6 +96,51 @@ test('match whole steps, keep order and resolve ambiguous values before approval
   assert.equal(propose({ url: pitch.url, brief: 'Pitch a storm story' }).reader, undefined);
 });
 
+test('reviewed button phrases preserve the route, checks and scope without guessing other actions', async t => {
+  const app = workspace(temporary(t));
+  const original = await app('preview', input(pitch));
+  for (const [open, cancel] of [
+    ['Activate the pitch button', 'Activate Cancel'],
+    ['1. Activate the story pitch button', '3. Press the Cancel button.'],
+    ['Press Pitch a storm story', 'Click Cancel'],
+    ['Click the story pitch button', 'ACTIVATE   CANCEL!'],
+  ]) {
+    const plan = await app('preview', { url: pitch.url, brief: [open, 'Media request', cancel].join('\n') });
+    assert.deepEqual(plan.steps, original.steps);
+    assert.deepEqual(plan.forbid, original.forbid);
+    assert.equal(plan.reader, 'pitch');
+    assert.equal(plan.run, undefined);
+  }
+  for (const line of ["Don't activate Cancel", 'Activate Cancel then submit', 'Click Close', 'Press Cancel or Close']) {
+    const pending = await app('preview', { url: pitch.url, brief: 'Open the pitch form\nMedia request\n' + line });
+    assert.equal(pending.question.index, 2);
+    assert.equal(pending.approve, undefined);
+  }
+  const collision = { ...pitch, actions: [...pitch.actions, { ...pitch.actions[0], id: 'other',
+    label: 'Another action', aliases: ['Activate the pitch button'] }] };
+  const ambiguous = propose({ url: pitch.url, brief: 'Activate the pitch button' }, undefined, [collision]);
+  assert.equal(ambiguous.question.options.length, 2);
+  assert.equal(ambiguous.question.previous, undefined);
+  assert.equal(propose({ url: books.url, brief: 'Press Travel' }).question.index, 0);
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('show the last prepared result even for an exact repeat, without dropping or approving any line', async t => {
+  const app = workspace(temporary(t));
+  const { label, outcome } = pitch.actions[0];
+  for (const line of ['Dialog appears', 'The form loads', outcome, 'A confirmation email arrives']) {
+    const brief = ['Activate the pitch button', line, 'Media request', 'Activate Cancel'].join('\n');
+    const pending = await app('preview', { url: pitch.url, brief });
+    assert.equal(pending.approve, undefined);
+    assert.equal(pending.question.index, 1);
+    assert.deepEqual(pending.question.previous, { label, outcome });
+    assert.deepEqual(pending.question.tasks, brief.split('\n'));
+  }
+  await assert.rejects(app('preview', { url: pitch.url, brief: input(pitch).brief + '\nI need a receipt' }),
+    error => error instanceof Problem && error.step === 4 && /dialog closes.*different result/s.test(error.message));
+  assert.deepEqual((await app('home')).saved, []);
+});
+
 test('one approved revision, separate tickets, immutable changes and independent restart', async t => {
   const root = temporary(t);
   const app = workspace(root);
@@ -105,11 +150,13 @@ test('one approved revision, separate tickets, immutable changes and independent
   await assert.rejects(app('approve', { token }), /expired/);
   assert.equal(saved.virtual, undefined);
   assert.deepEqual(saved.attempts, []);
-  const change = { source: saved.key, url: saved.url, brief: 'Open the pitch form\nProduct question\nCancel' };
+  const change = { source: saved.key, url: saved.url, brief: 'Open the pitch form\nProduct question\nCancel',
+    clarifications: ['Removed “Dialog appears” because it repeats the result of step 1.'] };
   const next = await app('preview', change);
   assert.match(next.changes[0], /Media request.*Product question/);
   const revised = await app('approve', { token: next.approve });
   assert.equal(revised.revision, 2);
+  assert.deepEqual(revised.clarifications, change.clarifications);
   await assert.rejects(approve(app, change), /newer revision/);
   const restored = workspace(root);
   assert.equal((await restored('home')).saved.length, 2);
@@ -122,6 +169,7 @@ test('one approved revision, separate tickets, immutable changes and independent
   const { cwd, contents: archive } = await extract(t, restored, preview);
   await assert.rejects(restored('download', { token: preview.download }), /expired/);
   assert.ok(!archive.includes('Open the pitch form'));
+  assert.ok(!archive.includes('Dialog appears'));
   assert.ok(!archive.includes(saved.run));
   assert.match(execFileSync(process.execPath, ['native-reference/revisions.js'], { cwd, encoding: 'utf8' }), /Product question/);
   const definition = JSON.parse(readFileSync(join(cwd, 'definition.json')));

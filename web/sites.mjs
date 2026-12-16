@@ -4,18 +4,25 @@ import { readFileSync } from 'node:fs';
 
 const examples = JSON.parse(readFileSync(new URL('../references/evaluation/briefs.json', import.meta.url)));
 const dialog = { role: 'dialog', name: 'Pitch a storm story' };
+// Whole phrases for the two observed buttons only. Keep other sites and
+// controls on their own prepared labels and aliases.
+const activation = ['Activate', 'Click', 'Press'];
 export const pitch = {
   exportLabel: 'story-pitch',
   name: 'Story pitch', url: 'https://ilovethunderstorms.com/', forbid: ['Submit a pitch'],
   example: examples.pitch.tasks,
   actions: [
-    { id: 'open', label: 'Open the story pitch form', aliases: ['Pitch a storm story', 'Open the pitch form'],
+    { id: 'open', label: 'Open the story pitch form',
+      aliases: [dialog.name, 'Open the pitch form', ...activation.flatMap(verb =>
+        [verb + ' ' + dialog.name, verb + ' the pitch button', verb + ' the story pitch button'])],
       control: { role: 'button', name: dialog.name }, shows: dialog, outcome: 'The story pitch dialog opens.' },
     ...['Media request', 'Product question', 'Sponsorship'].map(value => ({
       id: 'topic', after: 'open', label: 'Change Topic to ' + value, aliases: [value, 'Select ' + value],
       action: 'Change selection', value, control: { role: 'combobox', name: 'Topic' }, within: dialog,
       outcome: 'The selected topic changes to ' + value + '.' })),
-    { id: 'cancel', after: 'topic', label: 'Choose Cancel', aliases: ['Cancel', 'Choose Cancel. Stop when the form closes'],
+    { id: 'cancel', after: 'topic', label: 'Choose Cancel',
+      aliases: ['Cancel', 'Choose Cancel. Stop when the form closes',
+        ...activation.flatMap(verb => [verb + ' Cancel', verb + ' the Cancel button'])],
       control: { role: 'button', name: 'Cancel' }, within: dialog, hides: dialog, outcome: 'The dialog closes.' },
   ],
 };
