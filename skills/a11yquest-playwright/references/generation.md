@@ -2,6 +2,8 @@
 
 Use Node.js 24.19 or later. Run the generator from the skill directory with its sibling interview skill installed. Work in private storage outside Git. Use filenames you control. Never interpolate author, page or model text into shell commands.
 
+For project-scoped journeys, including any designated test account, follow [the project procedure](projects.md) for inspection, version naming, setup and permissions. The standalone guest instructions below still apply to journeys without a project.
+
 ## Map the observations
 
 Match the exact path and order printed by `node scripts/generate.mjs reviewed.json`. For each path supply one `control` with the exact observed `role` and accessible `name`. For a scoped control, include its named `within` container. Supply data only. Never add code, selectors, step values, shortcuts, regular expressions or positional indexes.
