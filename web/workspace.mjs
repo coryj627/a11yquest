@@ -22,7 +22,7 @@ export function workspace(root, { prepared = sites, project, bindings } = {}) {
   const tickets = new Map();
   const running = new Map();
   for (const entry of readdirSync(root)) {
-    if (!/^j-[a-f0-9]{16}-\d+\.json$/.test(entry)) continue;
+    if (!/^j-[a-f0-9]{8}x?[a-f0-9]{8}-\d+\.json$/.test(entry)) continue;
     const record = read(join(root, entry));
     verify(record.reviewed);
     const { id, revision } = record.reviewed.draft.definition.journey;

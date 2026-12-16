@@ -44,7 +44,9 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
   }
 
   const parent = previous?.draft.definition.journey;
-  const id = parent?.id ?? 'j-' + randomBytes(8).toString('hex');
+  // A run of 13 digits resembles private data. Keep all 64 random bits,
+  // separated by a non-hex letter that cannot extend a numeric pattern.
+  const id = parent?.id ?? 'j-' + randomBytes(8).toString('hex').replace(/^.{8}/, '$&x');
   const revision = (parent?.revision ?? 0) + 1;
   const variables = {};
   const steps = selected.map(({ id, action = 'Activate', control, value, outcome }) => {

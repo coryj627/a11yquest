@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { finalize, preview as review } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { propose } from './author.mjs';
 import { serve } from './server.mjs';
 import { sites } from './sites.mjs';
@@ -176,4 +179,26 @@ test('prepared account signs in only for one allowed run and the export omits cr
   assert.ok(!bytes.includes('PRIVATE-CANARY'));
   assert.ok(!bytes.includes(bindings));
   assert.equal(outcome.virtual, undefined);
+});
+
+test('decimal random output survives review and export without relaxing screening or dropping older IDs', async t => {
+  const original = crypto.randomBytes;
+  const bytes = '1234567890123456';
+  const mock = t.mock.method(crypto, 'randomBytes', n => n === 8 ? Buffer.from(bytes, 'hex') : original(n));
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  const root = temporary(t);
+  const app = workspace(root);
+  const { draft } = propose(input(books));
+  const legacy = 'j-abcdef0123456789';
+  draft.definition.journey.id = legacy;
+  const key = review(draft).key;
+  writeFileSync(join(root, legacy + '-1.json'), JSON.stringify({ key, draft, reviewed: finalize(draft, false, key) }));
+  const saved = await approve(app, input(books));
+  const restored = workspace(root);
+  const { saved: versions } = await restored('home', {});
+  assert.deepEqual(new Set(versions.map(v => v.key)), new Set([key, saved.key]));
+  const preview = await restored('export', saved);
+  assert.ok(preview.inventory.includes('definition.json'));
+  await assert.rejects(approve(app, { url: pitch.url, brief: '1234567890123456' }), /private/);
 });
