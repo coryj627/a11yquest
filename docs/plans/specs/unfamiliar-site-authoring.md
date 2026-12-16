@@ -8,6 +8,8 @@ This is a proposed contract. The linked modules identify reuse points in the cur
 
 [#47 — Fixtures and independent evaluation cases](https://github.com/coryj627/a11yquest/issues/47)
 
+The [version 1 guest cases](guest-cases-v1.md) record the frozen cards, evaluator checks, local fixtures, reference runs and independent site reservation. Independent authoring results remain pending.
+
 Freeze each starting address, environment, safe sample values, brief, one ordinary edit, allowed interactions, reset procedure and evaluator checks before tuning. Supply just the URL and ordinary brief to the authoring path. The evaluator privately verifies prerequisites and expected outcomes. The author does not write assertions or provide announcements. Keep the rubric, selectors and reference answers out of prompts.
 
 | Case | Evidence the evaluator requires | Example edit | Milestone target |

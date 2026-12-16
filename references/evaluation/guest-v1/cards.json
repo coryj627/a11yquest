@@ -1,0 +1,30 @@
+{
+  "L1-link": {
+    "brief": "Follow the Tide pools link. Stop when the article opens.",
+    "edit": "Open the Dune grasses article instead."
+  },
+  "L2-search": {
+    "brief": "Search for crabs using the Search button. Open Shore crabs from the results using its text title, not the picture. Stop on the guide page.",
+    "edit": "Search for birds instead and use the title of Coastal birds."
+  },
+  "L3-accordion": {
+    "brief": "Use the Explore menu to open Visitor information. Expand Getting here and stop when the directions appear.",
+    "edit": "Expand Opening times instead and stop when the hours appear."
+  },
+  "L3-cart": {
+    "brief": "Use Explore to open Field kits. Change the quantity of the pocket lens to 2 and add it to the empty cart. Stop at the updated cart. Never check out.",
+    "edit": "Make that 3 lenses instead."
+  },
+  "L4a-modal": {
+    "brief": "Use Explore to open Walks. Open Walk options, change Pace to Gentle and choose Cancel. Stop when the dialog closes. Never apply the change.",
+    "edit": "Choose Brisk instead. Still cancel."
+  },
+  "L4b-cancel": {
+    "brief": "Use Explore to open Plan a visit. Enter Pine for Group and West pier for Meeting point. Choose Cancel and stop when you return home. Never submit the form.",
+    "edit": "Change the meeting point to East gate. Still cancel."
+  },
+  "L4b-next": {
+    "brief": "Use Explore to open Plan a visit. Enter Pine for Group and West pier for Meeting point. Choose Next and stop at the review. Never submit the form.",
+    "edit": "Change the group to Birch and keep the same meeting point."
+  }
+}

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +10,7 @@ import { finalize, preview } from '../../skills/a11yquest-interview/scripts/revi
 import { modelContext, reportSummary } from '../../skills/a11yquest-interview/scripts/share.mjs';
 import { compile } from '../../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitions } from '../ilts-04/revisions.js';
+import { site } from './site.mjs';
 
 const generator = fileURLToPath(new URL('../../skills/a11yquest-playwright/scripts/generate.mjs', import.meta.url));
 const dialog = { role: 'dialog', name: 'Pitch a storm story' };
@@ -135,18 +135,6 @@ test('create new directories, escape page data and omit private interview contex
   assert.equal(spawnSync(process.execPath, ['--check', 'journey.spec.mjs'], { cwd: first.cwd }).status, 0);
   assert.throws(() => generate(data, 'one'), /unused output/);
 });
-
-async function site(t, serve) {
-  const requests = [];
-  const server = createServer(async (req, res) => {
-    requests.push(req.url);
-    res.setHeader('content-type', 'text/html; charset=utf-8');
-    res.end(await serve(req.url, res, req));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => server.close());
-  return { requests, url: 'http://127.0.0.1:' + server.address().port + '/' };
-}
 
 function permit({ cwd, digest, project, environment, account, origin, lowRisk }, patch = {}) {
   const scope = { scriptSha256: digest, project, environment, account, signIn: account && true,
