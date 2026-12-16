@@ -67,8 +67,6 @@ Each result matched its script digest and review key. Each recorded one blocked 
 
 Keep the earlier smoke run and eight completed development runs separate. The initial policy allowed external GET subrequests. After tightening it, one Media request run confirmed all three steps but the harness reported a pending image fetch during shutdown. The final template closes pages and waits for existing handlers before disposing the request context. All eight final invocations exited cleanly.
 
-## Deferred model comparison
+## Model comparison
 
-[Issue #15](https://github.com/coryj627/a11yquest/issues/15) tracks the comparison. Keep Sonnet 4.6 at medium effort as the baseline. Once all evaluation metrics are available for both sites and the ordinary edit, benchmark Sonnet 5.5 at medium effort. Freeze the same briefs, observations or equivalent initial states, skill versions, permissions, budgets and repetition counts. Use fresh sessions and preserve failures. Repeat a matched baseline if the conditions changed.
-
-Compare setup, active author time, waiting, clarifications, technical help, fidelity, missed steps, independent outcomes by target, repairs, model calls and cost. Distinguish estimated prices from actual charges. Report any unavailable model or target explicitly. Keep replays model-free. No comparison or model change has been made.
+[Issue #15](https://github.com/coryj627/a11yquest/issues/15) records the [matched evaluation of Sonnet 4.6 and 5.5 at medium effort](cross-site-evaluation.md). It used the same public tasks, screened observations, limits and replay counts across the two sites and the ordinary edit. The original #12 development requests above were excluded from those measurements. The default remains unchanged.

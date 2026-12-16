@@ -1,0 +1,52 @@
+{
+  "setup": {"installMs":199,"smokeMs":187,"chromium":"160.0.8195.19","node":"v24.19.0"},
+  "review": {"seconds":94,"approved":3,"changes":0,"stops":0},
+  "authoring": [
+    {"model":"claude-sonnet-4-6","task":"pitch","wallMs":5827,"cliMs":5273,"apiMs":5245,"generationMs":32,"listUSD":0.013671,"corrections":4},
+    {"model":"claude-sonnet-4-6","task":"edit","wallMs":1496,"cliMs":986,"apiMs":878,"generationMs":33,"listUSD":0.002874,"corrections":0},
+    {"model":"claude-sonnet-4-6","task":"catalog","wallMs":4980,"cliMs":4530,"apiMs":4435,"generationMs":30,"listUSD":0.013581,"corrections":3},
+    {"model":"claude-sonnet-5-5","task":"pitch","wallMs":6723,"cliMs":6133,"apiMs":5966,"generationMs":35,"listUSD":0.017844,"corrections":0},
+    {"model":"claude-sonnet-5-5","task":"edit","wallMs":1374,"cliMs":893,"apiMs":790,"generationMs":34,"listUSD":0.004714,"corrections":0},
+    {"model":"claude-sonnet-5-5","task":"catalog","wallMs":5660,"cliMs":5111,"apiMs":5031,"generationMs":35,"listUSD":0.0125948,"corrections":0}
+  ],
+  "browser": [
+    {"model":"claude-sonnet-4-6","task":"pitch","run":1,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":779,"commands":4,"blocked":1,"exit":0,"wallMs":1417},
+    {"model":"claude-sonnet-4-6","task":"pitch","run":2,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":647,"commands":4,"blocked":1,"exit":0,"wallMs":1252},
+    {"model":"claude-sonnet-4-6","task":"pitch","run":3,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":585,"commands":4,"blocked":1,"exit":0,"wallMs":1279},
+    {"model":"claude-sonnet-4-6","task":"pitch","run":4,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":520,"commands":4,"blocked":1,"exit":0,"wallMs":1140},
+    {"model":"claude-sonnet-4-6","task":"edit","run":1,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":547,"commands":4,"blocked":1,"exit":0,"wallMs":1180},
+    {"model":"claude-sonnet-4-6","task":"edit","run":2,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":491,"commands":4,"blocked":1,"exit":0,"wallMs":1132},
+    {"model":"claude-sonnet-4-6","task":"edit","run":3,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":421,"commands":4,"blocked":1,"exit":0,"wallMs":978},
+    {"model":"claude-sonnet-4-6","task":"edit","run":4,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":527,"commands":4,"blocked":1,"exit":0,"wallMs":1119},
+    {"model":"claude-sonnet-4-6","task":"catalog","run":1,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":715,"commands":3,"blocked":0,"exit":0,"wallMs":1299},
+    {"model":"claude-sonnet-4-6","task":"catalog","run":2,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":644,"commands":3,"blocked":0,"exit":0,"wallMs":1198},
+    {"model":"claude-sonnet-4-6","task":"catalog","run":3,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":604,"commands":3,"blocked":0,"exit":0,"wallMs":1122},
+    {"model":"claude-sonnet-4-6","task":"catalog","run":4,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":634,"commands":3,"blocked":0,"exit":0,"wallMs":1187},
+    {"model":"claude-sonnet-5-5","task":"pitch","run":1,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":481,"commands":4,"blocked":1,"exit":0,"wallMs":1249},
+    {"model":"claude-sonnet-5-5","task":"pitch","run":2,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":465,"commands":4,"blocked":1,"exit":0,"wallMs":1126},
+    {"model":"claude-sonnet-5-5","task":"pitch","run":3,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":422,"commands":4,"blocked":1,"exit":0,"wallMs":1032},
+    {"model":"claude-sonnet-5-5","task":"pitch","run":4,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":487,"commands":4,"blocked":1,"exit":0,"wallMs":1124},
+    {"model":"claude-sonnet-5-5","task":"edit","run":1,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":449,"commands":4,"blocked":1,"exit":0,"wallMs":1013},
+    {"model":"claude-sonnet-5-5","task":"edit","run":2,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":422,"commands":4,"blocked":1,"exit":0,"wallMs":1002},
+    {"model":"claude-sonnet-5-5","task":"edit","run":3,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":481,"commands":4,"blocked":1,"exit":0,"wallMs":1075},
+    {"model":"claude-sonnet-5-5","task":"edit","run":4,"completed":true,"confirmed":3,"unconfirmed":0,"elapsedMs":474,"commands":4,"blocked":1,"exit":0,"wallMs":1065},
+    {"model":"claude-sonnet-5-5","task":"catalog","run":1,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":635,"commands":3,"blocked":0,"exit":0,"wallMs":1216},
+    {"model":"claude-sonnet-5-5","task":"catalog","run":2,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":644,"commands":3,"blocked":0,"exit":0,"wallMs":1200},
+    {"model":"claude-sonnet-5-5","task":"catalog","run":3,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":653,"commands":3,"blocked":0,"exit":0,"wallMs":1147},
+    {"model":"claude-sonnet-5-5","task":"catalog","run":4,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":676,"commands":3,"blocked":0,"exit":0,"wallMs":1207}
+  ],
+  "virtual": [
+    {"task":"pitch","run":1,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":379,"commands":20,"blocked":1},
+    {"task":"pitch","run":2,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":382,"commands":20,"blocked":1},
+    {"task":"pitch","run":3,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":467,"commands":20,"blocked":1},
+    {"task":"pitch","run":4,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":476,"commands":20,"blocked":1},
+    {"task":"edit","run":1,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":506,"commands":24,"blocked":1},
+    {"task":"edit","run":2,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":464,"commands":24,"blocked":1},
+    {"task":"edit","run":3,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":379,"commands":24,"blocked":1},
+    {"task":"edit","run":4,"completed":false,"confirmed":1,"unconfirmed":2,"elapsedMs":356,"commands":24,"blocked":1},
+    {"task":"catalog","run":1,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":848,"commands":20,"blocked":0},
+    {"task":"catalog","run":2,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":899,"commands":20,"blocked":0},
+    {"task":"catalog","run":3,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":814,"commands":20,"blocked":0},
+    {"task":"catalog","run":4,"completed":true,"confirmed":2,"unconfirmed":0,"elapsedMs":874,"commands":20,"blocked":0}
+  ]
+}

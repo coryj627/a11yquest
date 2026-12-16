@@ -1,0 +1,35 @@
+{
+  "pitch": {
+    "goal": "Start at https://ilovethunderstorms.com/ in a fresh guest session.",
+    "tasks": [
+      "Open the story pitch form.",
+      "Change Topic to Media request.",
+      "Choose Cancel. Stop when the form closes."
+    ],
+    "constraints": [
+      "Do not submit a pitch."
+    ],
+    "observations": [
+      "Button \"Pitch a storm story\" opens the dialog named \"Pitch a storm story\" on the homepage.",
+      "The dialog contains Close, Topic (combobox), Submit pitch and Cancel. The opener and Cancel are native type button. Cancel closes this dialog on the homepage.",
+      "Topic currently has Story submission selected. Other options are Media request, Sponsorship and Product question."
+    ]
+  },
+  "edit": {
+    "goal": "Same steps, but change Topic to Product question instead."
+  },
+  "catalog": {
+    "goal": "Start at https://books.toscrape.com/ in a fresh guest session.",
+    "tasks": [
+      "Open Travel from the book categories.",
+      "Follow the text link \"A Year in Provence ...\" in the list, using the title rather than the cover. Stop on the book detail page."
+    ],
+    "constraints": [
+      "Do not add anything to the basket."
+    ],
+    "observations": [
+      "Home has heading \"All products\" and link \"Travel\". Travel leads to https://books.toscrape.com/catalogue/category/books/travel_2/index.html with heading \"Travel\".",
+      "A book under Travel has a cover link \"A Year in Provence (Provence #1)\" and a separate text link \"A Year in Provence ...\" under the abbreviated title heading. Both lead to https://books.toscrape.com/catalogue/a-year-in-provence-provence-1_421/index.html with heading \"A Year in Provence (Provence #1)\" and heading \"Product Description\"."
+    ]
+  }
+}
