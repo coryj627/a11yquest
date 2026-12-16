@@ -107,21 +107,108 @@ test('keyboard authoring, real execution, revision, history and download at narr
   assert.deepEqual(errors, []);
 });
 
-test('Guidepup Virtual can discover the authoring headings and form controls', async t => {
-  const folder = mkdtempDisposableSync(join(tmpdir(), 'web-reader-'));
+async function authoringPage(t, options) {
+  const folder = mkdtempDisposableSync(join(tmpdir(), 'web-author-'));
   t.after(() => folder.remove());
   const { server, url } = await serve(folder.path);
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage(options);
+  await page.goto(url);
+  await expect(page.getByRole('button', { name: 'Review plan' })).toBeVisible();
+  return page;
+}
+
+for (const revising of [false, true]) {
+  test('recover from an extra outcome after clarification during ' + (revising ? 'revision' : 'creation'), async t => {
+    const page = await authoringPage(t, { viewport: { width: 320, height: 700 } });
+    const { origin } = new URL(page.url());
+    const books = sites[1];
+    const requests = [];
+    page.on('request', request => requests.push(request.url()));
+    const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+    const brief = page.getByRole('textbox', { name: 'Steps to follow' });
+    const error = page.locator('#error');
+    const book = 'Follow the title link for A Year in Provence';
+    await page.getByRole('textbox', { name: 'Starting URL' }).fill(books.url);
+    if (revising) {
+      await brief.fill('Open Travel');
+      await press('Review plan');
+      await press('Approve and save plan');
+      await press('Revise journey');
+      await expect(brief).toHaveValue('Open Travel');
+    }
+    const start = revising ? 'Open Travel\n' : '1. Open Travel\n \n';
+    await brief.fill(start + 'Read the book title\nStop on the detail page');
+    await press('Review plan');
+    await expect(page.getByRole('heading', { name: 'Clarify step 2' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('radio', { name: book })).toBeChecked();
+    await press('Replace this step');
+    await expect(error).toBeFocused();
+    await expect(error).toContainText('Step 3 goes beyond');
+    await expect(error).toContainText(book);
+    await expect(error).toContainText(books.actions[1].outcome);
+    await expect(brief).toHaveValue(start + book + '\nStop on the detail page');
+    await expect(brief).toHaveAttribute('aria-invalid', 'true');
+    await expect(brief).toHaveAccessibleDescription(/one action per line.*Step 3 goes beyond.*book page opens/);
+    await expect(page.getByRole('button', { name: 'Approve and save plan' })).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: /Go to step 3/ })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(brief).toBeFocused();
+    await page.keyboard.press('Backspace');
+    await expect(brief).toHaveValue(start + book + '\n');
+    await press('Review plan');
+    await expect(page.getByRole('heading', { name: 'Review your plan' })).toBeFocused();
+    await expect(page.getByText(/Step 2 changed from .*Read the book title/)).toBeVisible();
+    await expect(page.locator('.route li')).toHaveCount(2);
+    await expect(page.locator('.route li').last()).toContainText(books.actions[1].outcome + ' Stop here.');
+    await press('Approve and save plan');
+    await expect(page.locator('#journeyName')).toHaveText('Book search · Revision ' + (revising ? 2 : 1));
+    await press('Saved journeys');
+    const versions = page.getByRole('dialog').getByRole('button', { name: /Book search/ });
+    await expect(versions).toHaveCount(revising ? 2 : 1);
+    if (revising) {
+      await expect(versions.last()).toContainText('Revision 1');
+      await expect(versions.last()).toContainText('Open Travel');
+      await expect(versions.last()).not.toContainText('Provence');
+    }
+    assert.ok(requests.every(address => new URL(address).origin === origin && !address.endsWith('/api/run')));
+  });
+}
+
+test('a lost preview retains the choice, and a later edit clears the superseded clarification', async t => {
+  const page = await authoringPage(t);
+  const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+  const brief = page.locator('#brief');
+  await page.locator('#url').fill(sites[0].url);
+  await brief.fill('Open the pitch form\nChange Topic\nCancel');
+  await press('Review plan');
+  await page.getByRole('radio', { name: 'Change Topic to Media request' }).press('Space');
+  await page.route('**/api/preview', route => route.abort(), { times: 1 });
+  await press('Replace this step');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(brief).toHaveValue('Open the pitch form\nChange Topic to Media request\nCancel');
+  await press('Review plan');
+  await expect(page.getByRole('heading', { name: 'Your clarifications' })).toBeVisible();
+  await press('Edit brief');
+  await brief.fill('Open the pitch form\nChange Topic to Product question\nCancel');
+  await press('Review plan');
+  await expect(page.getByRole('heading', { name: 'Review your plan' })).toBeFocused();
+  await expect(page.locator('#work')).not.toContainText('Media request');
+  await expect(page.locator('.route')).toContainText('Product question');
+});
+
+test('Guidepup Virtual finds the authoring form, route boundary and correction link', async t => {
+  const page = await authoringPage(t);
   const require = createRequire(new URL('../references/ilts-04/package.json', import.meta.url));
   const path = require.resolve('@guidepup/virtual-screen-reader/browser.js');
   // Instrument the app only inside this isolated test browser.
   await page.route('**/test-reader.js', route => route.fulfill({ path, contentType: 'text/javascript' }));
-  await page.goto(url);
-  await expect(page.getByRole('button', { name: 'Review plan' })).toBeVisible();
-  const log = await page.evaluate(async () => {
+  const readForm = () => page.evaluate(async () => {
     const { virtual } = await import('/test-reader.js');
     await virtual.start({ container: document.body });
     for (let i = 0; i < 90; i++) {
@@ -132,5 +219,14 @@ test('Guidepup Virtual can discover the authoring headings and form controls', a
     await virtual.stop();
     return phrases.join('\n');
   });
-  assert.match(log, /Describe your journey[\s\S]*Starting URL[\s\S]*Steps to follow[\s\S]*button, Review plan/);
+  assert.match(await readForm(), /Describe your journey[\s\S]*Starting URL[\s\S]*Steps to follow[\s\S]*button, Review plan/);
+  const books = sites[1];
+  await page.locator('#url').fill(books.url);
+  await page.locator('#brief').fill([...books.example, 'Choose another book'].join('\n'));
+  await page.getByRole('button', { name: 'Review plan' }).press('Enter');
+  await expect(page.locator('#error')).toBeFocused();
+  const log = await readForm();
+  assert.match(log, /Step 3 goes beyond[\s\S]*Last action[\s\S]*Expected result[\s\S]*Go to step 3/);
+  assert.ok(log.includes(books.actions[1].outcome));
+  await expect(page.locator('#brief')).toHaveValue(/Choose another book$/);
 });

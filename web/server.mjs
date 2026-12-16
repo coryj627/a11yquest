@@ -44,7 +44,7 @@ export async function serve(root, options) {
       res.end(JSON.stringify(response));
     } catch (error) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(error instanceof Problem ? { error: error.message, field: error.field } :
+      res.end(JSON.stringify(error instanceof Problem ? { error: error.message, field: error.field, step: error.step } :
         { error: 'This action could not be verified. Check Saved journeys before trying again or ask your operator to check setup.' }));
     }
   });

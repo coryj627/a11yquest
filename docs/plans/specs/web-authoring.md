@@ -10,6 +10,16 @@ The ordered progress list identifies the current stage. Check marks on the list 
 
 The [authoring module](../../../web/author.mjs) compares complete lines with observed actions reachable after the preceding step. It ignores case, leading numbering, repeated spaces and trailing periods or exclamation marks. It never interprets arbitrary prose as a selector or permission. Ask for explicit replacement if a line has no unique match. Preserve clarified text with the private review. Fail closed on unknown sites, missing inputs, unsafe text or unsupported actions. Use a maximum of 32 actions and 4,000 characters. The authoritative definition contains only prepared data.
 
+## Recovery after clarification
+
+[Issue #39](https://github.com/coryj627/a11yquest/issues/39) · [Author instructions and verification](../web-authoring.md#correct-a-step-after-clarification)
+
+- Apply a chosen replacement to the pending brief, preserving the starting address, revision source and all other lines. If validation or the preview request fails, restore that draft before focusing the error. Keep clarification notes only for choices that still match the site and step. Selecting an example starts a new set of choices.
+- For an extra action, reject the preview before issuing an approval ticket. Count nonblank steps from one. Tell the author which step needs attention, where the prepared actions end and what outcome the last action already checks. Never infer that an extra instruction can be discarded.
+- Associate the error and hint with **Steps to follow**. The error link uses the textarea's native selection range to locate the entire unsupported line, even after blank lines. Leave deletion or correction to the author. Require a fresh review and explicit save. The previous version and its permissions remain unchanged.
+
+To verify, start a new book journey and repeat from a saved Travel-only version. Enter **Open Travel**, **Read the book title** and **Stop on the detail page** on separate lines. Accept the title link for step 2. Check the focused step 3 error, accepted title action and book heading outcome. Follow the link, remove the repeated outcome and review the two actions. Confirm the earlier version is intact and no run occurred. Repeat with VoiceOver in Chrome. An additional required action must still block approval.
+
 ## Prepare another site
 
 The two [built-in sites](../../../web/sites.mjs) use the [screened pilot observations](../../../references/evaluation/briefs.json). To add another, supply the absolute path of a private JSON file in `A11YQUEST_SITES` at startup. Keep the file under operator control. Observe the actual site with permission first. Confirm every transition is low risk, that the account and environment are correct and that every name and sample may appear in a portable archive. Do not include secrets or raw browser data. This illustrative entry requires an actual fixture at the configured address.

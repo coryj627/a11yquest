@@ -14,6 +14,20 @@ Open the private link from your operator in a browser on the prepared computer. 
 
 Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow keys to choose a radio option. The skip link takes you to the current heading. A field error links back to the field. **Previous errors** retains messages for this page session. Saved run interruptions remain with their revision after restart.
 
+## Correct a step after clarification
+
+An action is something the visitor does, such as following the title link for **A Year in Provence**. Opening the book details is the expected result of that action. The plan already checks for the book heading.
+
+If you accept a suggestion and a later step goes beyond the prepared route, the editor keeps your change. The error names the first unsupported step and explains where the route ends.
+
+1. Follow the **Go to step** link to select the line in **Steps to follow**.
+2. If it only repeats the expected result, delete the selected line. If you need a different action, keep it and stop until the operator can prepare it.
+3. Choose **Review plan** after editing. Check your clarifications, the actions and the stopping point before saving. You can return to the saved version without changing it. No site opens during correction.
+
+For [#39](https://github.com/coryj627/a11yquest/issues/39), the [browser checks](../../web/browser.test.mjs) cover new journeys and revisions, keyboard focus and selection, retained corrections, the original version and the final two-action plan. A separate test interrupts the preview and checks that a later edit supersedes the earlier choice. Guidepup Virtual checks whether the error, expected result and link can be found.
+
+In a VoiceOver and Chrome retest, the author reported that the error made it clear the route ended at step 2 and saved the revision with VoiceOver and the keyboard alone. The author used a fresh workspace with visits and observation logging disabled. The automated checks verified focus and line selection separately.
+
 ## Scope
 
 The host matches whole instructions to screened observations for prepared sites. No AI provider receives the brief, the controls or the results. The [Sonnet baseline](cross-site-evaluation.md) is unchanged. This interface does not send free-form text to a model, accept images or explore an unfamiliar site on its own. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.

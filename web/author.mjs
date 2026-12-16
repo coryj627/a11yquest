@@ -6,9 +6,10 @@ import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { pitch, sites } from './sites.mjs';
 
 export class Problem extends Error {
-  constructor(message, field) {
+  constructor(message, field, step) {
     super(message);
     this.field = field;
+    this.step = step;
   }
 }
 
@@ -34,7 +35,12 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
   for (const [i, task] of tasks.entries()) {
     const options = site.actions.filter(a => a.after === selected.at(-1)?.id);
     if (!options.length) {
-      throw new Problem('Step ' + (i + 1) + ' goes beyond the prepared route. Edit the brief or ask the operator to prepare this action.', 'brief');
+      const last = selected.at(-1);
+      const end = last ? 'Last action (step ' + i + ') — ' + last.label + '\n' +
+        'Expected result — ' + last.outcome + '\n' +
+        'If step ' + (i + 1) + ' repeats that result, remove it and review again. ' : '';
+      throw new Problem('Step ' + (i + 1) + ' goes beyond the prepared route.\n' + end +
+        'If you need another action, stop and ask your operator to prepare it.', 'brief', i + 1);
     }
     const matches = options.filter(a => [a.label, ...(a.aliases ?? [])].some(p => normalize(p) === normalize(task)));
     if (matches.length !== 1) {
