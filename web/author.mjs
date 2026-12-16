@@ -33,18 +33,21 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
 
   const selected = [];
   for (const [i, task] of tasks.entries()) {
-    const options = site.actions.filter(a => a.after === selected.at(-1)?.id);
+    const last = selected.at(-1);
+    const options = site.actions.filter(a => a.after === last?.id);
     if (!options.length) {
-      const last = selected.at(-1);
       const end = last ? 'Last action (step ' + i + ') — ' + last.label + '\n' +
         'Expected result — ' + last.outcome + '\n' +
-        'If step ' + (i + 1) + ' repeats that result, remove it and review again. ' : '';
+        'If step ' + (i + 1) + ' repeats that result, remove just that line. The plan keeps the check. ' : '';
       throw new Problem('Step ' + (i + 1) + ' goes beyond the prepared route.\n' + end +
-        'If you need another action, stop and ask your operator to prepare it.', 'brief', i + 1);
+        'If you need another action or a different result, keep this line. ' +
+        'Ask the person who set up a11yQuest to add the missing action or check before you continue.', 'brief', i + 1);
     }
-    const matches = options.filter(a => [a.label, ...(a.aliases ?? [])].some(p => normalize(p) === normalize(task)));
+    const phrase = normalize(task);
+    const matches = options.filter(a => [a.label, ...(a.aliases ?? [])].some(p => normalize(p) === phrase));
     if (matches.length !== 1) {
-      return { question: { index: i, task, tasks, options: options.map(a => a.label) } };
+      return { question: { index: i, task, tasks, options: options.map(a => a.label),
+        previous: last && { label: last.label, outcome: last.outcome } } };
     }
     selected.push(matches[0]);
   }

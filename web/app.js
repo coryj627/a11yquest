@@ -61,6 +61,12 @@ function clearInvalid() {
 // The host counts nonblank steps. Keep their offsets for native text selection.
 const stepLines = text => [...text.matchAll(/[^\n]+/g)].filter(([line]) => line.trim());
 
+function focusStep(input, index) {
+  input.focus();
+  const line = stepLines(input.value)[index];
+  if (line) input.setSelectionRange(line.index, line.index + line[0].length);
+}
+
 function problem(message, field, step) {
   const err = $('error');
   err.hidden = false;
@@ -75,9 +81,7 @@ function problem(message, field, step) {
       link.textContent = 'Go to step ' + step + ' in ' + input.labels[0].textContent;
       link.onclick = event => {
         event.preventDefault();
-        input.focus();
-        const line = stepLines(input.value)[step - 1];
-        if (line) input.setSelectionRange(line.index, line.index + line[0].length);
+        focusStep(input, step - 1);
       };
     }
     err.append(link);
@@ -176,8 +180,9 @@ function editor(input = {}, initial = false) {
 
 function preview(input) {
   const { replacements, ...draft } = input;
-  draft.clarifications = replacements.map(({ index, task, value }) =>
-    'Step ' + (index + 1) + ' changed from “' + task + '” to “' + value + '”.');
+  draft.clarifications = replacements.map(({ index, task, value, repeated }) => repeated
+    ? 'Removed “' + task + '” because it repeats the result of step ' + (index + 1) + '.'
+    : 'Step ' + (index + 1) + ' changed from “' + task + '” to “' + value + '”.');
   request('preview', draft, data => {
     if (data.question) return clarify(input, data.question);
     show(2, 'Review your plan', data.name);
@@ -194,27 +199,53 @@ function preview(input) {
   });
 }
 
-function clarify(input, { task, index, options }) {
-  show(1, 'Clarify step ' + (index + 1));
-  work.append(el('p', '“' + task + '” does not match one prepared action. Replace it only if a choice preserves your intention. Otherwise edit the brief or stop here.'));
+function clarify(input, { task, index, options, previous }) {
+  show(1, 'Clarify step ' + (index + 1), input.source ? 'New revision' : undefined);
+  const context = el('div');
+  context.id = 'questionContext';
+  context.append(el('p', 'You wrote “' + task + '”.', 'lead'));
+  if (previous) {
+    context.append(el('h2', 'Step ' + index + ' — ' + previous.label),
+      el('p', 'Expected result — ' + previous.outcome),
+      el('p', 'If your line repeats this result, you can remove the line and keep the check.'));
+  }
+  context.append(el('p', 'Choose Edit brief to change your wording. If an action or check you need is missing, keep your line. ' +
+    'Ask the person who set up a11yQuest to add it before you continue.'));
   const group = el('fieldset');
-  group.append(el('legend', 'Which action did you mean?'));
-  for (const option of options) {
-    const label = el('label', option);
+  group.setAttribute('aria-describedby', context.id);
+  group.append(el('legend', previous ? 'What should happen to this line?' : 'Which action did you mean?'));
+  const choices = options.map(label => ({ label }));
+  if (previous) choices.push({ label: 'Keep the result of step ' + index + ' and remove this repeated line', repeated: true });
+  for (const [i, option] of choices.entries()) {
+    const label = el('label', option.label);
     const radio = el('input');
     radio.type = 'radio';
     radio.name = 'option';
-    radio.value = option;
+    radio.value = i;
     label.prepend(radio);
     group.append(label);
   }
-  work.append(group);
-  actions(button('Edit brief', () => editor(input)), button('Replace this step', () => {
+  work.append(context, group);
+  actions(button('Edit brief', () => {
+    editor(input, true);
+    focusStep($('brief'), index);
+  }), button(previous ? 'Apply choice' : 'Replace this step', () => {
     const choice = group.querySelector(':checked');
-    if (!choice) return problem('Choose an action or return to your brief.');
-    const replacements = [...input.replacements, { index, task, value: choice.value }];
-    const line = stepLines(input.brief)[index];
-    const brief = input.brief.slice(0, line.index) + choice.value + input.brief.slice(line.index + line[0].length);
+    if (!choice) return problem('Select an option or return to your brief.');
+    const { label: value, repeated } = choices[choice.value];
+    const lines = stepLines(input.brief);
+    const line = lines[index];
+    const end = line.index + line[0].length;
+    const replacements = [...input.replacements];
+    if (repeated) {
+      // Anchor the note to the action that keeps the check. Editing that
+      // action invalidates the note just like a replacement.
+      replacements.push({ index: index - 1, value: lines[index - 1][0].trim(), task, repeated: true });
+      const brief = input.brief.slice(0, line.index) + input.brief.slice(end + 1);
+      return preview({ ...input, replacements, brief });
+    }
+    replacements.push({ index, task, value });
+    const brief = input.brief.slice(0, line.index) + value + input.brief.slice(end);
     preview({ ...input, replacements, brief });
   }, true));
 }

@@ -18,6 +18,16 @@ The [authoring module](../../../web/author.mjs) compares complete lines with obs
 - Keep the one-action-per-line instruction directly above the textarea and include it in the accessible description alongside any error. Native focus alone can scroll the instruction off screen. Reserve space for it with scroll margins and use nearest-edge scrolling on focus. Start a loaded example at the first line. Preserve the error link's selection when correcting a later line.
 - Check the empty form, loaded example, edits, open preview, error, correction and final review by keyboard. At a narrow width and high zoom, verify the instruction remains in view on entry and return, without horizontal page scrolling. Check the exposed names and descriptions with a screen reader and repeat the original keyboard task without hints.
 
+## Action wording and repeated results
+
+[Issue #42](https://github.com/coryj627/a11yquest/issues/42) · [Author guide and checks](../web-authoring.md#when-a-line-describes-a-result)
+
+- Use the existing whole-line alias check for the two prepared [Story pitch buttons](../../../web/sites.mjs). Allow Activate, Click and Press with the observed name or a reviewed reference to that button. Scope each phrase to its action and position. Do not strip arbitrary verbs, match substrings or generalize button phrases to links or operator sites. An ambiguous match must still ask the author.
+- For an unresolved line, show the author's text. When there is a previous action, supply its prepared label and expected result. Associate this context with the native radio group. Keep every option unchecked until the author chooses. Offer a repeated-result choice only when there is a previous check. Distinguish editing a phrase from a missing capability. Tell the author to keep an unmet requirement and ask the person who set up a11yQuest to add it before continuing.
+- Require explicit confirmation before removing a repeat, even if its text exactly matches the result. Remove only that line, preserve the preceding check and submit the corrected brief for a fresh preview. Keep the decision in the private clarification notes while the associated step still matches. **Edit brief** selects the unresolved line. After the last action, retain the [route boundary and manual correction](#recovery-after-clarification). No clarification saves a version, grants a visit or changes an earlier version.
+
+Verify that a four-line pitch brief containing a dialog result can become the three intended actions. Check the topic, all three results, the stop and the prohibition on submission. Repeat with an unprepared result, a conflicting verb and two aliases matching the same phrase. Check keyboard focus and screen reader access, including the result at the end of the book route. Confirm no visit and an unchanged original.
+
 ## Recovery after clarification
 
 [Issue #39](https://github.com/coryj627/a11yquest/issues/39) · [Author instructions and verification](../web-authoring.md#correct-a-step-after-clarification)

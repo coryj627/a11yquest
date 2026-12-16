@@ -47,7 +47,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#37 — Clear examples and step formatting at high zoom](https://github.com/coryj627/a11yquest/issues/37) · [Guide and verification](web-authoring.md#examples-and-steps-at-high-zoom) · [Specification](specs/web-authoring.md#examples-at-high-zoom)
 - [#38 — Descriptively named ZIP downloads](https://github.com/coryj627/a11yquest/issues/38) · [Handoff and checks](web-authoring.md#share-one-revision) · [Specification](specs/web-authoring.md#download)
 - [#39 — Preserve clarifications when the next step needs correction](https://github.com/coryj627/a11yquest/issues/39)
-- [#42 — Clarify alternative action wording and expected results](https://github.com/coryj627/a11yquest/issues/42) · [High-zoom retest](web-authoring.md#examples-and-steps-at-high-zoom)
+- [#42 — Clarify alternative action wording and expected results](https://github.com/coryj627/a11yquest/issues/42) · [Guide and checks](web-authoring.md#when-a-line-describes-a-result) · [Specification](specs/web-authoring.md#action-wording-and-repeated-results)
 
 ## Earlier research
 

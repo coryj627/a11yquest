@@ -192,6 +192,100 @@ test('short, narrow editor keeps examples separate and the step instruction in v
   await expect(brief).toHaveValue(edit + '\n');
 });
 
+test('keyboard revision keeps the dialog check and removes only a confirmed repeated line', async t => {
+  const page = await authoringPage(t, { viewport: { width: 320, height: 500 }, forcedColors: 'active' });
+  const pressed = key => page.keyboard.press(key);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const title = name => expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
+  const brief = page.locator('#brief');
+  const requests = [];
+  page.on('request', req => requests.push(req.url()));
+  await page.locator('#url').fill(sites[0].url);
+  await brief.fill(sites[0].example.join('\n'));
+  await button('Review plan').press('Enter');
+  await button('Approve and save plan').press('Enter');
+  await button('Revise journey').press('Enter');
+  const lines = ['Activate the story pitch button', 'The form loads', 'Change Topic to Product question', 'Activate Cancel'];
+  await brief.fill(lines.join('\n \n'));
+  await button('Review plan').press('Enter');
+  await title('Clarify step 2');
+  await expect(page.locator('#journeyName')).toHaveText('New revision');
+  const group = page.getByRole('group');
+  await expect(group).toHaveAccessibleDescription(/The form loads.*Open the story pitch form.*story pitch dialog opens/);
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(button('Approve and save plan')).toHaveCount(0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await pressed('Tab');
+  await pressed('ArrowUp');
+  const repeat = page.getByRole('radio', { name: /Keep the result of step 1/ });
+  await expect(repeat).toBeFocused();
+  await expect(repeat).toBeChecked();
+  await pressed('Tab');
+  await pressed('Tab');
+  await expect(button('Apply choice')).toBeFocused();
+  await pressed('Enter');
+  await title('Review your plan');
+  await expect(page.getByText(/Removed .*The form loads.*step 1/)).toBeVisible();
+  const steps = page.locator('.route li');
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(0)).toContainText('Activate Pitch a storm story.');
+  await expect(steps.nth(0)).toContainText('The story pitch dialog opens.');
+  await expect(steps.nth(1)).toContainText('The selected topic changes to Product question.');
+  await expect(steps.nth(2)).toContainText('Activate Cancel.');
+  await expect(steps.nth(2)).toContainText('The dialog closes. Stop here.');
+  await expect(page.getByText('Submit a pitch', { exact: true })).toBeVisible();
+  await button('Edit brief').press('Enter');
+  await expect(brief).toHaveValue(lines[0] + '\n \n \n' + lines.slice(2).join('\n \n'));
+  await button('Review plan').press('Enter');
+  await button('Approve and save plan').press('Enter');
+  await expect(page.locator('#journeyName')).toHaveText('Story pitch · Revision 2');
+  await button('Saved journeys').press('Enter');
+  const original = page.getByRole('dialog').getByRole('button', { name: /Story pitch · Revision 1/ });
+  await expect(original).toContainText('Media request');
+  await expect(original).not.toContainText('Product question');
+  assert.ok(requests.every(url => new URL(url).origin === new URL(page.url()).origin && !url.endsWith('/api/run')));
+});
+
+test('a repeated-result decision survives a failed preview and expires when its action changes', async t => {
+  const page = await authoringPage(t);
+  const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+  const brief = page.locator('#brief');
+  await page.locator('#url').fill(sites[0].url);
+  await brief.fill('Activate the pitch button\nMedia request\nMedia is selected\nPress Cancel');
+  await press('Review plan');
+  await page.getByRole('radio', { name: /Keep the result of step 2/ }).press('Space');
+  await page.route('**/api/preview', route => route.abort(), { times: 1 });
+  await press('Apply choice');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(brief).toHaveValue('Activate the pitch button\nMedia request\nPress Cancel');
+  await press('Review plan');
+  await expect(page.getByText(/Removed .*Media is selected.*step 2/)).toBeVisible();
+  await press('Edit brief');
+  await brief.fill('Activate the pitch button\nProduct question\nPress Cancel');
+  await press('Review plan');
+  await expect(page.locator('.route')).toContainText('The selected topic changes to Product question.');
+  await expect(page.locator('#work')).not.toContainText('Media is selected');
+});
+
+test('an unsupported result stays editable with no default or approval', async t => {
+  const page = await authoringPage(t);
+  const brief = page.locator('#brief');
+  const lines = 'Activate the pitch button\nA confirmation email arrives\nMedia request\nActivate Cancel';
+  await page.locator('#url').fill(sites[0].url);
+  await brief.fill(lines);
+  await page.getByRole('button', { name: 'Review plan' }).press('Enter');
+  await expect(page.getByRole('group')).toHaveAccessibleDescription(/Edit brief.*keep your line.*person who set up a11yQuest/);
+  await page.getByRole('button', { name: 'Apply choice' }).press('Enter');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Approve and save plan' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit brief' }).press('Enter');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(lines);
+  assert.equal(await brief.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'A confirmation email arrives');
+  await page.getByRole('button', { name: 'Saved journeys' }).press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('Approve a plan to save your first journey');
+});
+
 for (const revising of [false, true]) {
   test('recover from an extra outcome after clarification during ' + (revising ? 'revision' : 'creation'), async t => {
     const page = await authoringPage(t, { viewport: { width: 320, height: 700 } });
@@ -218,7 +312,7 @@ for (const revising of [false, true]) {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Space');
     await expect(page.getByRole('radio', { name: book })).toBeChecked();
-    await press('Replace this step');
+    await press('Apply choice');
     await expect(error).toBeFocused();
     await expect(error).toContainText('Step 3 goes beyond');
     await expect(error).toContainText(book);
@@ -261,7 +355,7 @@ test('a lost preview retains the choice, and a later edit clears the superseded 
   await press('Review plan');
   await page.getByRole('radio', { name: 'Change Topic to Media request' }).press('Space');
   await page.route('**/api/preview', route => route.abort(), { times: 1 });
-  await press('Replace this step');
+  await press('Apply choice');
   await expect(page.locator('#error')).toBeFocused();
   await expect(brief).toHaveValue('Open the pitch form\nChange Topic to Media request\nCancel');
   await press('Review plan');
@@ -274,33 +368,48 @@ test('a lost preview retains the choice, and a later edit clears the superseded 
   await expect(page.locator('.route')).toContainText('Product question');
 });
 
-test('Guidepup Virtual finds the authoring form, route boundary and correction link', async t => {
+test('Guidepup Virtual finds the previous check, repeat choice, reviewed result and route boundary', async t => {
   const page = await authoringPage(t);
   const require = createRequire(new URL('../references/ilts-04/package.json', import.meta.url));
   const path = require.resolve('@guidepup/virtual-screen-reader/browser.js');
   // Instrument the app only inside this isolated test browser.
   await page.route('**/test-reader.js', route => route.fulfill({ path, contentType: 'text/javascript' }));
-  const readForm = () => page.evaluate(async () => {
+  const readForm = (until = 'Review plan') => page.evaluate(async until => {
     const { virtual } = await import('/test-reader.js');
     await virtual.start({ container: document.body });
     for (let i = 0; i < 90; i++) {
-      if ((await virtual.lastSpokenPhrase()).includes('Review plan') && (await virtual.lastSpokenPhrase()).includes('button')) break;
+      const phrase = await virtual.lastSpokenPhrase();
+      if (phrase.includes(until) && phrase.includes('button')) break;
       await virtual.next();
     }
     const phrases = await virtual.spokenPhraseLog();
     await virtual.stop();
     return phrases.join('\n');
-  });
+  }, until);
   const initial = await readForm();
   assert.match(initial, /Describe your journey[\s\S]*Starting URL[\s\S]*Steps to follow[\s\S]*button, Review plan/);
   assert.match(initial, /one action per line[\s\S]*Use Story pitch example[\s\S]*Preview example steps/);
   const books = sites[1];
   await page.locator('#url').fill(books.url);
+  await page.locator('#brief').fill('Open Travel\nThe category loads\nFollow the title link for A Year in Provence');
+  await page.getByRole('button', { name: 'Review plan' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Clarify step 2' })).toBeFocused();
+  const question = await readForm('Apply choice');
+  assert.match(question, /The category loads[\s\S]*Open Travel[\s\S]*The Travel heading appears/);
+  assert.match(question, /keep your line.*person who set up a11yQuest/);
+  assert.match(question, /Keep the result of step 1[\s\S]*Apply choice/);
+  await page.getByRole('radio', { name: /Keep the result/ }).press('Space');
+  await page.getByRole('button', { name: 'Apply choice' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Review your plan' })).toBeFocused();
+  const review = await readForm('Approve and save plan');
+  assert.match(review, /Removed .*The category loads[\s\S]*The Travel heading appears[\s\S]*book page opens[\s\S]*Stop here/);
+  await page.getByRole('button', { name: 'Edit brief' }).press('Enter');
   await page.locator('#brief').fill([...books.example, 'Choose another book'].join('\n'));
   await page.getByRole('button', { name: 'Review plan' }).press('Enter');
   await expect(page.locator('#error')).toBeFocused();
   const log = await readForm();
   assert.match(log, /Step 3 goes beyond[\s\S]*Last action[\s\S]*Expected result[\s\S]*Go to step 3/);
   assert.ok(log.includes(books.actions[1].outcome));
+  assert.ok(log.includes('add the missing action or check before you continue'));
   await expect(page.locator('#brief')).toHaveValue(/Choose another book$/);
 });
