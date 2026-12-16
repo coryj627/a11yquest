@@ -89,13 +89,18 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         ? ticket('run', { key, target: 'reader', count: history.length }) : undefined };
   }
 
-  return async function handle(action, data, disconnect) {
+  async function handle(action, data, disconnect) {
     switch (action) {
       case 'providerpreview':
       case 'providersend':
       case 'providerstop':
         if (!suggestions) throw new Problem('AI requests are disabled in this workspace.');
         return suggestions.handle(action, data, disconnect);
+      case 'explorepreview':
+      case 'exploreallow':
+      case 'exploreanswer':
+      case 'explorestop':
+      case 'explorestatus':
       case 'visitpreview':
       case 'visitallow':
       case 'visitstop':
@@ -165,5 +170,6 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       }
       default: throw new Problem('Choose an available action.');
     }
-  };
+  }
+  return Object.assign(handle, { close: visits?.close });
 }

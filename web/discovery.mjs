@@ -6,12 +6,13 @@ import { protectGuest, publicAddress } from '../skills/a11yquest-playwright/scri
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { observe } from './observations.mjs';
+import { exploration } from './exploration.mjs';
 
 const expired = 'This visit is no longer available. Check the address again.';
 const timeoutMs = 30000;
 const validMs = 5 * 60_000;
 
-async function visit(id, url, counts, signal) {
+async function openGuest(url, counts, signal) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -26,11 +27,21 @@ async function visit(id, url, counts, signal) {
     const response = await page.goto(url, { timeout: timeoutMs });
     guard.confirm();
     if (!response?.ok() || counts.requests !== 1) throw new Error();
+    return { page, guard, close: () => browser.close() };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
+async function visit(id, url, counts, signal) {
+  const { page, guard, close } = await openGuest(url, counts, signal);
+  try {
     const observation = await observe(page, { visit: id, signal });
     guard.confirm();
     return observation;
   } finally {
-    await browser.close();
+    await close();
   }
 }
 
@@ -38,27 +49,38 @@ async function visit(id, url, counts, signal) {
 // account, path, request headers or execution steps come from the client.
 export function discovery(root, prepared, onObservation) {
   const known = new Set(prepared.map(site => new URL(site.url).origin));
+  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', onObservation });
   let pending, active;
+
+  function address(input) {
+    let target;
+    try {
+      target = publicAddress(input);
+      screen(target.href);
+    } catch {
+      throw new Problem('Use a public https:// address with a simple path. Leave out sign-in links, private data, queries and fragments.', 'url');
+    }
+    if (known.has(target.origin)) throw new Problem('Use the prepared journey for this site.', 'url');
+    return target.href;
+  }
 
   function record(id, phase, data) {
     write(join(root, 'visit-' + id + '-' + phase + '.json'), JSON.stringify({ id, at: Date.now(), ...data }));
   }
 
-  return async function handle(action, data, disconnect) {
+  async function handle(action, data, disconnect) {
+    if (action.startsWith('explore')) {
+      if (active) throw new Problem('Stop the current visit before exploring.');
+      if (action === 'explorepreview') pending = undefined;
+      return explorer.handle(action, data, disconnect);
+    }
+    if (explorer.active()) throw new Problem('Stop exploring before checking another address.');
     if (action === 'visitpreview') {
       if (active) throw new Problem('Stop the current visit before checking another address.');
       onObservation();
       pending = undefined;
-      let address;
-      try {
-        if (Object.keys(data).length !== 1) throw new Error();
-        address = publicAddress(data.url);
-        screen(address.href);
-      } catch {
-        throw new Problem('Use a public https:// address with a simple path. Leave out sign-in links, private data, queries and fragments.', 'url');
-      }
-      if (known.has(address.origin)) throw new Problem('Use the prepared journey for this site.', 'url');
-      const url = address.href;
+      if (Object.keys(data).length !== 1) throw new Problem(expired);
+      const url = address(data.url);
       const token = randomUUID();
       pending = { token, url, until: Date.now() + validMs };
       return { token, url, details: [
@@ -117,5 +139,6 @@ export function discovery(root, prepared, onObservation) {
     } finally {
       active = undefined;
     }
-  };
+  }
+  return Object.assign(handle, { close: explorer.close });
 }

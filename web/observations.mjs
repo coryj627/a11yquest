@@ -9,7 +9,7 @@ const methods = new Map([['link', 'click'], ['button', 'click'], ['searchbox', '
 const roles = new Set([...methods.keys(), 'switch', 'tab', 'menuitem', 'listbox', 'spinbutton', 'slider']);
 const containers = new Set(['banner', 'complementary', 'contentinfo', 'form', 'group', 'main',
   'navigation', 'region', 'search', 'article', 'listitem', 'toolbar']);
-const byRole = (root, { role, name }) => root.getByRole(role, { name, exact: true });
+export const byRole = (root, { role, name }) => root.getByRole(role, { name, exact: true });
 const evidenceLimit = 128;
 const observed = value => ({ state: 'observed', value });
 const noReader = { state: 'notApplicable', reason: 'Browser only' };

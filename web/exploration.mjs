@@ -1,0 +1,215 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { write } from './artifacts.mjs';
+import { Problem } from './author.mjs';
+import { observe } from './observations.mjs';
+import { proposal, requirements, resolve } from './intent.mjs';
+import { confirmedStep, dispatch, verifyTransition } from './interaction.mjs';
+
+const expired = 'This decision is no longer available. Review the current step.';
+const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 };
+
+// The trusted host supplies the browser and environment. The public server
+// always supplies the pinned, offline guest browser. No caller supplies a
+// selector, result, permission scope or browser options.
+export function exploration(root, { address, open, environment, onObservation }) {
+  let session, last;
+
+  async function handle(action, data, disconnect) {
+    if (action === 'explorepreview') {
+      if (session) throw new Problem('Stop this exploration before starting another.');
+      if (Object.keys(data).length !== 2) throw new Problem(expired);
+      const url = address(data.url);
+      const route = requirements(data.brief);
+      onObservation();
+      session = start(url, route);
+      return session.view();
+    }
+    if (action === 'explorestatus' && last && data.id === last.id) return structuredClone(last);
+    if (!session) throw new Problem(expired);
+    return session.handle(action, data, disconnect);
+  }
+
+  function start(url, route) {
+    const id = randomUUID();
+    const folder = join(root, 'exploration-' + id);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
+    const counts = { requests: 0, blockedRequests: 0 };
+    const steps = [], answers = [];
+    const until = Date.now() + limits.sessionMs;
+    let pending, busy, browser, evidence, parent, cause, browserMs = 0, commands = 0;
+    const timer = setTimeout(() => stop('expired'), limits.sessionMs);
+    timer.unref();
+
+    const record = (name, data) => write(join(folder, name + '.json'), JSON.stringify({ id, at: Date.now(), ...data }));
+    const current = () => route.actions[steps.length];
+    const view = () => structuredClone({ id, environment, url, until, limits, browserMs, commands,
+      tasks: route.tasks, forbid: route.forbid, stop: route.stop, confirmed: steps, answers,
+      remaining: route.actions.slice(steps.length), ...pending.display });
+    function offer(display, decision) {
+      pending = { display: { token: randomUUID(), ...display }, decision };
+      return view();
+    }
+
+    async function finish(reason, uncertain = false) {
+      busy = true;
+      clearTimeout(timer);
+      onObservation();
+      controller.abort();
+      try { await browser?.close(); } catch { reason ??= 'unavailable'; }
+      const interrupted = Boolean(reason);
+      const result = { id, status: interrupted ? 'interrupted' : 'complete', environment, url,
+        tasks: route.tasks, forbid: route.forbid, stop: route.stop, answers, confirmed: steps,
+        commands, browserMs, ...counts, uncertain };
+      if (interrupted) {
+        result.reason = reason;
+        result.stoppedAt = current();
+        result.unreached = route.actions.slice(steps.length + 1);
+      } else {
+        result.candidate = { start: url, environment, conditions: ['Fresh guest session'], steps,
+          stop: { after: steps.at(-1).path, forbid: route.forbid } };
+      }
+      try {
+        if (commands) record('finished', result);
+      } catch {
+        result.receiptMissing = true;
+        result.status = 'interrupted';
+        result.reason ??= 'storage';
+        delete result.candidate;
+      }
+      last = result;
+      session = undefined;
+      return structuredClone(result);
+    }
+
+    function stop(reason) {
+      cause ??= reason;
+      controller.abort();
+      if (busy) return { id, status: 'stopping' };
+      busy = true;
+      return finish(cause);
+    }
+
+    function next(answer) {
+      if (!current()) return finish();
+      if (commands >= limits.commands) return finish('limit');
+      const intent = current();
+      const decision = resolve(intent, evidence, route, environment);
+      if (decision.reason) return finish(decision.reason);
+      const { options, scope } = decision;
+      const choices = options.map((_, index) => proposal(intent, decision, index));
+      const step = choices[answer?.index ?? 0];
+      if (answer || choices.length === 1) {
+        const repeats = steps.filter(prior => isDeepStrictEqual(prior.control, step.control) &&
+          isDeepStrictEqual(prior.within, step.within) && prior.input === step.input && prior.value === step.value);
+        if (repeats.length >= limits.repeats) return finish('limit');
+      }
+      const repeat = route.actions.slice(0, steps.length).some(a =>
+        a.wording.toLowerCase() === intent.wording.toLowerCase() && (a.kind === intent.kind || a.line !== intent.line));
+      if (!answer && (choices.length > 1 || repeat)) {
+        const question = repeat && choices.length === 1 ? 'Repeat this action?' : 'Which control did you mean?';
+        // A provider can see only the alternatives for this one clause.
+        onObservation({ status: 'observed', browserState: {
+          value: { url: decision.url, scope, controls: options },
+        } }, intent.wording);
+        return offer({ status: 'question', question, page: decision.url, scope, wording: intent.wording,
+          choices: choices.map(step => ({ choice: randomUUID(), step })) }, decision);
+      }
+      return offer({ status: 'review', step, scope, page: decision.url }, decision);
+    }
+
+    async function handle(action, data, disconnect) {
+      if (action === 'explorestatus' && data.id === id && !busy) return view();
+      if (!pending || data.token !== pending.display.token) throw new Problem(expired);
+      if (action === 'explorestop') return stop('cancelled');
+      if (busy) throw new Problem(expired);
+      if (Date.now() >= until) return stop('expired');
+      const { display, decision } = pending;
+      const question = display.status === 'question';
+      if (action !== (question ? 'exploreanswer' : 'exploreallow') ||
+          Object.keys(data).length !== (question ? 2 : 1)) return stop('permission');
+      const index = question ? display.choices.findIndex(c => c.choice === data.choice) : 0;
+      if (index < 0) return stop('permission');
+      if (route.problem) return stop(route.problem);
+      busy = true;
+      onObservation();
+      const started = performance.now();
+      const timeout = setTimeout(() => stop('timeout'), limits.browserMs - browserMs);
+      const cancel = () => stop('cancelled');
+      disconnect?.addEventListener('abort', cancel, { once: true });
+      const permission = randomUUID();
+      const { step } = display;
+      const intent = current();
+      let phase, before, after, checked, reason;
+      const mark = name => {
+        if (name === 'dispatch') {
+          if (Date.now() >= until) stop('expired');
+          if (performance.now() - started >= limits.browserMs - browserMs) stop('timeout');
+          signal.throwIfAborted();
+        }
+        record(step.path + '-' + name, { permission, path: step.path });
+        phase = name;
+        if (name === 'dispatch') commands++;
+      };
+      try {
+        if (disconnect?.aborted) cancel();
+        signal.throwIfAborted();
+        if (!browser) {
+          mkdirSync(folder, { mode: 0o700 });
+          record('started', { permission, environment, url, route, limits, until });
+          commands++;
+          browser = await open(url, counts, signal);
+          evidence = await observe(browser.page, options);
+          browser.guard.confirm();
+          record('initial', { observation: evidence });
+        } else {
+          browser.guard.confirm();
+          before = await observe(browser.page, options);
+          signal.throwIfAborted();
+          const live = resolve(intent, before, route, environment);
+          if (!isDeepStrictEqual(live, decision)) {
+            reason = 'changed';
+            record(intent.path + '-changed', { observation: before });
+          } else if (question) {
+            const answer = { path: intent.path, wording: intent.wording, step: display.choices[index].step };
+            record(intent.path + '-answer', { answer, observation: before });
+            answers.push(answer);
+            evidence = before;
+          } else {
+            record(step.path + '-before', { permission, step, observation: before });
+            await dispatch(browser, step, steps.at(-1), signal, mark);
+            after = await verifyTransition(browser, step, options);
+            checked = confirmedStep(before, after, step, intent, parent);
+          }
+        }
+      } catch {
+        reason = phase ? 'unconfirmed' : browser ? 'changed' : 'unavailable';
+      } finally {
+        clearTimeout(timeout);
+        disconnect?.removeEventListener('abort', cancel);
+        browserMs += Math.ceil(performance.now() - started);
+      }
+      reason = cause ?? (Date.now() >= until ? 'expired' : browserMs >= limits.browserMs ? 'timeout' : reason);
+      if (step && phase) {
+        try { record(step.path + '-after', { permission, step, phase, observation: after, reason }); }
+        catch { reason ??= 'storage'; }
+      }
+      if (reason) return finish(reason, Boolean(phase || (display.status === 'start' && counts.requests)));
+      if (checked) {
+        if (checked.check === 'dialog') parent = before.browserState.value;
+        evidence = after;
+        steps.push(checked);
+      }
+      busy = false;
+      return next(question ? { index } : undefined);
+    }
+
+    offer({ status: 'start', step: { input: 'goto', url }, problem: route.problem });
+    return { handle, view, stop };
+  }
+  return { handle, active: () => Boolean(session), close: () => session?.stop('cancelled') };
+}

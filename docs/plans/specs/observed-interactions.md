@@ -1,0 +1,60 @@
+# Exploring one observed interaction at a time
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md) · [Issue #51](https://github.com/coryj627/a11yquest/issues/51) · [Discovery requirements](unfamiliar-site-authoring.md#discovery-loop) · [Privacy controls](privacy-and-execution.md)
+
+## Scope
+
+The [local workspace](../../../web/workspace.mjs) can build an ordered candidate from a URL and a brief without a prepared entry. It needs fresh permission for each interaction. The one-page address check, prepared journeys and visit-disabled study retain their original limits. The [guided interface](https://github.com/coryj627/a11yquest/issues/52) and [saving and replaying a reviewed candidate](https://github.com/coryj627/a11yquest/issues/53) are separate work.
+
+- **Public guest.** Only an approved starting document and individually approved, same-origin document links are available. The [public guest policy](guest-permissions.md#network-boundary) stays active across the visit. It checks the address again for each connection. No live scripts, forms, credentials or redirects. A GET can have an effect. Approve only an exact destination you recognize as safe and authorized.
+- **Controlled local tests.** A test operator supplies an isolated browser and a disposable site to exercise menus, search, values and dialogs. Neither the URL field nor an API option can enable this mode. The [frozen cases](guest-cases-v1.md) and their answers are confined to verification.
+
+## Decisions
+
+The [exploration service](../../../web/exploration.mjs) uses the authenticated local server. Only one visit can own the workspace at a time. A decision belongs to the current session, brief, observation and limits. A new session cannot reuse a prior answer or permission.
+
+| Operation | Input | Effect |
+|---|---|---|
+| `explorepreview` | Starting URL and brief | Screen and show the proposed visit, original lines, interpreted requirements, prohibitions, endpoint and limits locally. No network access. |
+| `exploreallow` at the start | Current token only | Open the exact document as a fresh guest and observe it. No interaction. |
+| `exploreanswer` | Current question token and one displayed choice | Check every alternative against the live page. Keep the answer and present the selected action for review. No click, input or navigation. |
+| `exploreallow` during review | Current token only | Consume the choice, check the displayed action again, perform it once and verify the result before considering another requirement. |
+| `explorestop` | Current token | Refuse or cancel, close the browser and preserve any uncertainty. A request already sent cannot be recalled. |
+| `explorestatus` | Session ID | Read the pending decision when idle or the last finished result. No browser work or new permission. |
+
+The [interpreter](../../../web/intent.mjs) uses native English sentence segmentation and a limited set of complete clauses. It retains the author's wording and line order, including numbered instructions. For example, “Search for crabs using the Search button” needs both a value and a button activation. “Use Explore to open Walks” requires the link inside that navigation. “Open Walk options, change Pace to Gentle and choose Cancel” requires opening the dialog, changing the selection and closing it. Unsupported wording, a conflicting endpoint or an unavailable method leaves the request incomplete. Never treat the parser as general language understanding.
+
+Match by role, accessible name, scope, presentation and available method. A text title and an image can share a name and address. Explicit wording narrows the choice. Otherwise ask one question with distinct alternatives. Repeated instructions require confirmation. Stop if there is no observable distinction. An optional [provider request](provider-requests.md) requires separate review and release of the current clause and screened alternatives. A suggestion cannot choose an answer, add a control, change a value or dispatch a command.
+
+## What counts as evidence
+
+Repeat the [observation](guest-observations.md) before answering or acting. Compare the URL, scope, level-one headings and the full set of relevant alternatives, including method, container, value, disabled state and destination. A changed alternative invalidates the decision. Bind the [final checks and dispatch](../../../web/interaction.mjs) to one live element so a replacement cannot inherit the click. Recheck the preceding input value before leaving it.
+
+| Requested interaction | Required transition |
+|---|---|
+| Follow a link | Activate the chosen link, reach its exact different URL and observe one identifying level-one heading. A direct visit cannot satisfy this. |
+| Search | Verify the query in the field, activate the named button and observe a changed address and results heading naming the query. |
+| Open a menu | Observe the expanded button and newly available named navigation with controls. |
+| Open a dialog | Observe entry into the named dialog at the same URL. |
+| Change a selection | Require a different, enabled option with the requested label and value. Verify its selection on the control. |
+| Cancel | Activate Cancel in that dialog, confirm closure and recover the parent page at the original URL with the same identifying heading. |
+
+These checks are deliberately conservative. Alternate names, translated results, unrelated headings and complex widgets may stop discovery. A browser observation makes no claim about screen reader output, accessibility conformance or an underlying defect.
+
+## Limits and private history
+
+Bound a session to five minutes including decisions, 30 seconds of browser work, 64 commands including the starting navigation and at most two occurrences of the same interaction. Time spent awaiting an answer or a provider response stays outside browser work. Cancellation, a disconnected active request, expiry or a limit stops further dispatch. There is no automatic retry.
+
+The private `exploration-<id>` directory contains exclusive records for the start, initial observation, answers, each action's before evidence, dispatch, return and after evidence, and the finish. A permission reference ties the action records together. A dispatch record marks an attempt. Only a verified transition enters the confirmed list. Treat a missing finish as unknown. The directory can contain the brief, values and exact addresses. Keep it local and outside ZIPs, logs and public reports.
+
+A completed result contains the candidate and the last verified stopping point. It grants no save, run or download permission. An interruption preserves confirmed actions, the first unresolved requirement, the untouched remainder and any uncertainty about a dispatched action. Starting again needs a new decision and a new record.
+
+## Verification
+
+Use the [pinned dependencies](../workflow-controls.md#verification) and run from the repository root.
+
+```sh
+node --test web/exploration.test.mjs web/discovery.test.mjs web/provider.test.mjs references/playwright/generation.test.mjs
+```
+
+The [exploration tests](../../../web/exploration.test.mjs) compare the original L1-link, L2-search and L4a-modal candidates with the independent rubric after discovery. They exercise a duplicate title and cover, stale answers, control changes, direct navigation, a missing option, a reverted value, a wrong heading, a changed parent, cancellation, expiry and repetition. The [provider tests](../../../web/provider.test.mjs) use synthetic credentials and a test API. The [generation checks](../../../references/playwright/generation.test.mjs) guard the reviewed script bytes. No live provider or independent site is needed. These are development checks. The [milestone trial](https://github.com/coryj627/a11yquest/issues/55) still needs separate results for all seven cases, edits, replay and the unfamiliar public site.
