@@ -4,9 +4,9 @@
 
 ## Scope
 
-The local app can check whether one public HTML document opens. The only data the operator asks the author to review for this visit is the starting address. The browser cannot act on the brief. No page content, cookies or session returns to the editor. The success message confirms that a page opened under these restrictions. It says nothing about the full interactive site, accessibility, or whether a journey can be completed.
+The local app can check whether one public HTML document opens. Review the starting address and the [local observation](guest-observations.md) the app proposes to keep. The browser cannot act on the brief. The editor receives a page or dialog summary with counts, or a notice that the view was unavailable. Page text, cookies and session state stay out of the editor. Success establishes only that the page opened under these restrictions.
 
-The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. Collecting observations, proposing actions and saving newly discovered routes remain separate deliverables.
+The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. Proposing actions and saving newly discovered routes remain separate deliverables.
 
 ## One decision per visit
 
@@ -22,6 +22,8 @@ The [server](../../../web/server.mjs) exposes discovery through the same authent
 Only one visit can be active in the workspace. Reused, superseded, expired, out-of-order and foreign choices cannot initiate a request. A new process holds no old permissions. A completed visit authorizes no follow-up action, model request, save, export or replay.
 
 Keep `visit-<id>-started.json` and `visit-<id>-finished.json` inside the private workspace. The first records the time, policy, environment, scope and address digest. The second records the time, elapsed duration, outcome, document request count, blocked request count and uncertainty. Counts describe HTTP dispatches and policy stops, not packets, DNS queries or TLS handshakes. A start without a finish leaves an unknown outcome. Check that history before considering another visit. Digests can be guessed for known addresses. Protect both records.
+
+Policy version 2 also stores `visit-<id>-observation.json` privately after a successful read. It contains the exact page address and may contain sensitive labels. Keep it out of logs, messages and exports. A separate observation file does not establish completion without a finished receipt. Version 1 visits retain their original two receipts and have no observation.
 
 ## Network boundary
 

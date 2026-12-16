@@ -1,0 +1,269 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { fields, lines, text } from '../skills/a11yquest-interview/scripts/route.mjs';
+import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
+import { publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
+
+const methods = new Map([['link', 'click'], ['button', 'click'], ['searchbox', 'fill'], ['textbox', 'fill'],
+  ['combobox', 'selectOption'], ['checkbox', 'check'], ['radio', 'check']]);
+const roles = new Set([...methods.keys(), 'switch', 'tab', 'menuitem', 'listbox', 'spinbutton', 'slider']);
+const containers = new Set(['banner', 'complementary', 'contentinfo', 'form', 'group', 'main',
+  'navigation', 'region', 'search', 'article', 'listitem', 'toolbar']);
+const byRole = (root, { role, name }) => root.getByRole(role, { name, exact: true });
+const evidenceLimit = 128;
+const observed = value => ({ state: 'observed', value });
+const noReader = { state: 'notApplicable', reason: 'Browser only' };
+
+function label(text = '') {
+  if (text.length > 256) return null;
+  try { screen(text); return text; } catch { return null; }
+}
+
+// Executed in the page. Never return arbitrary field contents, markup or
+// event handlers. A method describes the control, not permission to use it.
+function details(elements, { samples, exclude }) {
+  return elements.filter(el => !exclude.includes(el)).map(el => {
+    const state = { focused: el.matches(':focus'), disabled: el.matches(':disabled') ||
+      !!el.closest('[aria-disabled="true" i], [inert]'), method: null };
+    if (el.hasAttribute('aria-expanded')) state.expanded = el.ariaExpanded === 'true';
+    if (el.hasAttribute('aria-pressed')) state.pressed = el.ariaPressed === 'mixed' ? 'mixed' : el.ariaPressed === 'true';
+    if (el.matches('a[href]')) {
+      const image = el.querySelector('img, svg, [role=img]');
+      const text = el.innerText?.trim();
+      state.presentation = image ? (text ? 'mixed' : 'image') : (text ? 'text' : 'other');
+      state.destination = el.href;
+      if (!el.hasAttribute('download') && !el.hasAttribute('ping') && (!el.target || el.target === '_self')) {
+        state.method = 'click';
+      }
+    } else if (el.matches('button, input[type=button]') && (!el.form || el.type === 'button')) {
+      state.method = 'click';
+    } else if (el.matches('select') && !el.multiple) {
+      const option = el.selectedOptions[0];
+      if (option) {
+        state.method = 'selectOption';
+        state.value = option.label;
+        state.optionValue = option.value === option.label || samples.includes(option.value) ? option.value : null;
+      }
+    } else if (el.matches('textarea, input') && ['textarea', 'text', 'search'].includes(el.type) &&
+        !el.readOnly && (!el.value || samples.includes(el.value))) {
+      state.method = 'fill';
+      state.value = el.value;
+    } else if (el.matches('input[type=checkbox], input[type=radio]')) {
+      state.method = 'check';
+      state.checked = el.indeterminate ? 'mixed' : el.checked;
+    }
+    return state;
+  });
+}
+
+function candidate(identity, detail, origin) {
+  const item = { ...identity, ...detail };
+  if (item.role === 'link' || 'destination' in item) {
+    try {
+      const url = new URL(item.destination);
+      if (item.role !== 'link' || !['https:', 'http:'].includes(url.protocol) || url.origin !== origin ||
+          url.username || url.password || url.search || url.hash) throw new Error();
+      if (url.protocol === 'https:') publicAddress(url.href);
+      screen(url.href);
+    } catch {
+      item.destination = null;
+      item.method = null;
+    }
+  }
+  if (item.method === 'selectOption') {
+    item.value = label(item.value);
+    if (item.optionValue !== null) item.optionValue = label(item.optionValue);
+    if (item.value === null || item.optionValue === null) item.method = null;
+  }
+  if (methods.get(item.role) !== item.method) item.method = null;
+  return item;
+}
+
+// A page-level role locator also sees controls inside named sections.
+// Subtract those exact elements for this read only, even if the links have
+// identical names and destinations. Never retain a handle for dispatch.
+async function matchesInScope(root, item, groups, samples) {
+  const locate = control => byRole(control.within.reduce(byRole, root), control).filter({ visible: true });
+  let nested;
+  for (const { item: other } of groups.values()) {
+    if (item.role !== other.role || item.name !== other.name || other.within.length <= item.within.length ||
+        !isDeepStrictEqual(other.within.slice(0, item.within.length), item.within)) continue;
+    nested = nested ? nested.or(locate(other)) : locate(other);
+  }
+  const exclude = nested ? await nested.elementHandles() : [];
+  try {
+    return await locate(item).evaluateAll(details, { samples, exclude });
+  } finally {
+    await Promise.all(exclude.map(el => el.dispose()));
+  }
+}
+
+// Group by semantic identity. Never project the snapshot's text fragments,
+// placeholders or field contents into the private observation.
+function indexTree(tree, target, heading) {
+  const headings = [];
+  const groups = new Map();
+  let size = 0;
+  function relevant(node, within) {
+    if (!target) return !heading;
+    if (target.role !== node.role || (target.name && target.name !== node.name)) return false;
+    return !target.within || within.some(s => isDeepStrictEqual(s, target.within));
+  }
+  function collect(nodes, within) {
+    for (const node of nodes) {
+      if (size + headings.length > evidenceLimit) return;
+      if (typeof node === 'string') continue;
+      const { role } = node;
+      if (role === 'heading' && (heading ? node.name === heading : !target || node.level === 1)) {
+        headings.push({ role, name: label(node.name), level: node.level, within });
+      }
+      if (roles.has(role) && relevant(node, within)) {
+        const item = { role, name: label(node.name), within };
+        const key = JSON.stringify(item);
+        if (!groups.has(key)) groups.set(key, { item, count: 0 });
+        groups.get(key).count++;
+        size++;
+      }
+      if (node.children) collect(node.children, containers.has(role) ? [...within, { role, name: label(node.name) }] : within);
+    }
+  }
+  collect(tree, []);
+  if (size + headings.length > evidenceLimit ||
+      headings.some(h => h.name === null || h.within.some(s => s.name === null))) return;
+  return { headings, groups };
+}
+
+async function inspect(page, { target, heading }, samples, signal) {
+  const url = page.url();
+  const origin = new URL(url).origin;
+  const dialogs = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ visible: true });
+  const count = await dialogs.count();
+  const scope = { role: count ? 'unresolved' : 'page' };
+  const controls = [];
+  const state = { url, origin, scope, headings: [], controls };
+  if (count > 1 || page.frames().length !== 1) return { state, status: 'unsupported' };
+  const root = count ? dialogs : page;
+  const tree = await root.ariaSnapshotJSON({ timeout: 3000, signal });
+  if (count) {
+    const [dialog] = tree;
+    if (!['dialog', 'alertdialog'].includes(dialog?.role)) return { state, status: 'unstable' };
+    Object.assign(scope, { role: dialog.role, name: label(dialog.name) });
+    if (!scope.name) return { state, status: 'unsupported' };
+  }
+  const index = indexTree(tree, target, heading);
+  if (!index) return { state, status: 'unsupported' };
+  const { headings, groups } = index;
+  state.headings = headings;
+
+  let unstable = false;
+  for (const { item, count } of groups.values()) {
+    signal?.throwIfAborted();
+    if (!item.name || item.within.some(s => s.name === null)) {
+      for (let i = 0; i < count; i++) controls.push({ ...item, method: null });
+      continue;
+    }
+    const matches = await matchesInScope(root, item, groups, samples);
+    if (matches.length !== count) {
+      unstable = true;
+      continue;
+    }
+    for (const detail of matches) {
+      const control = candidate(item, detail, origin);
+      if (target?.destination && target.destination !== control.destination) continue;
+      if (target?.presentation && target.presentation !== control.presentation) continue;
+      controls.push(control);
+    }
+  }
+  const tag = await page.evaluate(() => document.activeElement?.localName);
+  const focus = { tag: ['body', 'html', 'a', 'button', 'select', 'input', 'textarea', 'dialog'].includes(tag) ? tag : 'other' };
+  const active = controls.findIndex(item => item.focused);
+  for (const item of controls) delete item.focused;
+  let status = 'observed';
+  if (unstable || page.url() !== url || await dialogs.count() !== count) status = 'unstable';
+  else if (target && !roles.has(target.role)) status = 'unsupported';
+  else if ((heading && headings.length > 1) || (target && controls.length > 1)) status = 'ambiguous';
+  else if ((heading && !headings.length) || (target && !controls.length)) status = 'missing';
+  else if (target && (!controls[0].method || controls[0].disabled)) status = 'unsupported';
+  else if (target || heading) status = 'matched';
+  return { state, status, focus, active };
+}
+
+// A confirmation read must agree on the relevant evidence. Waiting is
+// optional and only for an explicit, initially absent role or heading.
+export async function observe(page, { visit, target, heading, samples = [], waitMs = 0, signal }) {
+  const start = performance.now();
+  const id = randomUUID();
+  text(visit);
+  lines(samples);
+  if (heading !== undefined) text(heading);
+  if (target !== undefined) {
+    fields(target, ['role', 'name', 'within', 'presentation', 'destination']);
+    text(target.role);
+    if (target.within !== undefined) {
+      fields(target.within, ['role', 'name']);
+      text(target.within.role);
+      text(target.within.name);
+    }
+    for (const key of ['name', 'presentation', 'destination']) if (key in target) text(target[key]);
+  }
+  const question = structuredClone({ target, heading });
+  screen([question, samples]);
+  const reasons = ['inspect'];
+  const read = () => inspect(page, question, samples, signal);
+  signal?.throwIfAborted();
+  let current = await read();
+  const expected = heading && !current.state.headings.length ? { role: 'heading', name: heading } : target;
+  if (current.status === 'missing' && waitMs > 0 && expected?.name) {
+    const root = current.state.scope.role === 'page' ? page : byRole(page, current.state.scope);
+    const within = expected.within ? byRole(root, expected.within) : root;
+    try {
+      await byRole(within, expected).waitFor({ state: 'visible', timeout: Math.min(waitMs, 3000), signal });
+    } catch {
+      // Timeout or a strict-mode ambiguity is not evidence. Recount below.
+      signal?.throwIfAborted();
+    }
+    reasons.push('missing');
+    current = await read();
+  }
+  if (current.status !== 'unstable') {
+    reasons.push('confirm');
+    const check = await read();
+    if (current.status !== check.status || !isDeepStrictEqual(current.state, check.state)) {
+      current.status = 'unstable';
+    } else {
+      current = check;
+    }
+  }
+  signal?.throwIfAborted();
+  const { state, status, focus, active } = current;
+  state.controls.forEach((item, index) => { item.ref = id + '/' + (index + 1); });
+  if (active >= 0) focus.ref = state.controls[active].ref;
+  return { id, visit, at: new Date().toISOString(), source: 'Playwright', question, status,
+    elapsedMs: Math.round(performance.now() - start), reads: reasons.length, reasons,
+    browserState: observed(state), domFocus: focus ? observed(focus) : { state: 'missing', reason: 'Unresolved scope' },
+    readerPosition: noReader, readerOutput: noReader };
+}
+
+export async function recheck(page, previous, { visit = previous.visit, samples, signal, prerequisite } = {}) {
+  const current = await observe(page, { visit, ...previous.question, samples, signal });
+  const before = previous.browserState.value;
+  const after = current.browserState.value;
+  const reasons = [];
+  if (prerequisite && !prerequisite.reuse?.valid) reasons.push('prerequisite');
+  if (previous.reuse?.valid === false) reasons.push('invalidated');
+  if (previous.status !== 'matched') reasons.push('unresolved');
+  if (current.status !== 'matched') reasons.push(current.status);
+  for (const key of ['origin', 'url', 'scope', 'headings']) {
+    if (!isDeepStrictEqual(before[key], after[key])) reasons.push(key);
+  }
+  if (before.controls.length !== after.controls.length) reasons.push('count');
+  if (before.controls.length === 1 && after.controls.length === 1) {
+    const [a] = before.controls;
+    const [b] = after.controls;
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (key !== 'ref' && !isDeepStrictEqual(a[key], b[key])) reasons.push(key);
+    }
+  }
+  current.reuse = { previous: previous.id, valid: !reasons.length, reasons };
+  return current;
+}

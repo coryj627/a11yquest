@@ -72,12 +72,14 @@ test('expired, superseded, foreign and mismatched choices never dispatch', async
   assert.deepEqual(readdirSync(root), []);
 });
 
-test('one document reaches a pinned TLS peer and leaves private counts without draft or URL', async t => {
+test('one pinned document leaves a private observation separate from counts and receipts', async t => {
   const root = folder(t);
   const app = host(root);
   const net = transport(t.mock);
   const other = await site(t, () => 'No contact');
   net.body += '<script>location.replace("/other")</script><img src="/asset"><img src="' + other.url + '">';
+  net.body += '<p>Unrelated prose</p><input type="password" aria-label="Access" value="private-value">' +
+    '<a href="/page?secret=BAD">Unsafe</a><button>visitor@example.org</button>';
   const grant = await permit(app);
   const running = app('visitallow', grant);
   await assert.rejects(app('visitallow', grant));
@@ -85,6 +87,8 @@ test('one document reaches a pinned TLS peer and leaves private counts without d
   const result = await running;
   assert.equal(result.outcome, 'completed');
   assert.equal(result.requests, 1);
+  assert.deepEqual(result.observation, { scope: 'page', headings: 1, controls: 4 });
+  assert.doesNotMatch(JSON.stringify(result), /Welcome|Read article|Unsafe|private-value|example.org/);
   await assert.rejects(app('visitallow', grant));
   await assert.rejects(app('run', grant));
   assert.deepEqual(other.requests, []);
@@ -98,12 +102,25 @@ test('one document reaches a pinned TLS peer and leaves private counts without d
   assert.equal(request.agent, false);
   assert.deepEqual(Object.keys(request.headers).sort(), ['Accept', 'Accept-Encoding', 'Host']);
   const paths = readdirSync(root).sort();
-  assert.equal(paths.length, 2);
+  assert.equal(paths.length, 3);
   for (const name of paths) {
     const file = join(root, name);
     if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o077, 0);
     const text = readFileSync(file, 'utf8');
-    assert.ok(!text.includes(start) && !text.includes(grant.token) && !text.includes('Welcome'));
+    assert.ok(!text.includes(grant.token));
+    assert.doesNotMatch(text, /Unrelated prose|private-value|secret=BAD|visitor@|<script>/);
+    if (name.endsWith('-observation.json')) {
+      const observation = JSON.parse(text);
+      assert.equal(name, 'visit-' + observation.visit + '-observation.json');
+      assert.equal(observation.reads, 2);
+      const { url, headings, controls } = observation.browserState.value;
+      assert.equal(url, start);
+      assert.equal(headings[0].name, 'Welcome');
+      assert.equal(controls[0].destination, start + 'article');
+      assert.ok(controls.slice(1).every(control => control.method === null));
+    } else {
+      assert.ok(!text.includes(start) && !text.includes('Welcome'));
+    }
     if (name.endsWith('-finished.json')) assert.equal(JSON.parse(text).requests, 1);
   }
 });
@@ -220,6 +237,7 @@ test('a keyboard user can decline, stop an outstanding visit and keep the draft 
   await expect(heading('Allow one guest visit?')).toBeFocused();
   await expect(page.getByText(start, { exact: true })).toBeVisible();
   await expect(page.getByText(/signed-out guest/)).toBeVisible();
+  await expect(page.getByText(/Save a private record/)).toBeVisible();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   await page.keyboard.press('Tab');
   await expect(button('Return without visiting')).toBeFocused();
@@ -242,5 +260,15 @@ test('a keyboard user can decline, stop an outstanding visit and keep the draft 
   await button('Return to your draft').press('Enter');
   await expect(draft).toHaveValue('Keep these steps private');
   assert.deepEqual(net.requests, ['/']);
+  net.hold = undefined;
+  await button('Review a guest visit').press('Enter');
+  await button('Allow one guest visit').press('Enter');
+  await expect(heading('The page opened')).toBeFocused();
+  await expect(page.getByText(/1 heading and 1 control on the page\./)).toBeVisible();
+  await expect(page.getByText(/Welcome|Read article/)).toHaveCount(0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await button('Return to your draft').press('Enter');
+  await expect(draft).toHaveValue('Keep these steps private');
+  assert.deepEqual(net.requests, ['/', '/']);
   assert.deepEqual(errors, []);
 });

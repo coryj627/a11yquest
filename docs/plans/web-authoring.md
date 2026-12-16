@@ -23,7 +23,9 @@ If you have permission to visit a public page, you can check whether it opens in
 3. **Allow one guest visit** opens just that page. The site may record your request. Your draft, cookies and test accounts stay here. The check uses no AI service. It cannot follow links, fill forms, save a journey or authorize a test.
 4. **Stop visit** ends further activity. A request that has already left the computer cannot be recalled. If the result is uncertain, check with the person who set up a11yQuest before trying again.
 
-The check reads the page without scripts or extra files. Some sites redirect or need those files. A stopped check does not establish a website defect. Use **Return to your draft** to continue. See [guest permissions](specs/guest-permissions.md) for limits and operator checks.
+The check saves a private record on this computer. It can include the address, headings, control names and states, link destinations and keyboard focus. Keep it private even for public pages. The result tells you how many headings and controls the browser found on the page or in an open dialog. If it cannot get a stable view, it says so.
+
+Scripts and extra files are blocked. Some sites need those files or redirect to another page. A missing control or stopped check does not establish a website defect. Use **Return to your draft** to continue. See [guest permissions](specs/guest-permissions.md) for limits and operator checks.
 
 ## Share one revision
 

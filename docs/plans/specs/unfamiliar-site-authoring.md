@@ -32,7 +32,7 @@ Use a new public site outside the two [reference journeys](../cross-site-evaluat
 
 [#48 — Guest discovery](https://github.com/coryj627/a11yquest/issues/48) · [Existing workflow controls](../workflow-controls.md)
 
-The [first guest policy](guest-permissions.md) implements one approved document visit and a separate, explicitly selected document-link replay policy. Exploration actions, evidence collection and authoring a new route are later work.
+The [first guest policy](guest-permissions.md) implements one approved document visit and a separate, explicitly selected document-link replay policy. The visit can collect local observations. Exploration actions and authoring a new route are later work.
 
 Treat the URL, page text, model response and attachments as untrusted. Keep the [local workspace transport](../../../web/server.mjs) and the current prepared-site path. Introduce explicit discovery for a new site. Never start it as a fallback after a typo, failed account setup or failed lookup.
 
@@ -53,6 +53,8 @@ Treat the URL, page text, model response and attachments as untrusted. Keep the 
 ## Observations and change
 
 [#49 — Observe a rendered state](https://github.com/coryj627/a11yquest/issues/49)
+
+The [observation implementation and verification](guest-observations.md) cover one guest document and controlled tests of decisions across pages and dialogs. [#51](https://github.com/coryj627/a11yquest/issues/51) owns permission to explore, dispatch and the ordered transition record.
 
 Use Playwright's existing role locators, scoped accessibility snapshots, visibility, state, URL and focus observations. Reuse the [step and evidence vocabulary](journey-evidence.md#what-to-record-at-a-checkpoint). Capture only the relevant page or dialog, headings and control candidates. A browser accessibility snapshot supplies browser semantics. Reader position and speech remain unavailable until observed by the relevant reader.
 
