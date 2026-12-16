@@ -57,7 +57,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#47 — Seven cases and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/47)
 - [#48 — Guest discovery permissions](https://github.com/coryj627/a11yquest/issues/48)
 - [#49 — Rendered observations and change detection](https://github.com/coryj627/a11yquest/issues/49)
-- [#50 — Screened model requests](https://github.com/coryj627/a11yquest/issues/50)
+- [#50 — Screened requests to the operator-configured provider API](https://github.com/coryj627/a11yquest/issues/50)
 - [#51 — Discovery one interaction at a time](https://github.com/coryj627/a11yquest/issues/51)
 - [#52 — Accessible authoring and review](https://github.com/coryj627/a11yquest/issues/52)
 - [#53 — Save, reopen and replay](https://github.com/coryj627/a11yquest/issues/53)
