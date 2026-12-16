@@ -10,8 +10,12 @@ import { sites } from './sites.mjs';
 const files = new Map([['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/site.css', ['site.css', 'text/css']]]);
 
-export async function serve(root, options) {
-  const handle = workspace(root, options);
+export function serve(root, options) {
+  return listen(workspace(root, options));
+}
+
+// Share the same authenticated local transport with the author-only study.
+export async function listen(handle) {
   const access = randomBytes(32).toString('hex');
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
