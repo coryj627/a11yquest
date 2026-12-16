@@ -36,6 +36,7 @@ The two [built-in sites](../../../web/sites.mjs) use the [screened pilot observa
 {
   "sites": [{
     "name": "Test catalog",
+    "exportLabel": "test-catalog",
     "url": "http://127.0.0.1:8080/",
     "environment": "qa",
     "forbid": ["Place order"],
@@ -64,6 +65,7 @@ The two [built-in sites](../../../web/sites.mjs) use the [screened pilot observa
 ```
 
 - Use a distinct canonical HTTPS or loopback starting URL per entry. Provide a short public name and an array of example lines. The example fills the form without submitting it. Use a separate host configuration to switch accounts at the same URL.
+- Choose an optional public `exportLabel` for filenames. Use up to 40 lowercase ASCII letters and single hyphens between words. Omit it if the task name could disclose private information. Missing or invalid labels fall back to `journey`.
 - Omit `after` for a first step. Otherwise name its required immediate predecessor. Use unique IDs along a route. Alternative values may share the same step ID. Labels must be distinct among siblings. An alias must have the same meaning. One site has one fixed set of prohibitions.
 - The default action is Activate. Follow the [generator vocabulary](../../../skills/a11yquest-playwright/references/generation.md) for control, action, within, shows, hides, value and destination URL. Supply public literals only. A value action binds the variable named by its step ID. The generator checks control identity, methods, dialog scope, stops and same-origin effects. The operator remains responsible for meaning and risk.
 - For signed-in setup add the [project catalog](../../../skills/a11yquest-playwright/references/projects.md) as the top-level `project` object beside `sites`. Set the site's `project`, `environment` and `account` to the corresponding aliases. Supply a separate private file path in `A11YQUEST_BINDINGS`. Each sign-in needs a new run decision. Incorrect credentials, missing scope or account mismatch cannot fall back to guest execution.
@@ -80,6 +82,16 @@ Keep each attempt in a separate private folder. An empty attempt list means unex
 
 ## Download
 
-[Artifact assembly](../../../web/artifacts.mjs) reuses the generator, screened summary and [archive writer](../../../references/ilts-04/export/archive.js). Build from an explicit inventory in private staging. Keep only reviewed intent, replay instructions and dependencies, selected scripts, public configuration and a progress summary. Exclude original author wording, clarification history, unrelated project data, sessions, credentials, permissions, raw measurements and transcripts. The script includes its review fingerprint. A matching native reference is separately packaged with its own setup, restrictions, pilot history and revision numbers.
+[Issue #38](https://github.com/coryj627/a11yquest/issues/38) · [Handoff and verification](../web-authoring.md#share-one-revision)
 
-Serve the exact previewed bytes only after a download choice. Another attempt invalidates the preview. Check the source before extracting into a clean folder. A digest detects drift within a trusted workspace. It cannot authenticate a replacement archive. The recipient must review and authorize each visit independently.
+The server suggests `<exportLabel>-revision-<number>-<code>.zip`. Use the first ten hexadecimal characters of the SHA-256 of the randomly assigned journey ID to distinguish copies across a single workspace. The code stays stable across revisions. It is a recognition aid and grants no access. Never derive the label from a brief, account, site address, control, value or display name.
+
+[Artifact assembly](../../../web/artifacts.mjs) reuses the generator, screened summary and [archive writer](../../../references/ilts-04/export/archive.js). Build one revision from an explicit inventory in private staging. Keep only reviewed intent, replay instructions and dependencies, selected scripts, public configuration and a progress summary. Exclude original author wording, clarification history, unrelated project data, sessions, credentials, permissions, raw measurements and transcripts. The script includes its review fingerprint.
+
+For a matching native route, include the [verified reference files](../../../references/ilts-04/export/build.js) under `native-reference/` and list each file in the preview. Keep the reference's own setup, restrictions, pilot history and revision numbers. Reject changes that fail its existing fingerprint check. The [standalone pilot export](../ilts-04-export.md) retains its tar.gz format.
+
+Normalize file times and omit local ownership. With bsdtar, convert normalized ustar members to a ZIP file in staging to avoid recording change times or padding the output stream. On GNU tar hosts use Info-ZIP with extra attributes disabled. Both paths archive only the listed files.
+
+Show the proposed filename as the download button's description and repeat it in the status message. Offer the ZIP SHA-256 for comparison. Bind the filename and exact bytes to the one-use download ticket. Another attempt invalidates the preview. Use the same filename in the HTTP attachment and browser download. A digest detects drift within a trusted workspace. It cannot authenticate a replacement archive. The recipient must review and authorize each visit independently.
+
+Verify two revisions, a second task at the same revision, a separate copy of the first task and an invalid label. Compare preview, browser download, checksum and extracted inventory. Check privacy exclusions and stale tickets. Test clean extraction on macOS and Windows, run each included reference verifier and replay a local fixture with a fresh install. Check refusal before granting a visit. Ask an author to select the revised file using names alone.

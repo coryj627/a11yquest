@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { hash } from 'node:crypto';
-import { mkdtempDisposableSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,8 +70,13 @@ export async function run(revision, target, dir, bindings) {
     reason: result.unassisted.reason };
 }
 
-export async function bundle(revision, attempts) {
+export async function bundle(revision, attempts, exportLabel) {
   const { reader, plan } = revision;
+  // Only an explicitly public label can enter the filename. The short code
+  // distinguishes separate journeys on one site and stays stable across edits.
+  const label = typeof exportLabel === 'string' && exportLabel.length <= 40 && /^[a-z]+(?:-[a-z]+)*$/.test(exportLabel)
+    ? exportLabel : 'journey';
+  const filename = label + '-revision-' + plan.journey.revision + '-' + digest(plan.journey.id).slice(0, 10) + '.zip';
   const files = payload(revision);
   files['package-lock.json'] = readFileSync(new URL('package-lock.json', pilot));
   files.LICENSE = source('../LICENSE');
@@ -84,9 +89,11 @@ export async function bundle(revision, attempts) {
     // evidence of its own. Never present its runs as runs of this revision.
     const reference = reader === 'pitch' ? ['Media request', 'Product question'].indexOf(plan.steps[1].value) + 1 : 0;
     if (reference) {
-      await exec(process.execPath, ['export/build.js', String(reference), staging.path], { cwd: pilot });
-      const file = 'ilts-04-pitch-' + reference + '.tar.gz';
-      files['native-reference.tar.gz'] = readFileSync(join(staging.path, file));
+      const { referenceFiles } = await import('../references/ilts-04/export/build.js');
+      mkdirSync(join(staging.path, 'native-reference'));
+      for (const [name, contents] of Object.entries(referenceFiles(String(reference)))) {
+        files['native-reference/' + name] = contents;
+      }
     }
     files['README.txt'] = [
       'Review the source and authorize the visit before replay. Use a fresh folder for each person.',
@@ -98,7 +105,7 @@ export async function bundle(revision, attempts) {
       reader && 'After browser completion, separately allow one Guidepup Virtual visit with node replay.mjs --allow-once reader',
       'Each run starts fresh. Keep runs/ private. Review any interruption before repeating.',
       'progress.json describes only earlier authoring attempts. An empty list means unexecuted.',
-      reference && 'The separate native-reference.tar.gz includes the matching ILTS-04 VoiceOver and NVDA scripts and setup. Its revision numbers and historical results belong to that reference alone.',
+      reference && 'Open native-reference/README.md for the matching ILTS-04 VoiceOver and NVDA scripts and setup. Its revision numbers and historical results belong to that reference alone.',
       'No native reader was run by this interface.',
     ].filter(Boolean).join('\n\n') + '\n';
     if (plan.account) {
@@ -112,6 +119,7 @@ export async function bundle(revision, attempts) {
       write(path, files[name]);
       utimesSync(path, 0, 0);
     }
-    return { inventory, bytes: archive(staging.path, inventory), reference };
+    const bytes = archive(staging.path, inventory, 'zip');
+    return { filename, inventory, bytes, sha256: digest(bytes), reference };
   } finally { staging.remove(); }
 }

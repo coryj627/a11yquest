@@ -137,14 +137,15 @@ export function workspace(root, { prepared = sites, project, bindings } = {}) {
         check(revision);
         if (running.has(data.key)) throw new Problem('Wait for the attempt to finish before reviewing the export.');
         const history = attempts(data.key);
-        const { inventory, bytes, reference } = await bundle(revision, history);
-        return { ...describe(revision), inventory, reference, attempts: history,
-          download: ticket('download', { key: data.key, bytes, count: history.length }) };
+        const site = prepared.find(item => item.url === revision.plan.start);
+        const { bytes, filename, inventory, sha256, reference } = await bundle(revision, history, site.exportLabel);
+        return { ...describe(revision), filename, inventory, sha256, reference, attempts: history,
+          download: ticket('download', { key: data.key, filename, bytes, count: history.length }) };
       }
       case 'download': {
-        const { key, count, bytes } = consume(action, data.token);
+        const { key, count, filename, bytes } = consume(action, data.token);
         if (running.has(key) || attempts(key).length !== count) throw new Problem('Results changed. Review the export again.');
-        return bytes;
+        return { filename, bytes };
       }
       default: throw new Problem('Choose an available action.');
     }

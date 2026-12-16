@@ -5,9 +5,8 @@ import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import test from 'node:test';
-import { gunzipSync } from 'node:zlib';
 import { finalize, preview as review } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { propose } from './author.mjs';
 import { serve } from './server.mjs';
@@ -23,6 +22,47 @@ function temporary(t) {
 const [pitch, books] = sites;
 const input = site => ({ url: site.url, brief: site.example.join('\n') });
 const approve = async (app, request) => app('approve', { token: (await app('preview', request)).approve });
+
+async function extract(t, app, preview) {
+  const { filename, bytes } = await app('download', { token: preview.download });
+  assert.equal(filename, preview.filename);
+  assert.equal(crypto.hash('sha256', bytes), preview.sha256);
+  assert.equal(bytes.readUInt32LE(), 0x04034b50);
+  // No archive comment or trailing tar block padding.
+  assert.equal(bytes.readUInt32LE(bytes.length - 22), 0x06054b50);
+  const root = temporary(t);
+  const file = join(root, filename);
+  writeFileSync(file, bytes);
+  const cwd = temporary(t);
+  if (process.platform === 'win32') execFileSync('tar', ['-xf', file], { cwd });
+  else execFileSync('unzip', ['-q', file], { cwd });
+  const paths = readdirSync(cwd, { recursive: true, withFileTypes: true })
+    .filter(item => item.isFile()).map(item => relative(cwd, join(item.parentPath, item.name)).replaceAll('\\', '/'));
+  assert.deepEqual(paths.sort(), preview.inventory);
+  return { cwd, contents: Buffer.concat(paths.map(path => readFileSync(join(cwd, path)))) };
+}
+
+test('ZIP names identify the public task, revision and same-task copies without private input', async t => {
+  const root = temporary(t);
+  const app = workspace(root);
+  const saved = await approve(app, input(pitch));
+  const edit = await approve(app, { ...input(pitch), source: saved.key, brief: 'Open the pitch form\nProduct question\nCancel' });
+  const other = await approve(app, input(books));
+  const copy = await approve(app, input(pitch));
+  const first = await app('export', saved);
+  const second = await app('export', edit);
+  const catalog = await app('export', other);
+  assert.match(first.filename, /^story-pitch-revision-1-[a-f0-9]{10}\.zip$/);
+  assert.equal(second.filename, first.filename.replace('revision-1', 'revision-2'));
+  assert.match(catalog.filename, /^book-search-revision-1-[a-f0-9]{10}\.zip$/);
+  assert.notEqual((await app('export', copy)).filename, first.filename);
+  const reopened = await workspace(root)('export', saved);
+  assert.equal(reopened.filename, first.filename);
+  assert.equal(reopened.sha256, first.sha256);
+  assert.ok(!catalog.inventory.some(path => path.startsWith('native-reference/')));
+  const { cwd } = await extract(t, app, first);
+  assert.match(execFileSync(process.execPath, ['native-reference/revisions.js'], { cwd, encoding: 'utf8' }), /Media request/);
+});
 
 test('match whole steps, keep order and resolve ambiguous values before approval', () => {
   for (const brief of ["Don't open the story pitch form", 'Open the story pitch form then submit', 'Cancel']) {
@@ -57,15 +97,14 @@ test('one approved revision, separate tickets, immutable changes and independent
   await assert.rejects(restored('run', { token: saved.run }), /expired/);
   const preview = await restored('export', revised);
   assert.equal(preview.reference, 2);
-  assert.ok(preview.inventory.includes('native-reference.tar.gz'));
-  const bytes = await restored('download', { token: preview.download });
+  for (const target of ['voiceover', 'nvda']) assert.ok(preview.inventory.includes('native-reference/' + target + '.spec.js'));
+  assert.ok(!preview.inventory.some(path => path.endsWith('.tar.gz')));
+  const { cwd, contents: archive } = await extract(t, restored, preview);
   await assert.rejects(restored('download', { token: preview.download }), /expired/);
-  const archive = gunzipSync(bytes);
   assert.ok(!archive.includes('Open the pitch form'));
   assert.ok(!archive.includes(saved.run));
-  const path = join(root, 'export.tar.gz');
-  writeFileSync(path, bytes);
-  const definition = JSON.parse(execFileSync('tar', ['-xOf', path, 'definition.json']));
+  assert.match(execFileSync(process.execPath, ['native-reference/revisions.js'], { cwd, encoding: 'utf8' }), /Product question/);
+  const definition = JSON.parse(readFileSync(join(cwd, 'definition.json')));
   assert.deepEqual(definition.journey.parent, { id: definition.journey.id, revision: 1 });
   assert.equal(definition.journey.variables.topic.value, 'Product question');
 });
@@ -137,9 +176,9 @@ test('one real run per decision, first interruption retained, receipt required, 
   assert.equal(second.virtual, undefined);
   const preview = await app('export', saved);
   assert.ok(!preview.inventory.includes('reader.mjs'));
-  const archive = gunzipSync(await app('download', { token: preview.download }));
+  assert.ok(!preview.inventory.some(path => path.endsWith('.used')));
+  const { contents: archive } = await extract(t, app, preview);
   assert.ok(!archive.includes('Unavailable'));
-  assert.ok(!archive.includes('.used\0'));
   assert.ok(!archive.includes('domFocus":{"state"'));
 });
 
@@ -159,6 +198,7 @@ test('prepared account signs in only for one allowed run and the export omits cr
   t.after(() => fixture.close());
   const origin = 'http://127.0.0.1:' + fixture.address().port;
   const site = { project: 'shop', environment: 'qa', account: 'buyer', name: 'Shop', url: origin + '/',
+    exportLabel: '../PRIVATE-CANARY"\r\n',
     example: ['Enter blue mugs'], forbid: ['Place order'], actions: [{ id: 'query', label: 'Enter blue mugs',
       action: 'Enter', value: 'blue mugs', control: { role: 'textbox', name: 'Search' }, outcome: 'Search is filled.' }] };
   const project = { format: 1, id: 'shop', environments: { qa: { origin, login: { path: '/session', identity: 'Current account' },
@@ -174,7 +214,8 @@ test('prepared account signs in only for one allowed run and the export omits cr
   assert.equal(outcome.attempts[0].outcome, 'completed');
   assert.deepEqual(requests, ['POST /session', 'GET /']);
   const preview = await app('export', saved);
-  const bytes = gunzipSync(await app('download', { token: preview.download }));
+  assert.match(preview.filename, /^journey-revision-1-[a-f0-9]{10}\.zip$/);
+  const { contents: bytes } = await extract(t, app, preview);
   assert.ok(bytes.includes('BUYER_USER'));
   assert.ok(!bytes.includes('PRIVATE-CANARY'));
   assert.ok(!bytes.includes(bindings));

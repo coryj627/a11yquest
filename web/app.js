@@ -299,25 +299,32 @@ function results(s) {
 function reviewExport(s, data) {
   show(5, 'Review your export', version(s));
   work.append(el('p', 'Download one revision for your team. No files are sent to anyone.', 'lead'));
+  const filename = el('strong', data.filename);
+  filename.id = 'downloadName';
+  work.append(el('h2', 'ZIP filename'), filename,
+    el('p', 'The last code stays the same for every revision of this journey.', 'hint'));
   route(data);
   work.append(el('h2', 'Included in the download'),
     el('p', 'The definition, site addresses, visible control names, sample values, review fingerprint, Playwright test, setup instructions and progress counts for ' + data.attempts.length + ' attempts.'));
   if (data.account) work.append(el('p', 'Includes the account alias, sign-in path and names of required settings.'));
   if (data.reader) work.append(el('p', 'Includes a Guidepup Virtual script for this route.'));
-  work.append(el('p', data.reference ? 'The separate native reference includes VoiceOver and NVDA scripts and historical pilot results. Those results belong to the reference journey.' :
+  work.append(el('p', data.reference ? 'The native-reference folder includes VoiceOver and NVDA scripts and historical pilot results. Those results belong to the reference journey.' :
     'No matching native scripts are available for this route.'));
-  work.append(details('Review all files', list(data.inventory)), el('h2', 'Kept out'),
+  work.append(details('Review all files', list(data.inventory)), details('ZIP checksum (SHA-256)', el('code', data.sha256)),
+    el('h2', 'Kept out'),
     el('p', 'Your original brief, other revisions, credentials, session data, run permissions, raw observations and reader transcripts.'));
-  actions(button('Back to results', () => results(s)), button('Download journey', () =>
+  const download = button('Download journey ZIP', () =>
     request('download', { token: data.download }, blob => {
       const link = el('a');
-      link.download = 'journey-r' + s.revision + '.tar.gz';
+      link.download = data.filename;
       link.href = URL.createObjectURL(blob);
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
       results(s);
-      status.textContent = 'Download requested. Check your browser’s downloads.';
-    }), true));
+      status.textContent = 'Download requested for ' + data.filename + '. Check your browser’s downloads.';
+    }), true);
+  download.setAttribute('aria-describedby', filename.id);
+  actions(button('Back to results', () => results(s)), download);
 }
 
 function openSaved(key) {

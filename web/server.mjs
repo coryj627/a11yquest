@@ -39,10 +39,10 @@ export async function listen(handle) {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const response = await handle(req.url.slice(5), JSON.parse(Buffer.concat(chunks)));
-      if (Buffer.isBuffer(response)) {
-        res.setHeader('Content-Disposition', 'attachment; filename="journey.tar.gz"');
-        res.setHeader('Content-Type', 'application/gzip');
-        return res.end(response);
+      if (req.url === '/api/download') {
+        res.setHeader('Content-Disposition', 'attachment; filename="' + response.filename + '"');
+        res.setHeader('Content-Type', 'application/zip');
+        return res.end(response.bytes);
       }
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(response));
