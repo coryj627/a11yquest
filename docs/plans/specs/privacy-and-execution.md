@@ -34,7 +34,7 @@ Use only the context needed for the current step. Replace sensitive values with 
 
 For an onward transfer the host prepares a [text-only preview](../../../skills/a11yquest-interview/references/sharing.md) showing the provider, purpose and exact proposed content. Include only the needed goal, tasks, constraints, clarifications and screened observations. Local checks reject unknown fields and common private patterns such as credentials, email addresses, signed links and long opaque tokens. They can miss information or flag harmless text. Inspect the meaning of every line. Keep any uncertain information local.
 
-Changing the provider or payload invalidates the preview. Releasing a copy writes a new private file. The tool sends nothing. The host controls any actual transfer, including fixed model instructions and session context. Use the same process for each new investigation. Standard replay requires no model.
+Changing the provider or payload invalidates the preview. The interview command writes a private file and sends nothing. The [optional provider request](provider-requests.md) in the local app can send the reviewed text once after separate approval. It includes the displayed instructions and no earlier messages. Each new request needs its own review. Standard replay requires no model.
 
 ## When the browser must stop
 

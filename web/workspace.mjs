@@ -8,12 +8,14 @@ import { changes, describe, Problem, propose } from './author.mjs';
 import { bundle, payload, run, write } from './artifacts.mjs';
 import { sites } from './sites.mjs';
 import { discovery } from './discovery.mjs';
+import { proposals } from './proposals.mjs';
+import { anthropic } from './anthropic.mjs';
 
 const read = path => JSON.parse(readFileSync(path));
 const fingerprint = revision => hash('sha256', payload(revision)['replay.json']);
 const expired = 'This choice expired. Reopen the saved journey or review your brief again.';
 
-export function workspace(root, { prepared = sites, project, bindings, allowDiscovery = false } = {}) {
+export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false } = {}) {
   mkdirSync(root, { mode: 0o700, recursive: true });
   const stat = lstatSync(root);
   if (!stat.isDirectory() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
@@ -22,7 +24,8 @@ export function workspace(root, { prepared = sites, project, bindings, allowDisc
   const saved = new Map();
   const tickets = new Map();
   const running = new Map();
-  const visits = allowDiscovery ? discovery(root, prepared) : undefined;
+  const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root));
+  const visits = allowDiscovery && discovery(root, prepared, suggestions.update);
   for (const entry of readdirSync(root)) {
     if (!/^j-[a-f0-9]{8}x?[a-f0-9]{8}-\d+\.json$/.test(entry)) continue;
     const record = read(join(root, entry));
@@ -88,6 +91,11 @@ export function workspace(root, { prepared = sites, project, bindings, allowDisc
 
   return async function handle(action, data, disconnect) {
     switch (action) {
+      case 'providerpreview':
+      case 'providersend':
+      case 'providerstop':
+        if (!suggestions) throw new Problem('AI requests are disabled in this workspace.');
+        return suggestions.handle(action, data, disconnect);
       case 'visitpreview':
       case 'visitallow':
       case 'visitstop':

@@ -27,6 +27,15 @@ The check saves a private record on this computer. It can include the address, h
 
 Scripts and extra files are blocked. Some sites need those files or redirect to another page. A missing control or stopped check does not establish a website defect. Use **Return to your draft** to continue. See [guest permissions](specs/guest-permissions.md) for limits and operator checks.
 
+## Request a first-step suggestion
+
+After a guest check, you can ask for help matching the first action in your brief. This is optional. Only prepared sites support saving a journey at this stage.
+
+1. Choose **Review AI request** after the page opens or on your draft for the same address. If you have no steps yet, return to your draft and enter them first.
+2. Check who will receive the text, the purpose, model, effort, time and cost limits. Read the instructions and the proposed text, including page labels. A label can contain private details or misleading instructions. Expand **Exact request including response format and token limit** to inspect the full message.
+3. Choose **Return without sharing** if anything is sensitive or unclear. You can keep editing. **Send once for a suggestion** shares only the reviewed request. **Stop AI request** stops waiting. It cannot recall a message or prevent a charge for one already sent.
+4. Check the suggestion or choices against your intent. No action runs. Return to edit your steps or leave them unchanged. If setup or verification fails, your draft remains available. Ask the person who set up a11yQuest to check the [provider settings](specs/provider-requests.md#operator-setup). Keep keys out of the form.
+
 ## Share one revision
 
 For example, `story-pitch-revision-2-a1b2c3d4e5.zip` is the second version of a story pitch. A book journey starts with `book-search`. The short code at the end stays the same when you revise a journey. Use it to distinguish two journeys with the same name and revision number.
@@ -96,7 +105,7 @@ In a VoiceOver and Chrome retest, the author reported that the error made it cle
 
 ## Scope
 
-The host matches whole instructions to screened observations for prepared sites. No AI provider receives the brief, the controls or the results. The [Sonnet baseline](cross-site-evaluation.md) is unchanged. This interface does not send free-form text to a model, accept images or explore an unfamiliar site on its own. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.
+The host matches whole instructions to screened observations for prepared sites. Prepared journeys and replay require no model. A new public page has a separate [optional suggestion](#request-a-first-step-suggestion). The [Sonnet baseline](cross-site-evaluation.md) is unchanged. This interface cannot accept images or explore an unfamiliar site on its own. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.
 
 | Prepared task | Browser and reader availability |
 |---|---|

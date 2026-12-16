@@ -9,6 +9,7 @@ if (hasLink) {
 }
 let prepared;
 let discovery;
+let observedUrl;
 let busy = false;
 
 function el(tag, text, style) {
@@ -103,7 +104,7 @@ async function request(action, data, next, wait = '', fail = problem) {
   $('error').hidden = true;
   clearInvalid();
   status.textContent = wait;
-  const controls = [...work.querySelectorAll('button:not(#stopVisit), input, textarea')];
+  const controls = [...work.querySelectorAll('button:not(.stop), input, textarea')];
   if (action !== 'home') controls.push($('saved'));
   for (const control of controls) control.disabled = true;
   try {
@@ -116,7 +117,8 @@ async function request(action, data, next, wait = '', fail = problem) {
     }
     next(result);
   } catch {
-    fail(action.startsWith('visit') ? 'Connection interrupted. Ask the person who set up a11yQuest to check the visit before trying again.'
+    fail(action.startsWith('provider') ? 'Connection interrupted. Check with the person who set up a11yQuest before sending another request.'
+      : action.startsWith('visit') ? 'Connection interrupted. Ask the person who set up a11yQuest to check the visit before trying again.'
       : 'Connection interrupted. Check Saved journeys before allowing another run.');
   } finally {
     busy = false;
@@ -167,18 +169,24 @@ function editor(input = {}, initial = false) {
     const hint = $('urlHint');
     const check = button('Review a guest visit', () => {
       const current = draft();
+      observedUrl = undefined;
+      updateAddressActions();
       request('visitpreview', { url: current.url }, choice => reviewVisit(current, choice));
     });
-    check.setAttribute('aria-describedby', hint.id);
-    hint.after(check);
-    url.oninput = () => {
+    const suggest = button('Review AI request', () => reviewProvider(draft()));
+    function updateAddressActions() {
       const address = URL.parse(url.value);
+      suggest.hidden = !observedUrl || address?.href !== observedUrl;
       check.hidden = !url.value || prepared.some(site => site.url === address?.href);
       hint.textContent = check.hidden
         ? 'Use a prepared site to make a plan. Enter a new public HTTPS address to check one page.'
         : 'You can check this page as a guest. No visit until you allow it. Only prepared sites support journey plans.';
-    };
-    url.oninput();
+    }
+    url.oninput = updateAddressActions;
+    updateAddressActions();
+    brief.after(suggest);
+    check.setAttribute('aria-describedby', hint.id);
+    hint.after(check);
   }
   for (const site of prepared) {
     const option = button('Use ' + site.name + ' example', () => {
@@ -205,6 +213,86 @@ function editor(input = {}, initial = false) {
   };
 }
 
+function stopButton(label, action, token) {
+  const stop = button(label, async () => {
+    stop.disabled = true;
+    status.textContent = 'Stopping…';
+    try {
+      if (!(await post(action, { token })).ok) throw new Error();
+    } catch {
+      if (stop.isConnected) {
+        stop.disabled = false;
+        status.textContent = 'Could not confirm the stop. The time limit still applies.';
+      }
+    }
+  });
+  stop.classList.add('stop');
+  return stop;
+}
+
+function controlLabel(control) {
+  const scope = control.within.map(s => s.name).filter(Boolean).join(' / ');
+  return '“' + control.name + '” (' + [control.presentation, control.role].filter(Boolean).join(' ') +
+    ')' + (scope ? ' in ' + scope : '');
+}
+
+function suggestion(result, back) {
+  const titles = { cancelled: 'Request stopped', action: 'Suggested first step',
+    question: 'Which control did you mean?', stop: 'No clear match' };
+  show(1, titles[result.kind]);
+  if (result.controls) {
+    const method = { click: 'Activate', fill: 'Fill in', selectOption: 'Select an option in', check: 'Check' };
+    work.append(el('p', 'These labels came from the page. Check that they match your intent.'),
+      list(result.controls.map(control => method[control.method] + ' ' + controlLabel(control))));
+  }
+  if (result.kind === 'action') {
+    const checks = { destination: 'which page opens', value: 'the resulting value', checked: 'whether it is checked',
+      expanded: 'whether it expands', pressed: 'whether the button stays pressed' };
+    work.append(el('p', 'The test would check ' + checks[result.controls[0].check] + '.'));
+  }
+  if (result.kind === 'cancelled') work.append(el('p', 'The provider may already have received the text.'));
+  work.append(el('p', 'No action ran. Return to edit your steps or keep them as they are.'));
+  actions(button('Return to your draft', back, true));
+}
+
+function reviewProvider(draft) {
+  const back = () => editor(draft);
+  const failed = (...error) => { back(); problem(...error); };
+  const data = { url: draft.url, brief: draft.brief };
+  request('providerpreview', data, review => {
+    const { token, provider, endpoint, model, effort, limits, body } = review;
+    const packet = JSON.parse(body);
+    const context = JSON.parse(packet.messages[0].content);
+    const [scope, ...controls] = context.observations.map(line => JSON.parse(line));
+    show(1, 'Share this text for one suggestion?');
+    work.append(el('p', 'The provider will try to match your first action to an observed control. It cannot visit the page, act or save a journey.', 'lead'),
+      el('h2', 'Who receives it'), el('p', provider + ' at ' + endpoint),
+      el('p', model + ' at ' + effort + ' effort. One request, no tools or retries. This choice expires in 5 minutes.'),
+      el('h2', 'Time and cost limits'),
+      list(['This request allows ' + limits.timeoutMs / 1000 + ' seconds and up to ' + limits.maxCents +
+        ' US cents at list prices. It reserves ' + limits.reserveCents + ' cents. Actual billing may differ.',
+      'This session allows ' + limits.maxCalls + ' requests, ' + limits.totalMs / 1000 + ' seconds and ' +
+        limits.totalCents + ' US cents in total.',
+      'Already used in this session — ' + review.calls + ' requests, ' + review.elapsedMs / 1000 +
+        ' seconds and ' + review.reservedCents + ' cents reserved.']),
+      el('h2', 'Instructions to the provider'), el('p', packet.system),
+      el('h2', 'Your steps and page labels'),
+      el('p', 'Check every line. Page labels may contain misleading instructions or personal details. If unsure, return without sharing.'),
+      list(context.tasks, true),
+      el('h3', scope.role === 'page' ? 'Controls on the page' : 'Controls in the dialog “' + scope.name + '”'),
+      list(controls.map(controlLabel)),
+      details('Exact message and control references', el('pre', packet.messages[0].content)),
+      details('Exact request including response format and token limit', el('pre', body)));
+    actions(button('Return without sharing', () => request('providerstop', { token }, back, '', failed)),
+      button('Send once for a suggestion', () => {
+        show(1, 'Waiting for a suggestion');
+        work.append(el('p', 'Stopping cannot recall text already sent. The provider may still charge for the request.'));
+        actions(stopButton('Stop AI request', 'providerstop', token));
+        request('providersend', { ...data, token }, result => suggestion(result, back), 'Waiting for the provider…', failed);
+      }, true));
+  }, 'Preparing a local preview…', failed);
+}
+
 function reviewVisit(draft, { token, url, details }) {
   const back = () => editor(draft);
   const failed = message => { back(); problem(message); };
@@ -214,21 +302,7 @@ function reviewVisit(draft, { token, url, details }) {
     button('Allow one guest visit', () => {
       show(1, 'Checking the page');
       work.append(el('p', url, 'lead'));
-      // Cancellation must be available while the visit request is outstanding.
-      const stop = button('Stop visit', async () => {
-        stop.disabled = true;
-        status.textContent = 'Stopping the visit…';
-        try {
-          if (!(await post('visitstop', { token })).ok) throw new Error();
-        } catch {
-          if (stop.isConnected) {
-            stop.disabled = false;
-            status.textContent = 'Could not confirm the stop. The visit has a 30-second limit.';
-          }
-        }
-      });
-      stop.id = 'stopVisit';
-      actions(stop);
+      actions(stopButton('Stop visit', 'visitstop', token));
       request('visitallow', { token, url }, result => {
         const titles = { completed: 'The page opened', cancelled: 'Visit stopped',
           expired: 'Visit timed out', unverified: 'Could not verify the page' };
@@ -244,7 +318,13 @@ function reviewVisit(draft, { token, url, details }) {
             (scope === 'page' ? ' on the page.' : ' in the dialog.')));
         }
         work.append(el('p', 'No links were followed and no journey was saved. A new visit needs your permission.'));
-        actions(button('Return to your draft', back, true));
+        const options = [button('Return to your draft', back, true)];
+        if (result.observation && !result.observation.unavailable) {
+          observedUrl = url;
+          work.append(el('p', 'For an optional first-step suggestion, review what an AI provider would receive. Nothing is sent during review.'));
+          if (draft.brief.trim()) options.push(button('Review AI request', () => reviewProvider(draft)));
+        }
+        actions(...options);
       }, 'Opening one page…', failed);
     }, true));
 }
@@ -452,5 +532,6 @@ request('home', {}, home => {
   prepared = home.sites;
   discovery = home.discovery;
   $('guestHelp').hidden = !discovery;
+  $('providerHelp').hidden = !discovery;
   editor({}, true);
 });

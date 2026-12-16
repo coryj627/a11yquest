@@ -17,6 +17,7 @@
 * { box-sizing: border-box; }
 body, h1, h2, h3, p, ol, ul, fieldset { margin: 0; }
 body { overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; font-size: 1rem; }
 ::selection { background: #d9d2ff; color: var(--ink); }
 :focus-visible, #title:focus, #error:focus { outline: 3px solid #134ba7; outline-offset: 4px; }
 :focus { scroll-margin-block: 2rem; }
