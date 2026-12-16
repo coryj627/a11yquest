@@ -58,7 +58,10 @@ function clearInvalid() {
   }
 }
 
-function problem(message, field) {
+// The host counts nonblank steps. Keep their offsets for native text selection.
+const stepLines = text => [...text.matchAll(/[^\n]+/g)].filter(([line]) => line.trim());
+
+function problem(message, field, step) {
   const err = $('error');
   err.hidden = false;
   err.replaceChildren(message + ' ');
@@ -68,6 +71,15 @@ function problem(message, field) {
     input.setAttribute('aria-describedby', field + 'Hint error');
     const link = el('a', 'Go to ' + input.labels[0].textContent);
     link.href = '#' + field;
+    if (step) {
+      link.textContent = 'Go to step ' + step + ' in ' + input.labels[0].textContent;
+      link.onclick = event => {
+        event.preventDefault();
+        input.focus();
+        const line = stepLines(input.value)[step - 1];
+        if (line) input.setSelectionRange(line.index, line.index + line[0].length);
+      };
+    }
     err.append(link);
   }
   $('issues').hidden = false;
@@ -75,7 +87,7 @@ function problem(message, field) {
   err.focus();
 }
 
-async function request(action, data, next, wait = '') {
+async function request(action, data, next, wait = '', fail = problem) {
   if (busy) return;
   busy = true;
   $('error').hidden = true;
@@ -87,15 +99,15 @@ async function request(action, data, next, wait = '') {
   try {
     const res = await fetch('/api/' + action, { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Workspace': access }, body: JSON.stringify(data) });
-    if (res.status === 403) return problem('Open the private link your operator provided for this session.');
+    if (res.status === 403) return fail('Open the private link your operator provided for this session.');
     const result = res.ok && action === 'download' ? await res.blob() : await res.json();
     if (!res.ok) {
       for (const control of controls) control.disabled = false;
-      return problem(result.error, result.field);
+      return fail(result.error, result.field, result.step);
     }
     next(result);
   } catch {
-    problem('Connection interrupted. Check Saved journeys before allowing another run.');
+    fail('Connection interrupted. Check Saved journeys before allowing another run.');
   } finally {
     busy = false;
     if (status.textContent === wait) status.textContent = '';
@@ -132,8 +144,10 @@ function editor(input = {}, initial = false) {
   const brief = $('brief');
   url.value = input.url || '';
   brief.value = input.brief || '';
+  let replacements = input.replacements ?? [];
   for (const site of prepared) {
     const option = button(site.name, () => {
+      replacements = [];
       url.value = site.url;
       brief.value = site.example.map((line, i) => (i + 1) + '. ' + line).join('\n');
       $('error').hidden = true;
@@ -148,12 +162,18 @@ function editor(input = {}, initial = false) {
   if (input.source) work.querySelector('.actions').prepend(button('Back to saved version', () => openSaved(input.source)));
   work.querySelector('form').onsubmit = e => {
     e.preventDefault();
-    preview({ url: url.value, brief: brief.value, source: input.source });
+    const lines = stepLines(brief.value);
+    preview({ url: url.value, brief: brief.value, source: input.source,
+      replacements: replacements.filter(({ index, value }) =>
+        url.value === input.url && lines[index]?.[0].trim() === value) });
   };
 }
 
 function preview(input) {
-  request('preview', input, data => {
+  const { replacements, ...draft } = input;
+  draft.clarifications = replacements.map(({ index, task, value }) =>
+    'Step ' + (index + 1) + ' changed from “' + task + '” to “' + value + '”.');
+  request('preview', draft, data => {
     if (data.question) return clarify(input, data.question);
     show(2, 'Review your plan', data.name);
     work.append(el('p', 'Check the actions, values and stopping point. Approval saves this version without visiting the site.', 'lead'));
@@ -162,10 +182,14 @@ function preview(input) {
     route(data);
     actions(button('Edit brief', () => editor(input)),
       button('Approve and save plan', () => request('approve', { token: data.approve }, s => permit(s)), true));
+  }, '', (message, field, step) => {
+    // Restore the corrected draft before linking the error to its field.
+    if (!$('brief')) editor(input, true);
+    problem(message, field, step);
   });
 }
 
-function clarify(input, { task, tasks, index, options }) {
+function clarify(input, { task, index, options }) {
   show(1, 'Clarify step ' + (index + 1));
   work.append(el('p', '“' + task + '” does not match one prepared action. Replace it only if a choice preserves your intention. Otherwise edit the brief or stop here.'));
   const group = el('fieldset');
@@ -183,10 +207,10 @@ function clarify(input, { task, tasks, index, options }) {
   actions(button('Edit brief', () => editor(input)), button('Replace this step', () => {
     const choice = group.querySelector(':checked');
     if (!choice) return problem('Choose an action or return to your brief.');
-    const clarifications = [...(input.clarifications ?? []),
-      'Step ' + (index + 1) + ' changed from “' + task + '” to “' + choice.value + '”.'];
-    tasks[index] = choice.value;
-    preview({ ...input, clarifications, brief: tasks.join('\n') });
+    const replacements = [...input.replacements, { index, task, value: choice.value }];
+    const line = stepLines(input.brief)[index];
+    const brief = input.brief.slice(0, line.index) + choice.value + input.brief.slice(line.index + line[0].length);
+    preview({ ...input, replacements, brief });
   }, true));
 }
 

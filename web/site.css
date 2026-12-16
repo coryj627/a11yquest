@@ -160,7 +160,7 @@ article.interrupt h3 { color: #8d4406; }
 article.complete h3 { color: #14634d; }
 #status:not(:empty), #error { padding: .9rem 1rem; border-radius: 8px; }
 #status:not(:empty) { margin-bottom: 1rem; color: #4225a1; background: var(--mist); }
-#error { margin-top: 1rem; color: var(--error); background: #fff0f3; }
+#error { margin-top: 1rem; color: var(--error); background: #fff0f3; white-space: pre-line; }
 #error a { color: inherit; font-weight: 650; }
 dialog { border: none; border-radius: 14px; padding: 2rem; width: min(92%, 34rem); color: var(--ink); }
 dialog::backdrop { background: rgb(20 15 47 / .45); }
