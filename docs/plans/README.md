@@ -42,6 +42,12 @@ The five milestones below group the original 17 deliverables and their follow-up
 
 Follow-up from study preparation · [#34 — Keep generated journey IDs compatible with privacy screening](https://github.com/coryj627/a11yquest/issues/34) · [Verification](web-authoring.md#generated-journey-ids)
 
+Follow-ups from the [participant sessions](independent-authoring.md#participant-observations)
+
+- [#37 — Clear examples and step formatting at high zoom](https://github.com/coryj627/a11yquest/issues/37)
+- [#38 — Descriptively named ZIP downloads](https://github.com/coryj627/a11yquest/issues/38)
+- [#39 — Preserve clarifications when the next step needs correction](https://github.com/coryj627/a11yquest/issues/39)
+
 ## Earlier research
 
 The original four-level benchmark, earlier pilot proposal, and session handoff remain background material. The interview expanded the scope to include Guidepup generation and execution. Earlier candidate comparisons were proposals, with no measured winner.
