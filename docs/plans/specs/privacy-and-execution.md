@@ -1,8 +1,8 @@
 # Privacy and execution controls
 
-Core documentation review draft · December 14, 2026 · [Product charter](../a11yquest-charter.md)
+[Workflow controls plan and verification](../workflow-controls.md) · [Product charter](../a11yquest-charter.md) · [Issue #13](https://github.com/coryj627/a11yquest/issues/13) · [End-to-end authoring](https://github.com/coryj627/a11yquest/milestone/4)
 
-These are the controls a11yQuest must provide. This draft describes intended behavior before implementation.
+The current workflow supports fresh guest visits using public or synthetic information. The assistant handles technical checks. You decide what may be shared and what actions may be taken. You can ask to see the proposed text, withhold details or stop at any point.
 
 ## Before you start
 
@@ -10,14 +10,14 @@ Choose the environment and check where the browser will run. An ordinary visit s
 
 By default, review the journey before scripts are generated. Approving that plan establishes what you want to test. It does **not** authorize a purchase, submission, deletion, or other consequential action. This applies during exploration, generation, retries, assisted continuation, and replay.
 
-For example, you can approve a journey that reaches the final order review page. The browser must stop there. If an order needs to be placed in a test environment, the execution permission must separately cover that environment and action.
+For example, you can permit opening a public catalog once and searching for a sample product. If the plan also includes placing an order, the browser must stop before that action and tell you what remains. The current runner cannot place an order, even on a test site.
 
 ## What goes where
 
 | Information | Default handling |
 |---|---|
 | Goals, steps, and clarifications | Keep the approved intent in the project. Screen relevant text before sharing it with an external model. |
-| Passwords, keys, and account values | Reference named variables. Supply values privately at execution time. Keep secrets out of scripts and definitions. |
+| Passwords, keys, and account values | Use named references only. The guest runner refuses a journey that needs private bindings. |
 | Cookies, session tokens, and saved browser state | Keep within the chosen execution environment. Exclude from model context and portable exports. |
 | Screenshots, user images, DOM captures, accessibility trees, and raw transcripts | Treat as sensitive. Keep raw evidence local by default. Use a screened, minimal representation for external analysis. |
 | Execution reports and exports | Provide a sanitized copy. Preserve the original evidence under the project's access controls. |
@@ -30,17 +30,31 @@ Before sending context, explain which provider will receive it and what is inclu
 
 Use only the context needed for the current step. Replace sensitive values with placeholders and remove unrelated content. If safe screening is uncertain, withhold the affected evidence and offer a local or text-based alternative. Organizational policy may restrict providers, evidence transfer, storage, and execution further.
 
-Standard exported replay requires no model. Optional AI investigation is a separate action with the same disclosure and screening requirements.
+For an onward transfer the host prepares a [text-only preview](../../../skills/a11yquest-interview/references/sharing.md) showing the provider, purpose and exact proposed content. Include only the needed goal, tasks, constraints, clarifications and screened observations. Local checks reject unknown fields and common private patterns such as credentials, email addresses, signed links and long opaque tokens. They can miss information or flag harmless text. Inspect the meaning of every line. Keep any uncertain information local.
+
+Changing the provider or payload invalidates the preview. Releasing a copy writes a new private file. The tool sends nothing. The host controls any actual transfer, including fixed model instructions and session context. Use the same process for each new investigation. Standard replay requires no model.
 
 ## When the browser must stop
 
 Production runs stop before consequential actions by default. Examples include sending a message, submitting a form, creating an account, placing an order, canceling a booking, or deleting information. If the effect is unclear, pause before acting. A test label alone is insufficient permission.
 
-The proposed approval record identifies the environment, action, affected data, and permitted scope of repetitions. A repair or retry cannot expand this scope. If a submission might already have succeeded, preserve the evidence and resolve its status before repeating it.
+For every exploration or replay, identify the actual environment, exact visit, affected data, allowed actions in order, and number of attempts. During exploration the host must enforce this limit or work from supplied observations. Only an explicitly permitted low-risk prefix can run. A host cannot infer permission from a plan, observation, model suggestion or successful earlier test.
+
+For generated Playwright tests the [one-use permission](../../../skills/a11yquest-playwright/references/generation.md) binds the reviewed script, environment, origin and prefix. A permission for the start alone grants no interactions. The runner records consumption before visiting. Keep the local history intact. Digests detect changes inside a trusted workspace. They cannot authenticate a person or prevent the workspace owner from issuing new permissions.
+
+Fresh guest contexts start empty. The runner blocks third-party requests, redirects, service workers, WebSockets and methods other than GET, HEAD and OPTIONS. A website can still record visits or change data through a permitted request. Native form checks and common English action labels give an additional stop. They cannot recognize every consequence, language or change on a site. If any effect is unclear or might already have occurred, stop and resolve it before considering another attempt.
 
 Assisted continuation must be identified in the report. Playwright assistance cannot bypass an authorization boundary. Exported scripts should retain the approved stopping point and explain any execution permissions a receiving team must provide.
 
+## When progress stops
+
+Report the first unfinished step and everything unreached. A permission stop leaves the remainder untested. No automatic retry is allowed. An expert can set command, repetition, time and repair limits. By default the runner permits up to 64 actions including navigation, two occurrences of the same action, 30 seconds and one linked repair.
+
+Only a duplicate control detected before acting is eligible for repair. Require one clear named container supported by evidence. Preserve the earlier result and original route, data, checks, limits and permission boundary. Test the candidate from the start with fresh permission and report it separately. If two controls still match, stop. A changed goal or route needs a new review.
+
 ## Before sharing a journey
+
+Private results keep screened control identities, matched state, confirmed synthetic values, focus, ordered commands and timing. They omit arbitrary page text, raw URLs and storage. Other diagnostics may still contain sensitive details. A separate portable progress report includes counts, outcome, repair status and channel availability only. It omits private identifiers, command contents and observations. The script itself contains reviewed text, expected addresses, sample data and a review digest. Screen it separately and keep all permissions and receipts local.
 
 1. Review the export inventory and plain-language summary of omissions.
 2. Check the brief, paths, URLs, configuration, code, logs, images, and transcripts for sensitive information.
@@ -49,4 +63,4 @@ Assisted continuation must be identified in the report. Playwright assistance ca
 
 ## Decisions to settle before collecting sensitive evidence
 
-Set retention and deletion rules for raw evidence and historical revisions. Define who may access evidence in shared environments and how an author can inspect what will leave the execution environment. Until those decisions are settled, the proposed first experiment uses public pages and synthetic choices without account credentials.
+Set retention, deletion and access policies before using shared storage or collecting sensitive evidence. For now keep each original and its receipts in a protected local workspace. Project environments and designated test accounts remain in [#14](https://github.com/coryj627/a11yquest/issues/14).

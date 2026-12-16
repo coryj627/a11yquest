@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { verify } from '../../a11yquest-interview/scripts/review.mjs';
+import { screen } from '../../a11yquest-interview/scripts/share.mjs';
 import { fields, route, text } from '../../a11yquest-interview/scripts/route.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -91,7 +92,8 @@ function bind(step, observation, journey) {
   }
   if ('url' in observation) {
     const to = URL.parse(text(observation.url));
-    assert(to && !to.username && !to.password && to.origin === new URL(journey.start.url).origin,
+    assert(to && ['http:', 'https:'].includes(to.protocol) && !to.username && !to.password &&
+      to.origin === new URL(journey.start.url).origin,
       'Use the exact same-origin destination.');
     binding.url = to.href;
   }
@@ -99,18 +101,71 @@ function bind(step, observation, journey) {
   return binding;
 }
 
-export function compile(reviewed, observed, previous) {
+// Only the operator sets budgets. A candidate may tighten an inherited ceiling.
+const bounds = { maxCommands: [64, 1, 1001], maxRepeats: [2, 1, 8],
+  timeoutMs: [30000, 250, 120000], maxRepairs: [1, 0, 3] };
+
+function budgets(options, inherited) {
+  fields(options, Object.keys(bounds));
+  const limits = {};
+  for (const [key, [initial, min, max]] of Object.entries(bounds)) {
+    const ceiling = inherited ? inherited[key] : max;
+    const value = key in options ? options[key] : inherited ? ceiling : initial;
+    assert(Number.isSafeInteger(value) && Number.isSafeInteger(ceiling) &&
+      value >= min && value <= ceiling && ceiling <= max, 'Invalid or increased execution limit.');
+    limits[key] = value;
+  }
+  return limits;
+}
+
+function render(plan) {
+  const template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
+  // A callback preserves literal $ replacement tokens in serialized page data.
+  return template.replace('/* PLAN */', () => JSON.stringify(plan, null, 2));
+}
+
+function repair(plan, prior) {
+  const result = prior.unassisted;
+  const index = result?.confirmed?.length;
+  const step = plan.steps[index];
+  assert(prior.target === 'playwright' && prior.reviewKey === plan.reviewKey &&
+    result?.outcome === 'indeterminate' && result.reason === 'identity' &&
+    Array.isArray(result.confirmed) && step && step.path === result.stoppedAt &&
+    result.confirmed.every((path, i) => path === plan.steps[i].path) &&
+    prior.commandCount === index + 1 && typeof prior.run === 'string' &&
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(prior.run),
+    'Link an interrupted run that stopped before acting on this control.');
+  assert(step.within, 'Only add a named scope to the unresolved control.');
+  assert(Number.isSafeInteger(prior.repairDepth) && prior.repairDepth >= 0 &&
+    prior.repairDepth < plan.limits.maxRepairs, 'Repair budget exhausted.');
+  assert(Number.isSafeInteger(prior.authorizedSteps) && prior.authorizedSteps > index &&
+    prior.authorizedSteps <= prior.maxSteps && prior.maxSteps <= plan.steps.length,
+    'Check the original execution boundary.');
+
+  // Undo exactly one change and reconstruct the old script byte for byte.
+  // This binds even the other observations, effect checks and previous limits.
+  const original = { ...plan, limits: budgets({}, prior.limits), maxSteps: prior.maxSteps,
+    repairDepth: prior.repairDepth, repairOf: prior.repairOf, steps: plan.steps.with(index, { ...step, within: undefined }) };
+  assert(hash('sha256', render(original)) === prior.scriptSha256,
+    'The proposed repair changes more than the unresolved scope.');
+  plan.maxSteps = prior.authorizedSteps;
+  plan.repairDepth = prior.repairDepth + 1;
+  plan.repairOf = { run: prior.run, scriptSha256: prior.scriptSha256 };
+}
+
+export function compile(reviewed, observed, previous, options = {}) {
   verify(reviewed);
-  const { definition } = reviewed.draft;
+  const { definition, environment } = reviewed.draft;
   const { journey } = definition;
   const { id, revision, start } = journey;
   const actions = route(definition);
   const reviewKey = reviewed.review.key;
   if (observed === undefined) {
-    return { reviewKey, start, forbid: journey.stop.forbid, steps: actions.map(
+    return { reviewKey, environment, start, forbid: journey.stop.forbid, steps: actions.map(
       ({ path, instruction, methods, outcome }) => ({ path, instruction, methods, outcome })) };
   }
   fields(observed, ['reviewKey', 'steps']);
+  screen(observed.steps);
   assert(observed.reviewKey === reviewKey, 'Observe the exact reviewed revision.');
   assert(Array.isArray(observed.steps) && observed.steps.length === actions.length,
     'Supply one observation for every expanded step in order.');
@@ -135,34 +190,39 @@ export function compile(reviewed, observed, previous) {
       assert.fail('Step ' + (i + 1) + '. ' + error.message);
     }
   });
-  const plan = { journey: { id, revision }, reviewKey, start: url.href, conditions: start.conditions,
-    stop: journey.stop, steps };
-  if (previous !== undefined) {
-    assert(previous.reviewKey === reviewKey && previous.unassisted?.outcome === 'indeterminate' &&
-      typeof previous.scriptSha256 === 'string' && /^[a-f0-9]{64}$/.test(previous.scriptSha256) &&
-      typeof previous.run === 'string' && /^[a-f0-9-]{36}$/.test(previous.run),
-      'Link a repair to an interrupted run of this exact reviewed journey.');
-    plan.repairOf = { run: previous.run, scriptSha256: previous.scriptSha256 };
-  }
+  const plan = { journey: { id, revision }, reviewKey, environment, start: url.href, conditions: start.conditions,
+    stop: journey.stop, steps, limits: budgets(options, previous?.limits), maxSteps: steps.length, repairDepth: 0 };
+  if (previous !== undefined) repair(plan, previous);
   return plan;
 }
 
 function main() {
   const { values, positionals } = parseArgs({
-    allowPositionals: true, options: { 'repair-of': { type: 'string' } },
+    allowPositionals: true, options: { 'repair-of': { type: 'string' }, limits: { type: 'string' } },
   });
   const [record, observations, output] = positionals;
-  if (positionals.length === 1 && !('repair-of' in values)) {
+  if (positionals.length === 1 && !Object.keys(values).length) {
     console.log(JSON.stringify(compile(read(record)), null, 2));
     return;
   }
   assert(positionals.length === 3, 'Supply the reviewed file, observation file and new output directory.');
-  const plan = compile(read(record), read(observations), 'repair-of' in values ? read(values['repair-of']) : undefined);
-  // The template is trusted. User and page strings appear only as serialized
-  // data. A replacement function also preserves literal $ replacement tokens.
-  const template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
-  const script = template.replace('/* PLAN */', () => JSON.stringify(plan, null, 2));
+  const source = values['repair-of'];
+  let prior;
+  if (source !== undefined) {
+    const bytes = readFileSync(source);
+    assert(basename(source) === hash('sha256', bytes) + '.json', 'Use the original unchanged private result.');
+    prior = JSON.parse(bytes);
+    fields(prior);
+  }
+  const plan = compile(read(record), read(observations), prior, 'limits' in values ? read(values.limits) : {});
+  const script = render(plan);
   mkdirSync(output, { mode: 0o700 });
+  // One successor per original, including concurrent proposals. Only the
+  // trusted host can choose a workspace and preserve the local receipts.
+  if (prior) {
+    try { writeFileSync(source + '.repair', hash('sha256', script), { flag: 'wx', mode: 0o600 }); }
+    catch { assert.fail('Cannot reserve another repair for this result.'); }
+  }
   writeFileSync(join(output, 'journey.spec.mjs'), script, { flag: 'wx', mode: 0o600 });
   console.log('Generated an unexecuted test. Review the actions before separately permitting a run.');
   console.log(hash('sha256', script));

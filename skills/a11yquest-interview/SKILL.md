@@ -15,6 +15,10 @@ Offer a short choice without making the author answer a settings questionnaire. 
 
 Before collecting more context, identify the actual assistant or model provider and what it receives. Before requesting an image explain that an upload goes to that provider. Offer an equivalent text prompt such as “What does the button say, and which heading is it under?” Accept a screened image or description alone. Extract just the relevant label, state and context as text. Withhold uncertain details. Never retain raw images in the draft, request credentials or send raw browser data to another model. Use named private values for account data.
 
+Before any onward transfer, follow [Screen a transfer locally](references/sharing.md). Use a separate preview for each provider and task, including an investigation or retry. If the host cannot screen and isolate the request, work locally or withhold it.
+
+Before exploring, identify each permitted visit, environment, data and low-risk action. Start with a fresh guest context. Use the [guest limits and network restrictions](../a11yquest-playwright/references/generation.md#limits-results-and-repairs). If you cannot enforce the scope, work from supplied information. Preserve the first interruption and stop on a limit. An alternative strategy cannot extend permission.
+
 ## Work out the route
 
 Before proposing a route, identify the evidence for each target and transition. **When the site is unavailable and supplied clues leave a required choice or transition unknown, ask for that one missing detail and stop.** For instance, ask for a distinguishing product name. Never choose the first item, ask for its position, invent a typical checkout flow or put a missing route into the assumptions list.

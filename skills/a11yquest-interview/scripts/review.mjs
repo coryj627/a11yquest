@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { fields, lines, route, text } from './route.mjs';
+import { screen } from './share.mjs';
 
 function checkBrief(draft) {
   fields(draft, ['mode', 'environment', 'goal', 'tasks', 'constraints', 'clues',
@@ -27,6 +28,7 @@ function checkBrief(draft) {
 
 export function preview(draft, materialOnly = false) {
   assert(typeof materialOnly === 'boolean', 'Choose a review policy.');
+  screen(draft);
   checkBrief(draft);
   const actions = route(draft.definition);
   const { start, stop } = draft.definition.journey;
