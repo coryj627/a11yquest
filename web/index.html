@@ -64,22 +64,25 @@
   </div>
 
   <template id="editor">
-    <p class="lead">Where should the test start, and what should it do?</p>
+    <p class="lead">Enter your own steps or use an example below. Use public test data only.</p>
     <form novalidate>
       <label for="url">Starting URL</label>
       <div class="field">
         <svg aria-hidden="true"><use href="#link"/></svg>
-        <input type="url" id="url" placeholder="https://ilovethunderstorms.com/" aria-describedby="urlHint" autocomplete="off" required>
+        <input type="url" id="url" aria-describedby="urlHint" autocomplete="off" required>
       </div>
-      <p id="urlHint" class="hint">Use a prepared site below. No visit until you allow a run.</p>
+      <p id="urlHint" class="hint">Use a URL from Prepared sites below. No visit until you allow a run.</p>
       <label for="brief">Steps to follow</label>
-      <p id="briefHint" class="hint">Write one action per line. Use public test data only.</p>
-      <textarea id="brief" aria-describedby="briefHint" rows="4" maxlength="4000" autocomplete="off" required
-        placeholder="1. Open the story pitch form&#10;2. Change Topic to Media request&#10;3. Choose Cancel"></textarea>
+      <p id="briefHint"><strong>Write one action per line.</strong> <span>Press <kbd>Enter</kbd> for a new line.</span></p>
+      <textarea id="brief" aria-describedby="briefHint" rows="4" maxlength="4000" autocomplete="off" required></textarea>
       <section aria-labelledby="sitesTitle" class="examples">
         <h2 id="sitesTitle">Prepared sites</h2>
-        <p class="hint">Choose an example to fill both fields.</p>
+        <p id="exampleHint" class="hint">Using an example replaces both fields. You can edit the result.</p>
         <div class="row" id="examples"></div>
+        <details>
+          <summary>Preview example steps</summary>
+          <div id="exampleSteps"></div>
+        </details>
       </section>
       <div class="actions">
         <span class="privacy"><svg aria-hidden="true"><use href="#shield"/></svg>Stays on this computer. No AI sharing.</span>
