@@ -38,7 +38,8 @@ export async function listen(handle) {
       if (!(length > 0 && length <= 32768)) return deny();
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      const operation = ['/api/visitallow', '/api/providersend'].includes(req.url) && new AbortController();
+      const operation = ['/api/visitallow', '/api/providersend', '/api/exploreallow', '/api/exploreanswer']
+        .includes(req.url) && new AbortController();
       if (operation) res.once('close', () => { if (!res.writableEnded) operation.abort(); });
       const response = await handle(req.url.slice(5), JSON.parse(Buffer.concat(chunks)), operation?.signal);
       if (req.url === '/api/download') {
@@ -54,6 +55,7 @@ export async function listen(handle) {
         { error: 'This action could not be verified. Check Saved journeys before trying again or ask your operator to check setup.' }));
     }
   });
+  server.once('close', () => handle.close?.());
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   return { server, url: 'http://127.0.0.1:' + server.address().port + '/#' + access };
 }

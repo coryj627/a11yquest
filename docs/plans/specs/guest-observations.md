@@ -23,7 +23,7 @@ The guest button requests a general inventory. For a specific decision, the host
 3. Require two consistent reads. When a specific heading or control is missing, the caller can request a bounded visibility wait of up to three seconds before reading again. A delay alone proves nothing. Mark disagreement unstable. Keep missing, unsupported and ambiguous results unresolved. No method or match grants permission to act.
 4. Call `recheck` with the earlier observation on the current authorized page. Supply the current visit ID when it changes and the preceding recheck for a dependent step. Recompute the original question from live evidence. Only a unique supported match with unchanged page, scope, headings, candidate identity, method, state, value and destination can be reused. A failed prerequisite invalidates its dependents. A new decision needs a fresh observation. No comparison mutates the prior record.
 
-The comparison ignores volatile IDs, timestamps and unrelated content. It describes differences between reads and cannot date a site change. General inventories cannot authorize reuse. The [discovery loop](unfamiliar-site-authoring.md#discovery-loop) will own the ordered action history, the final check immediately before dispatch and verification of the requested transition.
+The comparison ignores volatile IDs, timestamps and unrelated content. It describes differences between reads and cannot date a site change. General inventories cannot authorize reuse. The [discovery loop](observed-interactions.md) owns the ordered action history, the final check immediately before dispatch and verification of the requested transition.
 
 ## Verification
 

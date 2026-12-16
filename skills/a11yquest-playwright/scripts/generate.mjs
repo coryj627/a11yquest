@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
+import { consequential } from './consequential.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { selectProject, versionDirectory } from './project.mjs';
 import { checkStartingState, verify } from '../../a11yquest-interview/scripts/review.mjs';
@@ -142,6 +143,7 @@ export function render(plan) {
   // A callback preserves literal $ replacement tokens in serialized page data.
   return template.replace(/^\/\* (public|prepared) \*\/([^\n]*\n)/gm, (_, scope, line) => scope === mode ? line : '')
     .replace('/* NETWORK */', () => network)
+    .replace('/* CONSEQUENCES */', () => 'const consequential = [\n  ' + consequential.join(',\n  ') + ',\n];')
     .replace('/* PLAN */', () => JSON.stringify(plan, null, 2));
 }
 

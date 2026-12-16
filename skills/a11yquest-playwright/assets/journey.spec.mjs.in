@@ -55,11 +55,7 @@ function bindings() {
 
 // A backstop for obvious English labels, never a substitute for reviewing
 // actual effects. An unclassified step stays outside the approved prefix.
-const consequential = [
-  /\b(?:submit|send|buy|purchase|pay|delete|remove|publish|register|subscribe|unsubscribe|transfer|donate)\b/i,
-  /\b(?:place|confirm|complete|finalize|cancel)\b.*\b(?:order|payment|purchase|booking|subscription|reservation)\b/i,
-  /\b(?:order now|book now|sign up|create (?:an? )?account)\b/i,
-];
+/* CONSEQUENCES */
 
 const approved = plan.steps.flatMap(s => [s.control, s.within, s.shows, s.hides,
   s.input === 'selectOption' && { role: 'option', name: s.value }]).filter(Boolean);

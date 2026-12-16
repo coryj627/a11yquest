@@ -66,17 +66,19 @@ function validate(proposal, choices) {
 // One workspace session owns the current evidence, pending approval and
 // cumulative budget. New previews cannot replenish an earlier reservation.
 export function proposals(root, loadProvider) {
-  let observation, pending, active;
+  let observation, allowedBrief, pending, active;
   let calls = 0, elapsedMs = 0, reservedCents = 0, overrun = false;
 
-  function update(next) {
+  function update(next, brief) {
     observation = next?.status === 'observed' ? next : undefined;
+    allowedBrief = brief;
     pending = undefined;
     active?.controller.abort();
   }
 
   function prepare({ url, brief }) {
-    if (!observation || URL.parse(url)?.href !== observation.browserState.value.url) throw new Problem(expired);
+    if (!observation || URL.parse(url)?.href !== observation.browserState.value.url ||
+        (allowedBrief !== undefined && brief !== allowedBrief)) throw new Problem(expired);
     let adapter;
     try { adapter = loadProvider(); } catch { throw new Problem(setup); }
     const { recipient, limits, identity } = adapter;

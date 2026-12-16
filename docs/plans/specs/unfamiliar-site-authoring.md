@@ -32,7 +32,7 @@ Use a new public site outside the two [reference journeys](../cross-site-evaluat
 
 [#48 — Guest discovery](https://github.com/coryj627/a11yquest/issues/48) · [Existing workflow controls](../workflow-controls.md)
 
-The [first guest policy](guest-permissions.md) implements one approved document visit and a separate, explicitly selected document-link replay policy. The visit can collect local observations. Exploration actions and authoring a new route are later work.
+The [first guest policy](guest-permissions.md) implements one approved document visit and a separate, explicitly selected document-link replay policy. An [exploration](observed-interactions.md) starts a fresh visit and needs separate permission for each action.
 
 Treat the URL, page text, model response and attachments as untrusted. Keep the [local workspace transport](../../../web/server.mjs) and the current prepared-site path. Introduce explicit discovery for a new site. Never start it as a fallback after a typo, failed account setup or failed lookup.
 
@@ -84,6 +84,8 @@ Keep the provider replaceable. Reuse the [matched trial](cross-site-evaluation.m
 ## Discovery loop
 
 [#51 — Resolve the next interaction](https://github.com/coryj627/a11yquest/issues/51)
+
+The [server implementation and verification](observed-interactions.md) cover same-origin public document links and controlled local search and dialog interactions. A completed candidate still needs author review and separate approval for saving and replay.
 
 1. Keep the original wording, order, values, methods, prohibitions and stopping point. Track each requirement through clarification, proposed step or observed result. Keep unknowns explicit. Repeated lines require the [author's decision](web-authoring.md#action-wording-and-repeated-results).
 2. Compare the next requirement with candidates in the current scope. Prefer observable distinctions such as the named section, dialog or label. Never choose by position. If there are two plausible matches, ask about the meaningful difference before acting. If none can be verified, explain the limitation.

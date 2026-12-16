@@ -1,0 +1,351 @@
+import assert from 'node:assert/strict';
+import { mkdtempDisposableSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { before, after } from 'node:test';
+import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
+import { station } from '../references/evaluation/guest-v1/fixture.mjs';
+import { card } from '../references/evaluation/guest-v1/card.mjs';
+import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
+import { start, transport } from '../references/playwright/document-transport.mjs';
+import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
+import { exploration } from './exploration.mjs';
+import { workspace } from './workspace.mjs';
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(() => browser?.close());
+
+function folder(t) {
+  const dir = mkdtempDisposableSync(join(tmpdir(), 'explore-'));
+  t.after(() => dir.remove());
+  return dir.path;
+}
+
+const allow = (app, { token }) => app('exploreallow', { token });
+const answer = (app, { token }, { choice }) => app('exploreanswer', { token, choice });
+const draft = { url: start, brief: 'Open Read article' };
+
+// The operator chooses a disposable local test server. No client setting
+// can enable scripts or permit a loopback URL in the public guest browser.
+async function local(t, id, edit = brief => brief) {
+  const root = folder(t);
+  const { url, requests } = await station(t);
+  const origin = new URL(url).origin;
+  let page;
+  const api = exploration(root, {
+    environment: 'Local', onObservation() {},
+    address(input) { assert.equal(input, url); return url; },
+    async open(url, counts, signal) {
+      page = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false });
+      let closing;
+      const close = () => closing ??= page.close();
+      signal.addEventListener('abort', close, { once: true });
+      await restrictRequests(page, origin, counts);
+      await page.goto(url);
+      return { page, close, guard: {
+        arm(next) { assert.equal(new URL(next).origin, origin); },
+        confirm() { assert.equal(new URL(page.url()).origin, origin); },
+      } };
+    },
+  });
+  t.after(api.close);
+  const app = api.handle;
+  const packet = card(url, id);
+  const preview = await app('explorepreview', { url, brief: edit(packet.brief) });
+  assert.equal(preview.status, 'start');
+  assert.deepEqual(requests, []);
+  const first = await allow(app, preview);
+  return { root, app, first, url, page, requests };
+}
+
+for (const id of ['L1-link', 'L2-search', 'L4a-modal']) {
+  test(id + ' produces a grounded route with a receipt for every separate decision', async t => {
+    const { app, url, first, page, root } = await local(t, id);
+    let result = first;
+    while (result.status === 'review') {
+      const previous = result;
+      result = await allow(app, result);
+      await assert.rejects(allow(app, previous));
+    }
+    assert.equal(result.status, 'complete', result.reason + ' at ' + result.stoppedAt?.path);
+    assert.equal(page.isClosed(), true);
+    checkRoute(url, id, 'brief', result.candidate);
+    assert.equal(result.commands, result.confirmed.length + 1);
+    const record = name => JSON.parse(readFileSync(join(root, 'exploration-' + result.id, name + '.json')));
+    assert.equal(record('finished').status, 'complete');
+    const permissions = new Set([record('started').permission]);
+    for (const { path } of result.confirmed) {
+      const { permission, observation } = record(path + '-before');
+      assert(!permissions.has(permission));
+      permissions.add(permission);
+      for (const phase of ['dispatch', 'sent', 'after']) assert.equal(record(path + '-' + phase).permission, permission);
+      assert.notEqual(observation.id, record(path + '-after').observation.id);
+    }
+  });
+}
+
+async function ambiguous(t) {
+  const state = await local(t, 'L2-search', brief => brief.replace(' using its text title, not the picture', ''));
+  const { app, first } = state;
+  const question = await allow(app, await allow(app, first));
+  assert.equal(question.status, 'question');
+  assert.deepEqual(question.choices.map(c => c.step.presentation).sort(), ['image', 'text']);
+  return { ...state, question, title: question.choices.find(c => c.step.presentation === 'text') };
+}
+
+test('an answer selects the title without dispatching it or granting a second use', async t => {
+  const { app, question, title, requests, url } = await ambiguous(t);
+  const review = await answer(app, question, title);
+  assert.equal(review.status, 'review');
+  assert.equal(review.step.presentation, 'text');
+  await assert.rejects(answer(app, question, title));
+  assert.deepEqual(requests, ['/', '/results?q=crabs']);
+  const result = await allow(app, review);
+  assert.equal(result.answers.length, 1);
+  checkRoute(url, 'L2-search', 'brief', result.candidate);
+});
+
+test('a changed alternative invalidates a pending answer even at the same URL', async t => {
+  const { app, question, title, page, requests } = await ambiguous(t);
+  await page.getByRole('link', { name: /Picture/ }).evaluate(el => el.href = '/dunes');
+  const result = await answer(app, question, title);
+  assert.equal(result.reason, 'changed');
+  assert.deepEqual(result.answers, []);
+  assert.deepEqual(requests, ['/', '/results?q=crabs']);
+});
+
+test('direct navigation cannot substitute for dispatching the requested link', async t => {
+  const { app, first, page } = await local(t, 'L1-link');
+  await page.goto(first.step.url);
+  const result = await allow(app, first);
+  assert.equal(result.reason, 'changed');
+  assert.equal(result.commands, 1);
+  assert.equal(result.candidate, undefined);
+});
+
+test('substituting the control stops before dispatch and preserves all remaining work', async t => {
+  const { app, first, page } = await local(t, 'L4a-modal');
+  await page.getByRole('button', { name: 'Explore' }).evaluate(el => el.textContent = 'Browse');
+  const result = await allow(app, first);
+  assert.equal(result.reason, 'changed');
+  assert.equal(result.commands, 1);
+  assert.equal(result.stoppedAt.name, 'Explore');
+  assert.deepEqual(result.unreached.map(a => a.name), ['Walks', 'Walk options', 'Pace', 'Cancel']);
+  assert.deepEqual(await app('explorestatus', { id: result.id }), result);
+});
+
+test('a real change is required before Cancel and must still hold at dispatch', async t => {
+  const { app, first, page } = await local(t, 'L4a-modal');
+  let step = first;
+  for (let i = 0; i < 4; i++) step = await allow(app, step);
+  assert.equal(step.step.control.name, 'Cancel');
+  await page.getByRole('combobox').selectOption('Steady');
+  const result = await allow(app, step);
+  assert.equal(result.reason, 'changed');
+  assert.equal(result.commands, 5);
+  assert.equal(result.stoppedAt.kind, 'cancel');
+});
+
+test('the workspace separates guest visits, approvals and the first unknown route', async t => {
+  const net = transport(t.mock);
+  const root = folder(t);
+  await assert.rejects(workspace(root)('explorepreview', draft), /disabled/);
+  const app = workspace(root, { allowDiscovery: true });
+  await assert.rejects(app('explorepreview', { ...draft, url: 'http://127.0.0.1/' }));
+  const visit = await app('visitpreview', { url: start });
+  const initial = await app('explorepreview', draft);
+  await assert.rejects(app('visitallow', { token: visit.token, url: start }));
+  await assert.rejects(allow(app, visit));
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(readdirSync(root), []);
+  const next = await allow(app, initial);
+  assert.deepEqual(net.requests, ['/']);
+  assert.equal(next.step.url, start + 'article');
+  const result = await allow(app, next);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.confirmed[0].shows.name, 'Article');
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('a disconnected request stops exploration without repeating the guest request', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const initial = await app('explorepreview', draft);
+  const cancel = new AbortController();
+  net.onLookup = () => cancel.abort();
+  const result = await app('exploreallow', { token: initial.token }, cancel.signal);
+  assert.equal(result.reason, 'cancelled');
+  assert.deepEqual(net.requests, []);
+  assert.equal((await app('explorestatus', { id: initial.id })).reason, 'cancelled');
+});
+
+test('unrecognized restrictions and contradictory instructions withhold permission', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const preview = await app('explorepreview', { ...draft, brief: draft.brief + '. Never follow any links.' });
+  assert.equal((await allow(app, preview)).reason, 'permission');
+  await assert.rejects(app('explorepreview', { ...draft, brief: '1.' }), e => e.field === 'brief');
+  assert.deepEqual(net.lookups, []);
+  const review = await app('explorepreview', { ...draft, brief: draft.brief + ' using its title, not the title' });
+  assert.equal((await allow(app, review)).reason, 'wording');
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('a missing option cannot cause a selection or fall through to Cancel', async t => {
+  const { app, first } = await local(t, 'L4a-modal', brief => brief.replace('Gentle', 'Unlisted'));
+  let current = first;
+  while (current.status === 'review') current = await allow(app, current);
+  assert.equal(current.reason, 'changed');
+  assert.equal(current.commands, 4);
+  assert.equal(current.uncertain, false);
+  assert.equal(current.stoppedAt.value, 'Unlisted');
+  assert.deepEqual(current.unreached.map(action => action.name), ['Cancel']);
+});
+
+test('title and image with identical names and addresses still require a real choice', async t => {
+  const net = transport(t.mock);
+  net.body += '<a href="/article"><svg role="img" aria-label="Read article"></svg></a>';
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const question = await allow(app, await app('explorepreview', draft));
+  assert.equal(question.status, 'question');
+  const title = question.choices.find(item => item.step.presentation === 'text');
+  const review = await answer(app, question, title);
+  assert.deepEqual(net.requests, ['/']);
+  const result = await allow(app, review);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.confirmed[0].presentation, 'text');
+  assert.deepEqual(net.requests, ['/', '/article']);
+});
+
+test('moving the required link out of the named menu is not a valid substitute', async t => {
+  const { app, first, page, requests } = await local(t, 'L4a-modal');
+  const review = await allow(app, first);
+  await page.getByRole('link', { name: 'Walks' }).evaluate(el => document.body.append(el));
+  const result = await allow(app, review);
+  assert.equal(result.reason, 'changed');
+  assert.deepEqual(requests, ['/']);
+});
+
+test('Cancel must return to the original parent view as well as close the named dialog', async t => {
+  const { app, first, page } = await local(t, 'L4a-modal');
+  let review = first;
+  for (let i = 0; i < 4; i++) review = await allow(app, review);
+  await page.getByRole('button', { name: 'Cancel' }).evaluate(el => {
+    el.addEventListener('click', () => document.querySelector('h1').textContent = 'Something else');
+  });
+  const result = await allow(app, review);
+  assert.equal(result.reason, 'unconfirmed');
+  assert.equal(result.stoppedAt.kind, 'cancel');
+  assert.equal(result.confirmed.length, 4);
+  assert.equal(result.candidate, undefined);
+});
+
+test('the reviewed step cannot be replaced or extended by client data', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const review = await allow(app, await app('explorepreview', draft));
+  const result = await app('exploreallow', { token: review.token, url: start + 'article', input: 'goto' });
+  assert.equal(result.reason, 'permission');
+  await assert.rejects(allow(app, review));
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('expiration ends the original visit without a new request', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const review = await allow(app, await app('explorepreview', draft));
+  t.mock.method(Date, 'now', () => review.until);
+  const result = await allow(app, review);
+  assert.equal(result.reason, 'expired');
+  assert.equal(result.uncertain, false);
+  await assert.rejects(allow(app, review));
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('cancelling an in-flight navigation keeps the first interruption and never retries', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const review = await allow(app, await app('explorepreview', { url: start, brief: 'Open Read article\nOpen More' }));
+  const started = Promise.withResolvers();
+  net.hold = started.resolve;
+  const pending = allow(app, review);
+  await started.promise;
+  await assert.rejects(allow(app, review));
+  assert.equal((await app('explorestop', { token: review.token })).status, 'stopping');
+  const result = await pending;
+  assert.equal(result.reason, 'cancelled');
+  assert.equal(result.uncertain, true);
+  assert.equal(result.stoppedAt.name, 'Read article');
+  assert.equal(result.unreached[0].name, 'More');
+  await assert.rejects(allow(app, review));
+  assert.deepEqual(net.requests, ['/', '/article']);
+});
+
+test('the same destination with a contradictory heading cannot confirm an action', async t => {
+  const net = transport(t.mock);
+  net.body = '<h1>Home</h1><a href="/pools">Tide pools</a>';
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const review = await allow(app, await app('explorepreview', { url: start, brief: 'Open Tide pools' }));
+  net.body = '<h1>Not Tide pools</h1>';
+  const result = await allow(app, review);
+  assert.equal(result.reason, 'unconfirmed');
+  assert.equal(result.uncertain, true);
+  assert.deepEqual(result.confirmed, []);
+  assert.equal(result.candidate, undefined);
+  assert.deepEqual(net.requests, ['/', '/pools']);
+});
+
+test('unknown, missing, indistinguishable and unsafe controls never dispatch', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  for (const [brief, html, reason] of [
+    ['Look around', '', 'wording'],
+    ['Open Other', '', 'missing'],
+    ['Open News', '<a href="/abc">News</a><a href="/xyz">News</a>', 'indistinguishable'],
+    ['Open Apply', '<a href="/apply">Apply</a>', 'permission'],
+    ['Open Welcome', '<a href="/delete">Welcome</a>', 'permission'],
+    ['Open News', '<a href="https://another.org/">News</a>', 'unsupported'],
+    ['Open Options', '<button type="button">Options</button>', 'unsupported'],
+    ['Open News. Never open News.', '<a href="/news">News</a>', 'permission'],
+  ]) {
+    net.body = '<h1>Home</h1>' + html;
+    const result = await allow(app, await app('explorepreview', { url: start, brief }));
+    assert.equal(result.reason, reason, brief);
+    assert.equal(result.commands, 1);
+    assert.equal(result.candidate, undefined);
+  }
+  assert(net.requests.every(path => path === '/'));
+});
+
+test('an unsupported stopping point or later action cannot become silent completion', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  for (const brief of ['Open Read article. Stop on the payment screen.',
+    'Open Read article. Stop when the article opens. Open More.']) {
+    const preview = await app('explorepreview', { url: start, brief });
+    assert.equal(preview.problem, 'stop');
+    assert.equal((await allow(app, preview)).reason, 'stop');
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('repeated lines require an answer and cannot override the loop limit', async t => {
+  const net = transport(t.mock);
+  net.onRequest = () => {
+    net.body = net.requests.at(-1) === '/' ? '<h1>Home</h1><a href="/other">Other</a>'
+      : '<h1>Other</h1><a href="/">Home</a>';
+  };
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const brief = '1. Open Other\n2. Open Home\n3. Open Other\n4. Open Home\n5. Open Other';
+  let current = await app('explorepreview', { url: start, brief });
+  while (['start', 'review', 'question'].includes(current.status)) {
+    current = current.status === 'question' ? await answer(app, current, current.choices[0]) : await allow(app, current);
+  }
+  assert.equal(current.reason, 'limit');
+  assert.equal(current.confirmed.length, 4);
+  assert.equal(current.answers.length, 2);
+  assert.equal(current.stoppedAt.line, 5);
+  assert.deepEqual(net.requests, ['/', '/other', '/', '/other', '/']);
+});

@@ -6,7 +6,7 @@
 
 The local app can check whether one public HTML document opens. Review the starting address and the [local observation](guest-observations.md) the app proposes to keep. The browser cannot act on the brief. The editor receives a page or dialog summary with counts, or a notice that the view was unavailable. Page text, cookies and session state stay out of the editor. Success establishes only that the page opened under these restrictions.
 
-The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. Proposing actions and saving newly discovered routes remain separate deliverables.
+The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. The [exploration workflow](observed-interactions.md) uses this same network boundary in a separate visit and requires a new decision for each link.
 
 ## One decision per visit
 
