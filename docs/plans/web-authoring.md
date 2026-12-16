@@ -52,3 +52,9 @@ node --test web/*.test.mjs references/interview/*.test.mjs references/playwright
 - The first live Playwright visits completed both examples. Guidepup Virtual completed the catalog. The first pitch reader visit lost its record. A separate diagnostic reproduced an unfinished image request during shutdown. The corrected runner closes pages and drains intercepted requests before disposing of the context.
 - On fresh verification both Playwright journeys completed again. Guidepup Virtual completed the catalog in 20 commands. The pitch reader used 20 commands and confirmed only opening the dialog. It reached the option but could not verify the changed selection. Cancel remained unreached. No site defect is inferred. No native reader was run.
 - A synthetic account test checked that review made no request, one permission produced one sign-in and a visit, and no credential value or binding path entered the export. A separate extracted guest archive matched its preview and ran a one-step local journey with a fresh dependency install. The first offline install lacked a cached package. Fetching locked dependencies resolved it.
+
+## Generated journey IDs
+
+[Issue #34](https://github.com/coryj627/a11yquest/issues/34) arose during preparation for [#17](https://github.com/coryj627/a11yquest/issues/17). An export failed once and succeeded on retry. A deterministic reproduction showed that a fresh ID with thirteen consecutive digits could trigger the sensitive-number check at preview or export revalidation. The failing random value from the first run was not captured.
+
+New IDs separate the two halves with a letter. Existing IDs remain readable. The [regression test](../../web/workspace.test.mjs) forces all-decimal random output through preview, save, restart and export, reopens an older record and checks that the same digits in an author brief are still withheld.
