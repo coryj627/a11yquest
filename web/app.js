@@ -170,21 +170,23 @@ function editor(input = {}, initial = false) {
     const check = button('Review a guest visit', () => {
       const current = draft();
       observedUrl = undefined;
+      updateAddressActions();
       request('visitpreview', { url: current.url }, choice => reviewVisit(current, choice));
     });
     const suggest = button('Review AI request', () => reviewProvider(draft()));
-    brief.after(suggest);
-    check.setAttribute('aria-describedby', hint.id);
-    hint.after(check);
-    url.oninput = () => {
+    function updateAddressActions() {
       const address = URL.parse(url.value);
       suggest.hidden = !observedUrl || address?.href !== observedUrl;
       check.hidden = !url.value || prepared.some(site => site.url === address?.href);
       hint.textContent = check.hidden
         ? 'Use a prepared site to make a plan. Enter a new public HTTPS address to check one page.'
         : 'You can check this page as a guest. No visit until you allow it. Only prepared sites support journey plans.';
-    };
-    url.oninput();
+    }
+    url.oninput = updateAddressActions;
+    updateAddressActions();
+    brief.after(suggest);
+    check.setAttribute('aria-describedby', hint.id);
+    hint.after(check);
   }
   for (const site of prepared) {
     const option = button('Use ' + site.name + ' example', () => {

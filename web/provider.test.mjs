@@ -314,8 +314,13 @@ test('keyboard review, refusal, failure, success and cancellation preserve the d
     return page.locator('details[open] pre').textContent();
   };
   await page.goto(url);
-  await page.getByLabel('Starting URL').fill(draft.url);
+  const address = page.getByLabel('Starting URL');
+  const suggest = button('Review AI request');
+  await expect(address).toBeVisible();
+  await expect(suggest).toBeHidden();
+  await address.fill(draft.url);
   await brief.fill(draft.brief);
+  await expect(suggest).toBeHidden();
   await press('Review a guest visit');
   await press('Allow one guest visit');
   await expect(heading('The page opened')).toBeFocused();
@@ -355,7 +360,22 @@ test('keyboard review, refusal, failure, success and cancellation preserve the d
   await expect(heading('Request stopped')).toBeFocused();
   await press('Return to your draft');
   await expect(brief).toHaveValue(draft.brief);
-  await expect(page.getByLabel('Starting URL')).toHaveValue(draft.url);
+  await expect(address).toHaveValue(draft.url);
+  await expect(suggest).toBeVisible();
+  await address.fill(draft.url + 'another');
+  await expect(suggest).toBeHidden();
+  await address.fill(draft.url);
+  await expect(suggest).toBeVisible();
+  await page.route('**/api/visitpreview', route => route.fulfill({
+    status: 400, json: { error: 'Cannot start a new visit.' },
+  }), { times: 1 });
+  await press('Review a guest visit');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(suggest).toBeHidden();
+  await press('Review a guest visit');
+  await press('Return without visiting');
+  await expect(brief).toHaveValue(draft.brief);
+  await expect(suggest).toBeHidden();
   assert.equal(api.requests.length, 3);
   assert.deepEqual(net.requests, ['/']);
 });
