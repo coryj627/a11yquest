@@ -10,9 +10,26 @@ Open the private link from your operator in a browser on the prepared computer. 
 2. **Review plan.** Check the starting point, each control, the result to observe, where to stop and what to avoid. Approval saves the version locally. You can leave now and return later.
 3. **Run journey.** Decide separately whether to allow one Playwright visit. The website can record activity. An account visit also sends the prepared test credentials to the configured site. Consequential actions require their own approval and are unavailable in this interface. You can skip execution and export an unexecuted version.
 4. **Results.** Check confirmed actions, the first unconfirmed action and any remaining steps. When a reader route is available after a completed browser run, review and allow one separate Guidepup Virtual visit. A later attempt never replaces the original. To revise, change “Media request” to “Product question”, review the differences and save the new version. No permission carries over.
-5. **Export.** Review the route, sample data, file list and omissions. Download only if the contents are suitable for the recipient. Keep the private link, original evidence and credentials to yourself. The recipient starts with `README.txt` in a new folder.
+5. **Export.** Choose **Review export**. Check the ZIP filename, route, sample data, files and omissions. Choose **Download journey ZIP** only if the contents are suitable for the recipient. This saves one revision. You decide whether to share it.
 
 Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow keys to choose a radio option. The skip link takes you to the current heading. A field error links back to the field. **Previous errors** retains messages for this page session. Saved run interruptions remain with their revision after restart.
+
+## Share one revision
+
+For example, `story-pitch-revision-2-a1b2c3d4e5.zip` is the second version of a story pitch. A book journey starts with `book-search`. The short code at the end stays the same when you revise a journey. Use it to distinguish two journeys with the same name and revision number.
+
+1. Match the file in Downloads to the name on the review screen. A browser may add a number in parentheses for a repeated download. Look for the number after `revision-` to find the version. If you're unsure, return to **Saved journeys** and check the steps and ZIP filename again.
+2. Share only the reviewed ZIP. Keep the private link, original evidence and credentials to yourself. A teammate can compare the file with **ZIP checksum (SHA-256)** from the preview if needed.
+3. The recipient should confirm the source and extract into a fresh folder. On macOS, double-click the ZIP in Finder. On Windows, choose **Extract All** in File Explorer. Open `README.txt` for the route, stopping point and replay instructions. Each visit needs separate permission.
+4. If included, `native-reference/README.md` covers VoiceOver and NVDA on prepared desktops. The folder is already extracted. Run `node revisions.js` from inside it to verify the reference files before installation. Its revision numbers and previous results belong to the reference alone.
+
+### ZIP verification
+
+For [#38](https://github.com/coryj627/a11yquest/issues/38), one author first chose a different journey using filenames alone. On a fresh set with a typed response, the author identified the revised story pitch without opening the files. This leaves first-choice recognition uncertain.
+
+The [browser test](../../web/browser.test.mjs) checks the accessible button description, suggested name, response headers, download status and SHA-256 against the preview. With the file list and checksum both closed and both open, the preview fit at widths of 320 and 1,280 CSS pixels. axe-core 4.14.1 reported no violations under the selected A, AA and best-practice checks in those four views.
+
+Two pitch revisions and a book journey extracted with macOS `ditto` and Windows 11 `Expand-Archive`. The checksums and file lists matched all three previews on both systems. Both native reference verifiers succeeded on each platform. No native reader ran. A separate guest ZIP with a clean dependency install refused replay without permission and completed one authorized Playwright visit to a local test page.
 
 ## Examples and steps at high zoom
 
@@ -48,7 +65,7 @@ The host matches whole instructions to screened observations for prepared sites.
 
 | Prepared task | Browser and reader availability |
 |---|---|
-| Story pitch | Open the dialog, change Topic to Media request, Product question or Sponsorship, then use Cancel. The complete route has a virtual strategy. Media request and Product question include the matching [verified native reference](ilts-04-export.md) as a separate archive. |
+| Story pitch | Open the dialog, change Topic to Media request, Product question or Sponsorship, then use Cancel. The complete route has a virtual strategy. Media request and Product question include the matching [verified native reference](ilts-04-export.md) in the `native-reference` folder. |
 | Book search | Open Travel, then follow the text title for A Year in Provence. Browser and virtual execution are available. No native artifact is available. |
 | Additional prepared sites | Playwright uses the supplied controls and observations. The reference reader scripts cannot be assigned to unrelated tasks. |
 
@@ -56,7 +73,9 @@ Authors can stop after an earlier prepared action by ending the brief there. A p
 
 ## Operator setup
 
-Use Node.js 24.19 or later, npm and a system `tar` supporting ustar. From the checkout root run the following once. Installation needs package and browser access unless these are already cached.
+Use Node.js 24.19 or later and npm. Check `tar --version` on the host. System bsdtar on macOS and Windows 11 writes ZIP directly. **GNU tar hosts also require Info-ZIP**. Check that `zip -v` works in the shell that starts the app. If an export reports a missing tool, install it and review the export again. The saved revision remains available. The tests use `unzip` outside Windows.
+
+From the checkout root run the following once. Installation needs package and browser access unless these are already cached.
 
 ```sh
 npm ci --prefix references/ilts-04 --ignore-scripts
@@ -72,7 +91,7 @@ Start the local host with `node web/server.mjs`. Open the printed link on this c
 Run the following from the root after setup. The tests use local fixtures and the pinned browser.
 
 ```sh
-node --test web/*.test.mjs references/interview/*.test.mjs references/playwright/*.test.mjs references/evaluation/*.test.mjs references/ilts-04/*.test.js references/ilts-04/export/*.test.js
+node --test web/*.test.mjs references/author-study/*.test.mjs references/interview/*.test.mjs references/playwright/*.test.mjs references/evaluation/*.test.mjs references/ilts-04/*.test.js references/ilts-04/export/*.test.js
 ```
 
 - The keyboard test at 320 CSS pixels with forced colors covers validation, clarification, separate approval, a real loopback visit, revision, download, saved history, Help and focus return. Guidepup Virtual discovered the authoring heading, fields and review button. The tests caught a duplicate icon/dialog ID and loss of focus on closing history. Both were corrected.

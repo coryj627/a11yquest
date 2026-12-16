@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { hash } from 'node:crypto';
 import { mkdtempDisposableSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gunzipSync } from 'node:zlib';
 import { chromium, expect } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { serve } from './server.mjs';
 import { sites } from './sites.mjs';
@@ -21,7 +22,7 @@ test('keyboard authoring, real execution, revision, history and download at narr
   });
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
   t.after(() => fixture.close());
-  const site = { name: 'Test topics', url: 'http://127.0.0.1:' + fixture.address().port + '/',
+  const site = { name: 'Test topics', exportLabel: 'test-topics', url: 'http://127.0.0.1:' + fixture.address().port + '/',
     example: ['Change Topic'], forbid: ['Submit a pitch'],
     actions: ['Media', 'Product'].map(value => ({ id: 'topic', action: 'Change selection', value,
       label: 'Choose ' + value, control: { role: 'combobox', name: 'Topic' }, outcome: 'Topic changes.' })) };
@@ -88,12 +89,25 @@ test('keyboard authoring, real execution, revision, history and download at narr
   await title('Journey results');
   await activate('Review export');
   await title('Review your export');
+  const filename = await page.locator('#downloadName').innerText();
+  assert.match(filename, /^test-topics-revision-2-[a-f0-9]{10}\.zip$/);
+  await expect(button('Download journey ZIP')).toHaveAccessibleDescription(filename);
+  const checksum = await page.locator('details code').textContent();
   const ready = page.waitForEvent('download');
-  await activate('Download journey');
+  const response = page.waitForResponse('**/api/download');
+  await activate('Download journey ZIP');
   const downloaded = await ready;
-  const bytes = gunzipSync(readFileSync(await downloaded.path()));
-  assert.ok(!bytes.includes('Choose Product'));
-  assert.ok(bytes.includes('"value": "Product"'));
+  const headers = (await response).headers();
+  assert.equal(headers['content-type'], 'application/zip');
+  assert.equal(headers['content-disposition'], 'attachment; filename="' + filename + '"');
+  assert.equal(downloaded.suggestedFilename(), filename);
+  const path = await downloaded.path();
+  assert.equal(hash('sha256', readFileSync(path)), checksum);
+  const contents = process.platform === 'win32'
+    ? execFileSync('tar', ['-xOf', path]) : execFileSync('unzip', ['-p', path]);
+  assert.ok(!contents.includes('Choose Product'));
+  assert.ok(contents.includes('"value": "Product"'));
+  await expect(page.getByRole('status')).toContainText(filename);
   assert.equal(visits, 1);
   await activate('Saved journeys');
   await expect(page.getByRole('dialog')).toBeVisible();

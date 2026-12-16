@@ -54,7 +54,7 @@ function observer(task, record) {
         releases.add(result.download);
         return 'revisionPreview';
       case 'download':
-        return releases.delete(data.token) && Buffer.isBuffer(result) && result.length ? 'revisionReleased' : 'otherRelease';
+        return releases.delete(data.token) && Buffer.isBuffer(result.bytes) && result.bytes.length ? 'revisionReleased' : 'otherRelease';
       default: return 'other';
     }
   }

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 const examples = JSON.parse(readFileSync(new URL('../references/evaluation/briefs.json', import.meta.url)));
 const dialog = { role: 'dialog', name: 'Pitch a storm story' };
 export const pitch = {
+  exportLabel: 'story-pitch',
   name: 'Story pitch', url: 'https://ilovethunderstorms.com/', forbid: ['Submit a pitch'],
   example: examples.pitch.tasks,
   actions: [
@@ -20,6 +21,7 @@ export const pitch = {
 };
 
 const catalog = {
+  exportLabel: 'book-search',
   name: 'Book search', url: 'https://books.toscrape.com/', forbid: ['Add anything to the basket'],
   example: ['Open Travel', 'Follow the title link for A Year in Provence'],
   actions: [
