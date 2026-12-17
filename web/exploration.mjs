@@ -7,6 +7,7 @@ import { Problem } from './author.mjs';
 import { observe } from './observations.mjs';
 import { proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep, dispatch, verifyTransition } from './interaction.mjs';
+import { actionText } from './guided.js';
 
 const expired = 'This decision is no longer available. Review the current step.';
 const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 };
@@ -142,10 +143,14 @@ export function exploration(root, { address, open, environment, onObservation, o
         a.wording.toLowerCase() === intent.wording.toLowerCase() && (a.kind === intent.kind || a.line !== intent.line));
       if (!answer && (choices.length > 1 || repeat)) {
         const question = repeat && choices.length === 1 ? 'Repeat this action?' : 'Which control did you mean?';
-        // A provider can see only the alternatives for this one clause.
-        onObservation({ status: 'observed', browserState: {
-          value: { url: decision.url, scope, controls: options },
-        } }, intent.wording);
+        // Keep the question's evidence separate from the rest of the visit.
+        // Never carry a field value or a destination over from a prior step.
+        onObservation({
+          status: 'observed',
+          browserState: { value: { url: decision.url, scope, headings: decision.headings, controls: options } },
+          lastConfirmed: previous?.input === 'click' ? actionText(previous) : undefined,
+          constraints: [route.stop, ...route.forbid.map(rule => 'Prohibited action — ' + rule)].filter(Boolean),
+        }, intent.wording);
         return offer({ status: 'question', question, page: decision.url, pageName, scope, wording: intent.wording,
           choices: choices.map(step => ({ choice: randomUUID(), step })) }, decision);
       }
