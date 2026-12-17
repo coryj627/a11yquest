@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
 import { consequential } from './consequential.mjs';
 import { publicAddress } from './public-guest.mjs';
+import { discoveredTarget, prepareAction, verifyDiscovered } from './discovered.mjs';
 import { selectProject, versionDirectory } from './project.mjs';
 import { checkStartingState, verify } from '../../a11yquest-interview/scripts/review.mjs';
 import { screen } from '../../a11yquest-interview/scripts/share.mjs';
@@ -140,8 +141,15 @@ export function render(plan) {
     validateGuest(plan);
     network += '\n' + readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
   }
+  const discovered = plan.discovered === 1;
+  if (discovered) {
+    assert(mode === 'public' || (plan.environment === 'Local' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(plan.start)));
+    network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
+  }
   // A callback preserves literal $ replacement tokens in serialized page data.
   return template.replace(/^\/\* (public|prepared) \*\/([^\n]*\n)/gm, (_, scope, line) => scope === mode ? line : '')
+    .replace(/^\/\* (discovered|standard) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+      (scope === 'discovered') === discovered ? line : '')
     .replace('/* NETWORK */', () => network)
     .replace('/* CONSEQUENCES */', () => 'const consequential = [\n  ' + consequential.join(',\n  ') + ',\n];')
     .replace('/* PLAN */', () => JSON.stringify(plan, null, 2));

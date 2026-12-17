@@ -1,15 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
+import { discoveredTarget, prepareAction } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 
 const timeout = 3000;
 function locate(page, step) {
-  const target = byRole(step.within ? byRole(page, step.within) : page, step.control);
-  // A cover and title can have the very same accessible name and URL.
-  const image = page.locator('img, svg, [role=img]');
-  if (step.presentation === 'image') return target.filter({ has: image });
-  if (step.presentation === 'text') return target.filter({ hasNot: image });
-  return target;
+  return discoveredTarget(page, step.within ? byRole(page, step.within) : page, step, byRole);
 }
 const heading = state => state.headings.filter(h => h.level === 1);
 
@@ -33,33 +29,15 @@ export async function dispatch({ page, guard }, step, previous, signal, record) 
   if (previous?.value !== undefined) await verifyValue(page, previous);
   if (step.shows) requireEvidence(await byRole(page, step.shows).count() === 0);
   if (step.hides) requireEvidence(await byRole(page, step.hides).isVisible());
-  const target = locate(page, step);
-  requireEvidence(await target.count() === 1);
-  const element = await target.elementHandle({ timeout });
+  const action = await prepareAction(page, locate(page, step), step);
   try {
-    requireEvidence(await element.isVisible() && await element.isEnabled());
-    if (step.input === 'selectOption') {
-      const option = target.getByRole('option', { name: step.value, exact: true });
-      requireEvidence(await option.count() === 1 && await option.isEnabled());
-      requireEvidence(await option.evaluate((el, value) =>
-        el.label === value && el.value === value && !el.selected, step.value, { timeout }));
-    }
-    requireEvidence(await element.evaluate((el, action) => {
-      if (action.input === 'fill') return ['search', 'text', 'textarea'].includes(el.type) && !el.readOnly && el.value === '';
-      if (action.input === 'selectOption') return el.localName === 'select' && !el.multiple;
-      if (action.control.role === 'button') return el.type === 'button';
-      return el.localName === 'a' && el.href === action.url && !el.hasAttribute('download') &&
-        !el.hasAttribute('ping') && (!el.target || el.target === '_self');
-    }, step));
     signal.throwIfAborted();
     guard.confirm();
     if (step.url) guard.arm(step.url);
     record('dispatch');
-    if (step.input === 'fill') await element.fill(step.value, { timeout });
-    else if (step.input === 'selectOption') await element.selectOption({ label: step.value }, { timeout });
-    else await element.click({ timeout });
+    await action.act();
     record('sent');
-  } finally { await element.dispose(); }
+  } finally { await action.dispose(); }
 }
 
 export async function verifyTransition({ page, guard }, step, options) {

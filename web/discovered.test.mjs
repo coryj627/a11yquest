@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { home, start, transport } from '../references/playwright/document-transport.mjs';
+import { run } from './artifacts.mjs';
+import { sites } from './sites.mjs';
+import { workspace } from './workspace.mjs';
+
+const draft = { url: start, brief: 'Open Read article\nThe Article heading appears\nStop when the article opens.\nNever submit.' };
+const image = '<a href="/article"><svg role="img" aria-label="Read article"></svg></a>';
+const approve = (app, review) => app('approve', { token: review.approve });
+const record = root => join(root, readdirSync(root).find(file => file.startsWith('d-')));
+
+function setup(t) {
+  const net = transport(t.mock);
+  net.body = home + image + '<h2>Article</h2>';
+  const temp = mkdtempDisposableSync(join(tmpdir(), 'discovered-'));
+  t.after(() => temp.remove());
+  const root = temp.path;
+  const app = workspace(root, { allowDiscovery: true });
+  t.after(app.close);
+  async function review() {
+    const visit = await app('explorepreview', draft);
+    const question = await app('exploreallow', { token: visit.token });
+    const title = question.choices.find(choice => choice.step.presentation === 'text');
+    const next = await app('exploreanswer', { token: question.token, choice: title.choice });
+    const repeat = await app('exploreallow', { token: next.token });
+    const result = await app('exploreanswer', { token: repeat.token, choice: repeat.choices[0].choice });
+    assert.equal(result.status, 'complete');
+    assert.ok(result.approve);
+    return result;
+  }
+  return { net, app, review, root };
+}
+
+test('saving the exact current review is independent of visit, run and provider permissions', async t => {
+  const { app, net, review, root } = setup(t);
+  const previous = await review();
+  assert.equal((await app('explorestatus', { id: previous.id })).approve, previous.approve);
+  const current = await review();
+  await assert.rejects(approve(app, previous), /expired/);
+  await assert.rejects(app('run', { token: current.approve }), /expired/);
+  await assert.rejects(app('approve', { token: current.approve, steps: [] }), /expired/);
+  await assert.rejects(approve(app, current), /expired/);
+  const cancelled = await review();
+  await app('explorestop', { id: cancelled.id });
+  await assert.rejects(approve(app, cancelled), /expired/);
+  const final = await review();
+  const count = net.lookups.length;
+  assert.deepEqual((await app('home')).saved, []);
+  const saved = await approve(app, final);
+  assert.deepEqual(saved.attempts, []);
+  assert.equal(saved.virtual, undefined);
+  assert.equal((await app('explorestatus', { id: final.id })).approve, undefined);
+  await assert.rejects(approve(app, final), /expired/);
+  const offline = workspace(root, { prepared: [] });
+  const opened = await offline('open', { key: saved.key });
+  assert.equal(opened.discovered, true);
+  assert.deepEqual(opened.steps, saved.steps);
+  assert.equal(opened.steps.length, 1);
+  assert.match(opened.steps[0].instruction, /text link/);
+  assert.deepEqual(opened.forbid, ['Submit']);
+  assert.equal(opened.clarifications.length, 2);
+  assert.equal(opened.source, undefined);
+  assert.equal(opened.observations, undefined);
+  assert.ok(opened.run);
+  await assert.rejects(offline('run', { token: saved.run }), /expired/);
+  await assert.rejects(offline('run', { token: opened.run, target: 'reader' }), /expired/);
+  await assert.rejects(offline('export', { key: saved.key }), /unavailable/);
+  await assert.rejects(app('preview', { url: sites[0].url, brief: sites[0].example.join('\n'), source: saved.key }), /separate/);
+  assert.equal(net.lookups.length, count);
+});
+
+test('receipt changes before save and after reopening prevent approval or dispatch, even with a current ticket', async t => {
+  const { app, net, review, root } = setup(t);
+  const first = await review();
+  const receipt = result => join(root, 'exploration-' + result.id, 'step-1-before.json');
+  writeFileSync(receipt(first), '{}');
+  await assert.rejects(approve(app, first), /could not be verified/);
+  assert.deepEqual((await app('home')).saved, []);
+  const second = await review();
+  const saved = await approve(app, second);
+  const before = readFileSync(receipt(second));
+  const file = record(root);
+  const original = readFileSync(file);
+  const count = net.lookups.length;
+  writeFileSync(receipt(second), before + '\n');
+  await assert.rejects(app('run', { token: saved.run }), /could not be verified/);
+  const blocked = await workspace(root)('open', { key: saved.key });
+  assert.match(blocked.blocked, /separate review/);
+  assert.equal(blocked.run, undefined);
+  assert.deepEqual(blocked.tasks, saved.tasks);
+  assert.deepEqual(readFileSync(file), original);
+  writeFileSync(receipt(second), before);
+  const reopened = await app('open', { key: saved.key });
+  assert.ok(reopened.run);
+  writeFileSync(file, '{}');
+  await assert.rejects(app('run', { token: reopened.run }), /could not be verified/);
+  assert.equal((await workspace(root)('open', { key: saved.key })).run, undefined);
+  assert.deepEqual(readdirSync(join(root, saved.key)), []);
+  assert.equal(net.lookups.length, count);
+});
+
+test('recomputing the outer file hash cannot change the approved observations, endpoint, limits or source', async t => {
+  const { app, review, root, net } = setup(t);
+  const { key } = await approve(app, await review());
+  const original = record(root);
+  const bytes = readFileSync(original);
+  const count = net.lookups.length;
+  // A later catalog entry with the same URL must never supply missing data.
+  const prepared = [{ ...sites[0], url: start }];
+  for (const mutate of [
+    r => r.observations.pop(), r => r.observations.push(r.observations[0]),
+    r => r.observations[0].path = 'step-2', r => r.observations[0].control.name = 'Other',
+    r => r.observations[0].shows.name = 'Welcome', r => r.observations[0].url = start + 'other',
+    r => r.checks[0].presentation = 'image', r => r.plan.steps[0].input = 'press',
+    r => r.plan.steps[0].shows.name = 'Welcome', r => r.plan.stop.forbid = [],
+    r => r.draft.definition.journey.stop.after = 'other', r => r.source.limits.commands++,
+    r => delete r.source, r => r.source.version++, r => delete r.plan.guestPolicy,
+    r => r.reader = 'pitch', r => r.digest = 'stale', r => r.reviewed.review.key = 'stale',
+  ]) {
+    const changed = JSON.parse(bytes);
+    mutate(changed);
+    const body = JSON.stringify(changed);
+    const path = join(root, 'd-' + key + '-' + hash('sha256', body) + '.json');
+    renameSync(original, path);
+    writeFileSync(path, body);
+    const result = await workspace(root, { prepared })('open', { key });
+    assert.ok(result.blocked, mutate.toString());
+    assert.equal(result.run, undefined);
+    assert.equal(result.virtual, undefined);
+    renameSync(path, original);
+    writeFileSync(original, bytes);
+  }
+  assert.ok((await workspace(root, { prepared })('open', { key })).run);
+  assert.equal(net.lookups.length, count);
+});
+
+test('standalone public script follows only the reviewed text link and checks the main heading', async t => {
+  const { app, review, root } = setup(t);
+  const { key } = await approve(app, await review());
+  const revision = JSON.parse(readFileSync(record(root)));
+  assert.equal(revision.plan.guestPolicy, 1);
+  assert.equal(revision.reviewed.executionAuthorized, false);
+  const transportURL = new URL('../references/playwright/document-transport.mjs', import.meta.url);
+  for (const [mode, body, reason, commands] of [
+    ['same', home + image + '<h2>Article</h2>', undefined, 2],
+    ['cover', image, 'identity', 1],
+    ['policy', home, 'network policy', 2],
+    ['heading', home, 'outcome', 2],
+  ]) {
+    const dir = join(root, mode);
+    mkdirSync(dir, { mode: 0o700 });
+    // Only this isolated test directory has a config. Supply synthetic DNS
+    // and HTTPS in the Playwright worker without changing the script or runner.
+    writeFileSync(join(dir, 'playwright.config.mjs'), [
+      "import { mock } from 'node:test';",
+      'import { transport } from ' + JSON.stringify(transportURL.href) + ';',
+      'const state = transport(mock);',
+      'state.body = ' + JSON.stringify(body) + ';',
+      mode === 'policy' ? "state.onRequest = () => { state.answers = ['127.0.0.1']; };" : '',
+      mode === 'heading' ? "state.article = '<h2>Article</h2><h1>Other</h1>';" : '',
+      'export default {};',
+    ].join('\n'));
+    const result = await run(revision, 'browser', dir);
+    assert.equal(result.reason, reason, mode);
+    assert.equal(result.commands, commands);
+    assert.equal(result.confirmed, reason ? 0 : 1);
+    assert.equal(result.outcome, reason ? 'indeterminate' : 'completed');
+    assert.equal(JSON.parse(readFileSync(join(dir, 'replay.json'))).plan.reviewKey, key);
+  }
+});

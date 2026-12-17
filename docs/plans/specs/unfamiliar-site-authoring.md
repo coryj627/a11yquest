@@ -107,9 +107,9 @@ Review the route beside the original intent. Explain each method, value, expecte
 
 ## Review and replay
 
-[#53 — Save and execute a reviewed journey](https://github.com/coryj627/a11yquest/issues/53)
+[#53 — Save and execute a reviewed journey](https://github.com/coryj627/a11yquest/issues/53) · [Approval and replay verification](discovered-replay.md)
 
-The current [workspace](../../../web/workspace.mjs) re-proposes saved steps using the prepared catalog. Keep those checks for existing journeys. Give discovered records an explicit source and version. Bind the [approved definition](journey-definition.md), screened mapping and relevant evidence to one private immutable revision. Legacy records must never silently change mode. A missing catalog entry cannot reclassify an existing record.
+The [workspace](../../../web/workspace.mjs) re-proposes prepared steps using the catalog and verifies discovered journeys from their saved evidence. Give discovered records an explicit source and version. Bind the [approved definition](journey-definition.md), screened mapping and relevant evidence to one private immutable revision. Legacy records must never silently change mode. A missing catalog entry cannot reclassify an existing record.
 
 Reuse [review and verification](../../../skills/a11yquest-interview/scripts/review.mjs), [ordered route expansion](../../../skills/a11yquest-interview/scripts/route.mjs) and [Playwright compilation](../../../skills/a11yquest-playwright/scripts/generate.mjs). The host checks the ordered paths, identities, methods, values, scopes, transitions, stop and prohibitions alongside the definition. Reject missing or extra bindings and stale digests. A structurally valid proposal alone cannot establish that the meaning matches the request.
 

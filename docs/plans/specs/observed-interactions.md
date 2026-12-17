@@ -4,7 +4,7 @@
 
 ## Scope
 
-The [local workspace](../../../web/workspace.mjs) can build an ordered candidate from a URL and a brief without a prepared entry. It needs fresh permission for each interaction. The one-page address check, prepared journeys and visit-disabled study retain their original limits. The [guided interface](guided-discovery.md) exposes these decisions. [Saving and replaying a reviewed candidate](https://github.com/coryj627/a11yquest/issues/53) remains separate work.
+The [local workspace](../../../web/workspace.mjs) can build an ordered candidate from a URL and a brief without a prepared entry. It needs fresh permission for each interaction. The one-page address check, prepared journeys and visit-disabled study retain their original limits. The [guided interface](guided-discovery.md) exposes these decisions. [Saving and replaying a reviewed candidate](discovered-replay.md) require separate approvals.
 
 - **Public guest.** Only an approved starting document and individually approved, same-origin document links are available. The [public guest policy](guest-permissions.md#network-boundary) stays active across the visit. It checks the address again for each connection. No live scripts, forms, credentials or redirects. A GET can have an effect. Approve only an exact destination you recognize as safe and authorized.
 - **Controlled local tests.** A test operator supplies an isolated browser and a disposable site to exercise menus, search, values and dialogs. Neither the URL field nor an API option can enable this mode. The [frozen cases](guest-cases-v1.md) and their answers are confined to verification.
@@ -47,7 +47,7 @@ Bound a session to five minutes including decisions, 30 seconds of browser work,
 
 The private `exploration-<id>` directory contains exclusive records for the start, initial observation, answers, each action's before evidence, dispatch, return and after evidence, and the finish. A permission reference ties the action records together. A dispatch record marks an attempt. Only a verified transition enters the confirmed list. Treat a missing finish as unknown. The directory can contain the brief, values and exact addresses. Keep it local and outside ZIPs, logs and public reports.
 
-A completed result contains the candidate and the last verified stopping point. It grants no save, run or download permission. An interruption preserves confirmed actions, the first unresolved requirement, the untouched remainder and any uncertainty about a dispatched action. Starting again needs a new decision and a new record.
+A completed result contains the candidate and the last verified stopping point. The host can offer a one-use approval for that review. Only an explicit decision saves the plan. An interruption preserves confirmed actions, the first unresolved requirement, the untouched remainder and any uncertainty about a dispatched action. Starting again needs a new decision and a new record.
 
 ## Verification
 

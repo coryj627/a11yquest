@@ -8,8 +8,8 @@ import { station } from '../references/evaluation/guest-v1/fixture.mjs';
 import { card } from '../references/evaluation/guest-v1/card.mjs';
 import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
 import { start, transport } from '../references/playwright/document-transport.mjs';
+import { site } from '../references/playwright/site.mjs';
 import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
-import { exploration } from './exploration.mjs';
 import { workspace } from './workspace.mjs';
 import { listen } from './server.mjs';
 
@@ -29,14 +29,13 @@ const draft = { url: start, brief: 'Open Read article' };
 
 // The operator chooses a disposable local test server. No client setting
 // can enable scripts or permit a loopback URL in the public guest browser.
-async function localHost(t) {
+async function localHost(t, server) {
   const root = folder(t);
-  const { url, requests } = await station(t);
+  const { url, requests, changeVariant } = server ?? await station(t);
   const origin = new URL(url).origin;
   let page;
-  const api = exploration(root, {
-    environment: 'Local', onObservation() {},
-    address(input) { assert.equal(input, url); return url; },
+  const fixture = {
+    url,
     async open(url, counts, signal) {
       page = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false });
       let closing;
@@ -49,9 +48,10 @@ async function localHost(t) {
         confirm() { assert.equal(new URL(page.url()).origin, origin); },
       } };
     },
-  });
-  t.after(api.close);
-  return { root, app: api.handle, url, get page() { return page; }, requests };
+  };
+  const app = workspace(root, { fixture, prepared: [] });
+  t.after(app.close);
+  return { root, app, url, get page() { return page; }, requests, changeVariant };
 }
 
 async function local(t, id, edit = brief => brief) {
@@ -64,6 +64,67 @@ async function local(t, id, edit = brief => brief) {
   const first = await allow(app, preview);
   return { ...host, first };
 }
+
+test('a new run stops before using a changed control and preserves the first result after a retry', async t => {
+  const { app, first, root, requests, url, changeVariant } = await local(t, 'L1-link');
+  const review = await allow(app, first);
+  const saved = await app('approve', { token: review.approve });
+  const restart = () => workspace(root, { prepared: [], fixture: { url } });
+  const offline = restart();
+  const { key } = saved;
+  assert.ok((await workspace(root)('open', { key })).blocked);
+  await assert.rejects(offline('run', { token: saved.run }), /expired/);
+  const stale = await offline('open', { key });
+  const reopened = await offline('open', { key });
+  changeVariant('renamed');
+  const firstRun = await offline('run', { token: reopened.run });
+  assert.deepEqual(requests, ['/', '/pools', '/']);
+  const [attempt] = firstRun.attempts;
+  assert.equal(attempt.reason, 'identity');
+  assert.equal(attempt.commands, 1);
+  assert.equal(attempt.confirmed, 0);
+  await assert.rejects(offline('run', { token: stale.run }), /expired/);
+  changeVariant('standard');
+  const replayed = await offline('run', { token: firstRun.run });
+  assert.deepEqual(replayed.attempts.map(a => a.outcome), ['indeterminate', 'completed']);
+  assert.deepEqual((await restart()('open', { key })).attempts, replayed.attempts);
+  assert.deepEqual(requests, ['/', '/pools', '/', '/', '/pools']);
+});
+
+test('a newly submitting button stops replay and names the untested steps in results', async t => {
+  let type = 'button';
+  const host = await localHost(t, await site(t, path => {
+    if (path === '/results') return '<h1>Results for crabs</h1><a href="/guide">Shore crabs</a>';
+    if (path === '/guide') return '<h1>Shore crabs field guide</h1>';
+    return '<h1>Home</h1><label>Find guides <input type=search></label>' +
+      '<button type="' + type + '" onclick="location.assign(\'/results\')">Search</button>';
+  }));
+  const { app, requests } = host;
+  let current = await app('explorepreview', card(host.url, 'L2-search'));
+  while (['start', 'review'].includes(current.status)) current = await allow(app, current);
+  assert.equal(current.status, 'complete');
+  await app('approve', { token: current.approve });
+  type = 'submit';
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 500 }, forcedColors: 'active' });
+  page.setDefaultTimeout(5000);
+  t.after(() => page.close());
+  await page.goto(url);
+  const press = name => page.getByRole('button', { name }).press('Enter');
+  await press('Saved journeys');
+  await press(/Revision 1/);
+  await press('Review Playwright run');
+  await press('Allow one run');
+  const result = page.getByRole('article');
+  await expect(result).toContainText('1 of 3 steps confirmed');
+  await expect(result).toContainText('The rules for this run do not allow the next action');
+  await expect(result).toContainText('First unconfirmed action — Activate the button “Search”');
+  await expect(result).toContainText('Not reached');
+  await expect(result.getByRole('listitem')).toContainText('Shore crabs');
+  await expect(page.locator('#title')).toBeFocused();
+  assert.deepEqual(requests, ['/', '/results', '/guide', '/']);
+});
 
 test('a repeated result must still be present when the author accepts it', async t => {
   const { app, first, page, requests } = await local(t, 'L1-link',
@@ -135,10 +196,10 @@ for (const [id, actions, checks, paths] of [
 ]) {
   test(id + ' review shows each method, value and verified result through the local test host', async t => {
     const host = await localHost(t);
-    const { server, url } = await listen((action, data, signal) => action === 'home'
-      ? { sites: [], saved: [], discovery: true } : host.app(action, data, signal));
+    const { server, url } = await listen(host.app);
     t.after(() => server.close());
     const page = await browser.newPage({ viewport: { width: 320, height: 500 } });
+    page.setDefaultTimeout(5000);
     t.after(() => page.close());
     await page.goto(url);
     const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
@@ -161,13 +222,32 @@ for (const [id, actions, checks, paths] of [
       await expect(rows.nth(i)).toContainText(check);
     }
     assert.deepEqual(host.requests, paths);
-    await expect(page.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+    await press('Approve and save plan');
+    const title = page.locator('#title');
+    await expect(title).toHaveText('Allow one Playwright run?');
+    await expect(title).toBeFocused();
+    await expect(page.locator('.route li')).toHaveCount(actions.length);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await press('View results without running');
+    await expect(title).toHaveText('Journey results');
+    await expect(title).toBeFocused();
+    await expect(page.getByText(/No attempts yet/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /export|virtual reader|revise/i })).toHaveCount(0);
+    await press('Saved journeys');
+    await page.getByRole('dialog').getByRole('button', { name: /Revision 1/ }).press('Enter');
+    await expect(title).toBeFocused();
+    await press('Review Playwright run');
+    assert.deepEqual(host.requests, paths);
+    await press('Allow one run');
+    await expect(page.getByText('Attempt 1 · Playwright · Completed')).toBeVisible();
+    await expect(title).toBeFocused();
+    assert.deepEqual(host.requests, [...paths, ...paths]);
   });
 }
 
 for (const id of ['L1-link', 'L2-search', 'L4a-modal']) {
   test(id + ' produces a grounded route with a receipt for every separate decision', async t => {
-    const { app, url, first, page, root } = await local(t, id);
+    const { app, url, first, page, root, requests } = await local(t, id);
     let result = first;
     while (result.status === 'review') {
       const previous = result;
@@ -178,6 +258,35 @@ for (const id of ['L1-link', 'L2-search', 'L4a-modal']) {
     assert.equal(page.isClosed(), true);
     checkRoute(url, id, 'brief', result.candidate);
     assert.equal(result.commands, result.confirmed.length + 1);
+    assert.ok(result.approve);
+    const saved = await app('approve', { token: result.approve });
+    assert.equal(saved.blocked, undefined);
+    assert.equal(saved.discovered, true);
+    assert.equal(saved.steps.length, result.confirmed.length);
+    assert.equal(saved.virtual, undefined);
+    assert.deepEqual(saved.attempts, []);
+    const initialRequests = requests.slice();
+    const offline = workspace(root, { prepared: [], fixture: { url } });
+    const reopened = await offline('open', { key: saved.key });
+    assert.deepEqual(reopened.steps, saved.steps);
+    assert.ok(reopened.run);
+    assert.deepEqual(requests, initialRequests);
+    const played = await offline('run', { token: reopened.run });
+    assert.deepEqual(requests, [...initialRequests, ...initialRequests]);
+    assert.equal(played.attempts[0].outcome, 'completed', JSON.stringify(played.attempts));
+    assert.equal(played.attempts[0].confirmed, result.confirmed.length);
+    assert.equal(played.attempts[0].commands, result.commands);
+    const folder = join(root, saved.key, '000001-browser', 'runs');
+    const receipt = JSON.parse(readFileSync(join(folder, readdirSync(folder).find(file => file.endsWith('.receipt')))));
+    const report = JSON.parse(readFileSync(join(folder, receipt.result)));
+    assert.equal(report.modelCalls, 0);
+    assert.deepEqual(report.unassisted.confirmed, result.confirmed.map(step => step.path));
+    for (const event of report.events) {
+      assert.equal(event.readerOutput.state, 'notApplicable');
+      assert.equal(event.readerPosition.state, 'notApplicable');
+      for (const channel of ['browserState', 'domFocus', 'commands']) assert.equal(event[channel].state, 'observed');
+    }
+    await assert.rejects(offline('run', { token: reopened.run }), /expired/);
     const record = name => JSON.parse(readFileSync(join(root, 'exploration-' + result.id, name + '.json')));
     assert.equal(record('finished').status, 'complete');
     const permissions = new Set([record('started').permission]);
@@ -271,6 +380,7 @@ test('the workspace separates guest visits, approvals and the first unknown rout
   const result = await allow(app, next);
   assert.equal(result.status, 'complete', result.reason);
   assert.equal(result.confirmed[0].shows.name, 'Article');
+  assert.ok(result.approve);
   assert.deepEqual(net.requests, ['/', '/article']);
   assert.deepEqual((await app('home')).saved, []);
 });

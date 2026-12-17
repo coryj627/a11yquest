@@ -8,30 +8,82 @@ import { changes, describe, Problem, propose } from './author.mjs';
 import { bundle, payload, run, write } from './artifacts.mjs';
 import { sites } from './sites.mjs';
 import { discovery } from './discovery.mjs';
+import { exploration } from './exploration.mjs';
+import { compileDiscovered, discovered } from './discovered.mjs';
+import { actionText } from './guided.js';
 import { proposals } from './proposals.mjs';
 import { anthropic } from './anthropic.mjs';
 
 const read = path => JSON.parse(readFileSync(path));
 const fingerprint = revision => hash('sha256', payload(revision)['replay.json']);
 const expired = 'This choice expired. Reopen the saved journey or review your brief again.';
+const changed = 'The saved plan, evidence or runner could not be verified. Start a separate review. Your original files are unchanged.';
 
-export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false } = {}) {
+export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false, fixture } = {}) {
   mkdirSync(root, { mode: 0o700, recursive: true });
   const stat = lstatSync(root);
   if (!stat.isDirectory() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
     throw new Error('Choose a private folder accessible only to the operator.');
   }
   const saved = new Map();
+  const discoveredFiles = new Map();
   const tickets = new Map();
   const running = new Map();
   const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root));
-  const visits = allowDiscovery && discovery(root, prepared, suggestions.update);
+  let pending;
+  function complete(source) {
+    try {
+      const next = discovered(root, source, fixture?.url);
+      pending = { visit: source.visit, token: ticket('approve', next) };
+    } catch { pending = undefined; }
+  }
+  // Only an operator's in-process fixture can supply a Local browser. The
+  // web server always uses discovery's restricted public transport.
+  const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete);
+  function localVisits() {
+    const local = exploration(root, { environment: 'Local', onObservation() {}, onComplete: complete,
+      open: fixture.open, address(input) {
+        if (input !== fixture.url || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(input)) throw new Problem(expired);
+        return input;
+      } });
+    return Object.assign(local.handle, { close: local.close });
+  }
   for (const entry of readdirSync(root)) {
+    const match = /^d-([a-f0-9]{64})-([a-f0-9]{64})\.json$/.exec(entry);
+    if (match) {
+      const [, key, digest] = match;
+      const path = join(root, entry);
+      const unreadable = { key, name: 'Unverified journey', savedAt: lstatSync(path).mtimeMs };
+      if (discoveredFiles.has(key)) {
+        // Conflicting copies cannot establish which bytes were approved.
+        saved.set(key, unreadable);
+        continue;
+      }
+      discoveredFiles.set(key, { path, digest });
+      try {
+        const bytes = readFileSync(path);
+        if (hash('sha256', bytes) !== digest) throw new Error();
+        const record = JSON.parse(bytes);
+        verify(record.reviewed);
+        if (record.key !== key || record.reviewed.review.key !== key ||
+            !isDeepStrictEqual(record.draft, record.reviewed.draft)) throw new Error();
+        // Keep the verified brief available for a separate review if the
+        // original evidence or the exact runner is no longer available.
+        saved.set(key, { ...unreadable, reviewed: record.reviewed, draft: record.draft });
+        check(record);
+        saved.set(key, record);
+      } catch {
+        // An unreadable revision cannot disable unrelated journeys.
+        if (!saved.has(key)) saved.set(key, unreadable);
+      }
+      continue;
+    }
     if (!/^j-[a-f0-9]{8}x?[a-f0-9]{8}-\d+\.json$/.test(entry)) continue;
     const record = read(join(root, entry));
     verify(record.reviewed);
     const { id, revision } = record.reviewed.draft.definition.journey;
-    if (record.key !== record.reviewed.review.key || !isDeepStrictEqual(record.draft, record.reviewed.draft) ||
+    if ('source' in record || 'guestPolicy' in (record.plan ?? {}) || 'discovered' in (record.plan ?? {}) ||
+        record.key !== record.reviewed.review.key || !isDeepStrictEqual(record.draft, record.reviewed.draft) ||
         entry !== id + '-' + revision + '.json') throw new Error('Restore the original local review.');
     saved.set(record.key, record);
   }
@@ -65,8 +117,28 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
     });
   }
 
+  function verifiedPlan(next, reviewed) {
+    try {
+      const current = discovered(root, next.source, fixture?.url);
+      if (!isDeepStrictEqual(current, next) || !isDeepStrictEqual(finalize(current.draft, false, current.key), reviewed)) {
+        throw new Error();
+      }
+      return compileDiscovered(current, reviewed);
+    } catch { throw new Problem(changed); }
+  }
+
   function check(record) {
     const { draft, observations, reviewed, key, reader } = record;
+    if (discoveredFiles.has(key)) {
+      try {
+        const file = discoveredFiles.get(key);
+        if (hash('sha256', readFileSync(file.path)) !== file.digest) throw new Error();
+        const { plan, digest, savedAt, reviewed: approval, ...next } = record;
+        const expected = verifiedPlan(next, approval);
+        if (JSON.stringify(plan) !== JSON.stringify(expected) || digest !== fingerprint(record)) throw new Error();
+        return;
+      } catch { throw new Problem(changed); }
+    }
     const current = propose({ url: draft.definition.journey.start.url, brief: draft.tasks.join('\n') }, undefined, prepared);
     const plan = compile(reviewed, { reviewKey: key, steps: observations }, undefined, {}, draft.project && project);
     if (current.reader !== reader || !isDeepStrictEqual(current.observations, observations) ||
@@ -83,7 +155,16 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   function view(key) {
     const record = lookup(key);
     const history = attempts(key);
-    return { ...describe(record), key, attempts: history, busy: running.has(key),
+    const state = { key, attempts: history, busy: running.has(key) };
+    if (discoveredFiles.has(key)) {
+      state.discovered = true;
+      try { check(record); }
+      catch { return { ...state, name: record.name, revision: 1, blocked: changed, steps: [],
+        url: record.reviewed?.draft.definition.journey.start.url, tasks: record.reviewed?.draft.tasks }; }
+      Object.assign(state, describe(record), { limits: record.plan.limits });
+      for (const [i, step] of record.plan.steps.entries()) state.steps[i].instruction = actionText(step) + '.';
+    } else Object.assign(state, describe(record));
+    return { ...state,
       run: ticket('run', { key, target: 'browser', count: history.length }),
       virtual: record.reader && history.findLast(a => a.target === 'browser')?.outcome === 'completed'
         ? ticket('run', { key, target: 'reader', count: history.length }) : undefined };
@@ -103,16 +184,24 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       case 'explorestatus':
       case 'visitpreview':
       case 'visitallow':
-      case 'visitstop':
+      case 'visitstop': {
         if (!visits) throw new Problem('New site visits are disabled in this workspace.');
-        return visits(action, data, disconnect);
+        if (['explorepreview', 'visitpreview'].includes(action) ||
+            (action === 'explorestop' && pending?.visit === data.id)) pending = undefined;
+        const result = await visits(action, data, disconnect);
+        if (result.status === 'complete' && result.id === pending?.visit &&
+            tickets.get(pending.token)?.until >= Date.now()) result.approve = pending.token;
+        return result;
+      }
       case 'home': return {
         ...(visits && { discovery: true }),
         sites: prepared.map(({ name, url, example }) => ({ name, url, example })),
         saved: [...saved.values()].sort((a, b) => b.savedAt - a.savedAt).map(({ key, name, draft, savedAt }) =>
-          ({ key, name, savedAt, revision: draft.definition.journey.revision, tasks: draft.tasks })),
+          ({ key, name, savedAt, revision: draft?.definition.journey.revision ?? 1, tasks: draft?.tasks ?? [] })),
       };
       case 'preview': {
+        pending = undefined;
+        if (discoveredFiles.has(data.source)) throw new Problem('Start a separate review for this journey.');
         const previous = data.source ? lookup(data.source) : undefined;
         const next = propose(data, previous, prepared);
         if (next.question) return next;
@@ -120,19 +209,31 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       }
       case 'approve': {
         const next = consume(action, data.token);
+        if (next.source) {
+          if (pending?.token !== data.token || Object.keys(data).length !== 1) throw new Problem(expired);
+          pending = undefined;
+        }
         const { draft, key, observations } = next;
         const reviewed = finalize(draft, false, key);
-        const plan = compile(reviewed, { reviewKey: key, steps: observations }, undefined, {}, draft.project && project);
+        const plan = next.source ? verifiedPlan(next, reviewed)
+          : compile(reviewed, { reviewKey: key, steps: observations }, undefined, {}, draft.project && project);
         const record = { ...next, reviewed, plan, savedAt: Date.now() };
         record.digest = fingerprint(record);
         const { id, revision } = plan.journey;
         try {
-          write(join(root, id + '-' + revision + '.json'), JSON.stringify(record));
+          const bytes = JSON.stringify(record);
+          if (next.source) {
+            const digest = hash('sha256', bytes);
+            const path = join(root, 'd-' + key + '-' + digest + '.json');
+            mkdirSync(join(root, key), { mode: 0o700 });
+            write(path, bytes);
+            discoveredFiles.set(key, { path, digest });
+          } else write(join(root, id + '-' + revision + '.json'), bytes);
         } catch (error) {
           if (error.code === 'EEXIST') throw new Problem('A newer revision is saved. Open it in Saved journeys before editing.');
           throw error;
         }
-        mkdirSync(join(root, key), { mode: 0o700 });
+        if (!next.source) mkdirSync(join(root, key), { mode: 0o700 });
         saved.set(key, record);
         return view(key);
       }
@@ -141,6 +242,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         const { key, target, count } = consume(action, data.token);
         if (running.has(key) || attempts(key).length !== count) throw new Problem(expired);
         const revision = lookup(key);
+        if (discoveredFiles.has(key) && Object.keys(data).length !== 1) throw new Problem(expired);
         check(revision);
         const dir = join(root, key, String(count + 1).padStart(6, '0') + '-' + target);
         mkdirSync(dir, { mode: 0o700 });
@@ -154,6 +256,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         return view(key);
       }
       case 'export': {
+        if (discoveredFiles.has(data.key)) throw new Problem('Export is unavailable for this journey.');
         const revision = lookup(data.key);
         check(revision);
         if (running.has(data.key)) throw new Problem('Wait for the attempt to finish before reviewing the export.');

@@ -415,7 +415,7 @@ async function guestEditor(t) {
     await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeFocused();
     await expect(page.locator('[aria-current=step]')).toHaveCount(1);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-    await expect(button('Approve and save plan')).toHaveCount(0);
+    await expect(button('Approve and save plan')).toHaveCount(name === 'Review your new plan' ? 1 : 0);
   }
   return { net, page, key, button, brief, input, press, heading };
 }

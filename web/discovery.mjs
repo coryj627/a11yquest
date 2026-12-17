@@ -47,9 +47,9 @@ async function visit(id, url, counts, signal) {
 
 // Each workspace owns at most one pending or running visit. No browser,
 // account, path, request headers or execution steps come from the client.
-export function discovery(root, prepared, onObservation) {
+export function discovery(root, prepared, onObservation, onComplete) {
   const known = new Set(prepared.map(site => new URL(site.url).origin));
-  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', onObservation });
+  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', onObservation, onComplete });
   let pending, active;
 
   function address(input) {
