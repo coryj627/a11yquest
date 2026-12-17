@@ -26,6 +26,16 @@ The [interpreter](../../../web/intent.mjs) uses native English sentence segmenta
 
 Match by role, accessible name, scope, presentation and available method. A text title and an image can share a name and address. Explicit wording narrows the choice. Otherwise ask one question with distinct alternatives. Repeated instructions require confirmation. Stop if there is no observable distinction. An optional [provider request](provider-requests.md) requires separate review and release of the current clause, screened alternatives, relevant observations and author restrictions. A suggestion cannot choose an answer, add a control, change a value or dispatch a command.
 
+## Stop on arrival
+
+For [#78](https://github.com/coryj627/a11yquest/issues/78), an author can write “Open Winter catalog. Stop when the linked page opens. Do not interact with anything on that page.” The restriction alone can also end the journey after the link. Name the link before the restriction. To change just the destination, ask “Open Summer catalog instead.” Review the new destination before allowing the visit and link separately.
+
+The browser can verify a navigation but cannot tell whether a prohibition names a control or limits actions after arrival. The host interprets the whole clause against the preceding link. It retains the author's words in private review and the prohibited action under “Never do these actions”. A suggestion must account for the restriction. An unclear scope such as “Never click anything”, a conditional exception, a button in place of the final link or a later action stops review. Choose **Edit brief** to return to the affected line. Keep every restriction you need.
+
+The last action must follow the chosen link to its exact different address and verify a single visible, identifying level-one heading. Do not use a control at the destination. A missing, ambiguous or unrelated heading leaves the result unconfirmed. A separate line repeating a result still needs [confirmation](guided-discovery.md). The public guest policy stays in force.
+
+Saving binds the final step and prohibitions in `journey.stop`. The revised journey, reader handoff, exported definition, replay plan and ZIP instructions keep the same boundary. The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) checks that the stop identifies the last step and that a destination-only journey ends with a verified link. Replay needs its own permission and repeats the link and heading checks.
+
 ## What counts as evidence
 
 Repeat the [observation](guest-observations.md) before answering or acting. Compare the URL, scope, level-one headings and the full set of relevant alternatives, including method, container, value, disabled state and destination. A changed alternative invalidates the decision. Bind the [final checks and dispatch](../../../web/interaction.mjs) to one live element so a replacement cannot inherit the click. Recheck the preceding input value before leaving it.
@@ -63,6 +73,9 @@ Use the [pinned dependencies](../workflow-controls.md#verification) and run from
 
 ```sh
 node --test web/exploration.test.mjs web/discovery.test.mjs web/provider.test.mjs references/playwright/generation.test.mjs
+node --test web/interpret.test.mjs web/browser.test.mjs web/discovered.test.mjs
 ```
+
+The [interpretation tests](../../../web/interpret.test.mjs) check the restriction in a suggested plan, the context for an edit and the revised brief. The [keyboard test](../../../web/browser.test.mjs) checks clarification, focus and review with Guidepup Virtual at 320 pixels. The [destination tests](../../../web/discovered.test.mjs) exercise approval, unavailable targets, heading changes, the edited ZIP and the command count on synthetic documents. Keep the independent case private and follow the [separate trial protocol](guest-trials.md) for any public check.
 
 The [exploration tests](../../../web/exploration.test.mjs) compare the original L1-link, L2-search and L4a-modal candidates with the independent rubric after discovery. They exercise a duplicate title and cover, stale answers, control changes, direct navigation, a missing option, a reverted value, a wrong heading, a changed parent, cancellation, expiry and repetition. The [provider tests](../../../web/provider.test.mjs) use synthetic credentials and scripted interpretations for all seven originals and edits. Negative controls include an already visible result, replacement panel, wrong item or count, reset sample, renamed form, incomplete review, wrong home heading and a submit button named Next. A 320-pixel keyboard check clarifies an ambiguous heading and confirms focus and review on a fresh visit. The [generation checks](../../../references/playwright/generation.test.mjs) guard the reviewed script bytes. No live provider or independent site is needed. These are development checks. The [milestone trial](https://github.com/coryj627/a11yquest/issues/55) still needs separate results for all seven cases, edits, replay and the unfamiliar public site.

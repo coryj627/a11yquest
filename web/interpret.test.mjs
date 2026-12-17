@@ -294,3 +294,63 @@ test('a cart count cannot be offered by dropping another requested change', () =
     assert.match(result.question.text, /single quantity change/);
   }
 });
+
+test('a no-interaction rule ends at the requested link and survives interpretation and a destination edit', () => {
+  const open = part('open', 'Open Winter catalog', 'Winter catalog');
+  const stop = part('stop', 'Stop when the linked page opens');
+  const rule = part('forbid', 'Do not interact with anything on that page');
+  const parts = [open, stop, rule];
+  const tasks = [parts.map(p => p.source).join('. ') + '.'];
+  const first = interpret(tasks, { parts }, 'Public');
+  assert.equal(first.brief, parts.map(p => p.source).join('\n'));
+  assert.deepEqual(first.parts.map(p => p.source), parts.map(p => p.source));
+  const route = requirements(first.brief);
+  assert.deepEqual(route.forbid, ['Interact with anything on that page']);
+  assert.equal(route.stop, stop.source);
+  assert.deepEqual(route.actions.map(a => [a.kind, a.name]), [['link', 'Winter catalog']]);
+  const parent = approved(route.tasks, [['Winter catalog', 'click', 'destination', undefined, 'link', 'text']]);
+  const edit = part('link', 'Open Summer catalog instead', 'Summer catalog');
+  const adapter = { recipient: { provider: 'Synthetic', model: 'test' }, encode: (_, context) => context };
+  const preview = interpretation({ key: 'private-id', request: edit.source }, adapter, 'Public', parent);
+  assert.ok(preview.body.constraints.includes('Prohibited action — Interact with anything on that page'));
+  const changed = preview.check({ parts: [edit] });
+  assert.deepEqual(changed.revised, ['Open Summer catalog', stop.source, rule.source]);
+  assert.throws(() => interpret(tasks, { parts: [open, stop] }, 'Public'));
+  const unclear = part('forbid', 'Never click anything');
+  const question = interpret([open.source + '. ' + unclear.source], { parts: [open, unclear] }, 'Public');
+  assert.equal(question.question.source, unclear.source);
+  assert.equal(question.brief, undefined);
+  for (const proposal of [[open, stop, { ...rule, kind: 'stop' }],
+    [...parts, part('link', 'Follow Books', 'Books')],
+    [open, part('forbid', 'Never click anything except Books')]]) {
+    assert.equal(interpret(proposal.map(p => p.source), { parts: proposal }, 'Public').brief, undefined);
+  }
+});
+
+test('only an unambiguous last link can own a destination restriction', () => {
+  for (const ending of ['Stop on the destination page. Never use any controls on that page.',
+    'Stop when the page loads. Do not click anything there.',
+    'Do not interact with the linked page.', "Don't interact further.",
+    'Never interact with the article. Stop when the article opens.',
+    'Stop on the page and don’t interact with anything there.']) {
+    const route = requirements('Follow Winter catalog. ' + ending);
+    assert.equal(route.problem, undefined, ending);
+    assert.equal(route.actions.length, 1);
+    assert.equal(route.actions[0].kind, 'link');
+    assert.equal(route.forbid.length, 1);
+  }
+  for (const brief of ['Open Winter catalog. Do not interact with the page. Follow Books.',
+    'Never interact with that page. Open Winter catalog.',
+    'Open Winter catalog and never click Books and open More.',
+    'Open Winter catalog. Never click any controls unless you submit.',
+    'Open Next. Stop at the review. Never interact with that page.',
+    'Open Winter catalog button. Never interact with the destination.',
+    'Open Winter catalog. Never click anything.',
+    'Open Winter catalog. Never follow anything on some page.',
+    'Open Winter catalog. Do not interact with that page except to submit.',
+    'Open Winter catalog. Never activate controls on a different page.',
+    'Open Winter catalog. Never interact with the page and open Books.',
+    'Open Winter catalog. Stop at checkout. Never interact with the page.']) {
+    assert.ok(requirements(brief).problem, brief);
+  }
+});

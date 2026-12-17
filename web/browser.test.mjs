@@ -617,3 +617,29 @@ test('Guidepup Virtual finds the previous check, repeat choice, reviewed result 
   assert.ok(log.includes('add the missing action or check before you continue'));
   await expect(page.locator('#brief')).toHaveValue(/Choose another book$/);
 });
+
+test('keyboard correction returns to an unclear restriction and keeps the stop through final review', async t => {
+  const { net, page, input, brief, press, heading, button } = await guestEditor(t);
+  const read = await reader(page);
+  await input.fill(start);
+  await brief.fill('Open Read article\nNever click anything.');
+  await press('Review new site');
+  await heading('Check your instructions');
+  assert.match(await read('Edit brief'), /Line 2.*Which link should the journey end on\?[\s\S]*No page was requested/);
+  await expect(button('Allow starting visit')).toHaveCount(0);
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  assert.equal(await brief.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'Never click anything.');
+  await page.keyboard.type('Do not click anything on that page.');
+  await press('Review new site');
+  await heading('Allow the starting visit?');
+  assert.match(await read('Allow starting visit'), /Never do these actions[\s\S]*Click anything on that page/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow starting visit');
+  await heading('Allow action 1?');
+  await press('Allow this action');
+  await heading('Review your new plan');
+  await expect(page.locator('#work')).toContainText('Click anything on that page');
+  await expect(button('Allow this action')).toHaveCount(0);
+  assert.deepEqual(net.requests, ['/', '/article']);
+});
