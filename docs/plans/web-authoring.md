@@ -138,7 +138,7 @@ In a VoiceOver and Chrome retest, the author reported that the error made it cle
 
 ## Scope
 
-The host matches whole instructions to screened observations for prepared sites. Prepared journeys and replay require no model. [New public sites](#explore-a-new-site) support simple link instructions and [optional suggestions](#request-a-first-step-suggestion). The [Sonnet baseline](cross-site-evaluation.md) is unchanged. The interface accepts text only. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.
+The host matches whole instructions to screened observations for prepared sites. Prepared journeys and replay require no model. [New public sites](#explore-a-new-site) support simple link instructions and [optional suggestions](#request-a-first-step-suggestion). AI requests use [Sonnet 5.5 at medium effort](specs/provider-requests.md#limits-and-private-records). The interface accepts text only. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.
 
 | Prepared task | Browser and reader availability |
 |---|---|
