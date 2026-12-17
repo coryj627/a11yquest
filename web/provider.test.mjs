@@ -57,6 +57,7 @@ async function setup(t, { visit = true, html = '' } = {}) {
     return http.request({ ...options, host: '127.0.0.1', port: server.address().port, path: new URL(address).pathname }, receive);
   });
   const app = workspace(root, { allowDiscovery: true, provider });
+  t.after(app.close);
   if (visit) await guest(app);
   const preview = () => app('providerpreview', draft);
   const send = async (choice, data = draft, signal) =>
@@ -95,6 +96,59 @@ test('a suggestion is confined to the current question and has no browser author
   await app('explorestop', { token: review.token });
   assert.deepEqual(net.requests, ['/']);
   assert.equal(api.requests.length, 1);
+});
+
+test('guided suggestions use only the current choices, restrictions and last confirmed transition', async t => {
+  const { api, app, net, send } = await setup(t, { visit: false });
+  net.article = '<h1>Article</h1><h2>Unrelated heading</h2><a href="/one">More</a>' +
+    '<a href="/two"><svg role="img" aria-label="Picture of More"></svg></a><a href="/extra">Unrelated link</a>';
+  const first = await app('explorepreview', { url: start,
+    brief: 'Open Read article. Open More. Stop when the page opens. Never submit.' });
+  const step = await app('exploreallow', { token: first.token });
+  const question = await app('exploreallow', { token: step.token });
+  assert.equal(question.status, 'question');
+  const input = { url: question.page, brief: question.wording };
+  const review = await app('providerpreview', input);
+  const context = JSON.parse(JSON.parse(review.body).messages[0].content);
+  assert.deepEqual(context.tasks, ['Open More']);
+  assert.deepEqual(context.constraints, ['Stop when the page opens', 'Prohibited action — Submit']);
+  const [page, ...options] = context.observations.map(line => JSON.parse(line));
+  assert.equal(page.mainHeading, 'Article');
+  assert.equal(page.lastConfirmed, 'Follow the text link “Read article”');
+  assert.deepEqual(options.map(option => option.presentation).sort(), ['image', 'text']);
+  assert.doesNotMatch(review.body, /Unrelated|field-station|\/article|\/one|\/two|step-1/);
+  assert.deepEqual(api.requests, []);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  await assert.rejects(send(review, { ...input, constraints: [] }));
+  const again = await app('providerpreview', input);
+  await send(again, input);
+  assert.equal(api.requests[0].body, review.body);
+  assert.equal((await app('explorestatus', { id: question.id })).status, 'question');
+  await app('explorestop', { id: question.id });
+});
+
+test('a page suggestion distinguishes observed state from checks without exposing field values', async t => {
+  const { preview } = await setup(t, { html: '<h1>Other heading</h1><h2>Private section</h2>' +
+    '<button aria-expanded="false">Details</button><button aria-pressed="true">Pin</button>' +
+    '<input type="checkbox" aria-label="Enable" checked><select aria-label="Type"><option>Private option</option></select>' });
+  const { body } = await preview();
+  const context = JSON.parse(JSON.parse(body).messages[0].content);
+  const [scope, ...options] = context.observations.map(line => JSON.parse(line));
+  assert.equal(scope.mainHeading, undefined);
+  assert.doesNotMatch(body, /Private section|Private option|Other heading|Welcome/);
+  assert.deepEqual(options.filter(c => 'current' in c).map(c => [c.check, c.current]),
+    [['expanded', false], ['pressed', true], ['checked', true]]);
+  assert.equal(options.find(c => c.name === 'Type').current, undefined);
+});
+
+test('transient state alone cannot distinguish otherwise identical controls', async t => {
+  const { api, app, send } = await setup(t, { html:
+    '<button aria-pressed="true">Pin</button><button aria-pressed="false">Pin</button>' });
+  const brief = { url: start, brief: 'Activate Pin' };
+  const review = await app('providerpreview', brief);
+  assert.match(review.body, /Pin/);
+  api.data = reply({ kind: 'action', refs: ['c2'], check: 'pressed' });
+  await assert.rejects(send(review, brief), /verified/);
 });
 
 test('one exact approved request uses only authentication, one model and current screened evidence', async t => {
@@ -343,7 +397,7 @@ test('provider review during clarification keeps the choice through refusal, err
   const heading = name => expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
   await page.goto(url);
   await page.getByLabel('Starting URL').fill(start);
-  await page.getByLabel('Steps to follow').fill('Open Read article\nOpen Another item');
+  await page.getByLabel('Steps to follow').fill('Open Read article\nOpen Another item\nStop when the page opens. Never submit.');
   await press('Review new site');
   await press('Allow starting visit');
   await heading('Which control did you mean?');
@@ -354,6 +408,9 @@ test('provider review during clarification keeps the choice through refusal, err
   await expect(page.locator('#progress [aria-current]')).toContainText('Explore');
   await expect(page.locator('#work')).toContainText(endpoint);
   await expect(page.locator('#work')).not.toContainText(/Unrelated|Another item/);
+  await expect(page.getByText('Main heading — Welcome', { exact: true })).toBeVisible();
+  await expect(page.getByText('Stop when the page opens', { exact: true })).toBeVisible();
+  await expect(page.getByText('Prohibited action — Submit', { exact: true })).toBeVisible();
   await press('Return without sharing');
   await heading('Which control did you mean?');
   await expect(image).toBeChecked();
@@ -374,7 +431,7 @@ test('provider review during clarification keeps the choice through refusal, err
   await heading('Allow action 1?');
   await expect(page.locator('.nextAction')).toContainText('image link');
   await press('Edit brief');
-  await expect(page.getByLabel('Steps to follow')).toHaveValue('Open Read article\nOpen Another item');
+  await expect(page.getByLabel('Steps to follow')).toHaveValue('Open Read article\nOpen Another item\nStop when the page opens. Never submit.');
   assert.equal(api.requests.length, 2);
   assert.deepEqual(net.requests, ['/']);
 });
