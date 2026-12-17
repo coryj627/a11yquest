@@ -913,3 +913,104 @@ for (const id of Object.keys(cases)) {
     }
   });
 }
+
+test('an already named title gets a separate keyboard decision when the provider asks for it', async t => {
+  const { api, provider, root } = await setup(t, { visit: false });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const stationHost = await station(t);
+  const fixture = localGuest(browser, stationHost.url);
+  const app = workspace(root, { prepared: [], fixture, provider });
+  t.after(app.close);
+  let state = await app('explorepreview', card(stationHost.url, 'L2-search'));
+  while (state.status === 'start' || state.status === 'review') state = await app('exploreallow', { token: state.token });
+  const parent = await app('approve', { token: state.approve });
+  const visited = stationHost.requests.slice();
+  const { url, server } = await serve(root, { prepared: [], fixture, provider });
+  t.after(() => server.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 540 }, forcedColors: 'active' });
+  page.setDefaultTimeout(4000);
+  const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+  const heading = name => expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
+  await page.goto(url);
+  await press('Saved journeys');
+  await page.getByRole('dialog').getByRole('button', { name: /Revision 1/ }).press('Enter');
+  await press('Revise journey');
+  const query = 'Search for reeds instead';
+  const title = 'use the title of River reeds';
+  const change = page.getByLabel('What should change?');
+  await change.fill(query + ' and ' + title);
+  const send = async second => {
+    api.data = reply({ parts: [{ kind: 'query', source: query, target: '', value: 'reeds' },
+      { source: title, value: '', ...second }] });
+    await press('Review AI interpretation');
+    await press('Send once for a suggestion');
+  };
+  await send({ kind: 'textLink', target: 'reeds' });
+  await heading(/full result title/);
+  await expect(page.getByRole('button', { name: /review visit|review local/i })).toHaveCount(0);
+  await press('Edit change');
+  await expect(change).toBeFocused();
+  assert.equal(await change.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), title);
+  await send({ kind: 'askTarget', target: '' });
+  await heading('Review the change found on this computer');
+  await expect(page.locator('#work')).toContainText('River reeds from the results using its text title');
+  await expect(page.getByRole('button', { name: /Use these steps/ })).toHaveCount(0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Review local change' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await heading('Allow the starting visit?');
+  await expect(page.locator('#work')).toContainText('River reeds');
+  await press('Return without visiting');
+  await expect(change).toHaveValue(query + ' and ' + title);
+  assert.deepEqual(stationHost.requests, visited);
+  assert.equal(api.requests.length, 2);
+  assert.deepEqual((await app('home')).saved.map(s => s.key), [parent.key]);
+});
+
+test('an assisted edit keeps the other sample through the diff, independent handoff and replayed ZIP', async t => {
+  const { api, provider, root } = await setup(t, { visit: false });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const { url } = await station(t);
+  const app = workspace(root, { prepared: [], allowDiscovery: true, fixture: localGuest(browser, url), provider });
+  t.after(app.close);
+  const complete = async start => {
+    let state = start;
+    while (state.status === 'start' || state.status === 'review') state = await app('exploreallow', { token: state.token });
+    assert.equal(state.status, 'complete', state.reason);
+    return state;
+  };
+  const brief = 'Use Explore to open Plan a visit\nEnter Juniper for Group\nEnter South hall for Meeting point\nChoose Next\nStop at the review\nNever submit';
+  const first = await complete(await app('explorepreview', { url, brief }));
+  const original = await app('approve', { token: first.approve });
+  const request = 'Change Meeting point to North plaza and keep the same Group';
+  const data = { key: original.key, request };
+  const preview = await app('interpretpreview', data);
+  assert.doesNotMatch(preview.body, /Juniper|127\.0\.0\.1/);
+  api.data = reply({ parts: [
+    { kind: 'enter', source: 'Change Meeting point to North plaza', target: 'Meeting point', value: 'North plaza' },
+    { kind: 'keep', source: 'keep the same Group', target: '', value: '' },
+  ] });
+  const suggestion = await app('providersend', { ...data, token: preview.token });
+  assert.deepEqual(suggestion.revised, brief.replace('South hall', 'North plaza').split('\n'));
+  const edited = await complete(await app('interpretuse', { token: suggestion.accept }));
+  await assert.rejects(app('interpretuse', { token: suggestion.accept }));
+  assert.match(edited.changes.join(' '), /South hall.*North plaza/);
+  assert.deepEqual(edited.forbid, first.forbid);
+  const saved = await app('approve', { token: edited.approve });
+  const offline = workspace(root, { prepared: [], fixture: { url } });
+  t.after(offline.close);
+  assert.deepEqual((await offline('open', original)).steps, original.steps);
+  const handoff = offline.handoff(saved.key);
+  assert.deepEqual(handoff.journey, { ...offline.handoff(original.key).journey, revision: 2 });
+  assert.deepEqual(handoff.steps.at(-1).transition.effect.fields.map(f => f.value), ['Juniper', 'North plaza']);
+  const { cwd, contents } = await extract(t, offline, await offline('export', saved));
+  assert.ok(!contents.includes('South hall') && !contents.includes(request));
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.modelCalls, 0);
+  assert.equal(api.requests.length, 1);
+});

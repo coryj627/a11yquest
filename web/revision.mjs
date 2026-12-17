@@ -18,7 +18,9 @@ export function revise(parent, request) {
   try { lines = briefSteps(request); }
   catch (error) { throw new Problem(error.message, 'change'); }
   valid(lines.length === 1);
-  const phrase = lines[0].replace(/[.!]$/, '');
+  const words = lines[0].replace(/[.!]$/, '');
+  const reminder = /(?:\. | and )(still cancel|keep (?:the )?same (.+))$/i.exec(words);
+  const phrase = reminder ? words.slice(0, reminder.index) : words;
   const original = requirements(draft.tasks.join('\n'));
   const tasks = [...original.tasks];
   const expected = structuredClone(original.actions);
@@ -63,7 +65,7 @@ export function revise(parent, request) {
 
   const search = /^search for (.+?) (?:instead )?and (?:use|open|follow) (?:the )?(?:text )?title (?:of|for) (.+)$/i.exec(phrase);
   const link = /^(?:open|follow) (?:the )?(.+?) instead$/i.exec(phrase);
-  const select = /^(?:choose|select) (.+?) instead(\. Still cancel)?$/i.exec(phrase);
+  const select = /^(?:choose|select) (.+?) instead$/i.exec(phrase);
   const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
   const section = /^expand (.+?) instead and (stop when (?:the )?(.+?) appears?)$/i.exec(phrase);
   let stop = original.stop;
@@ -99,7 +101,6 @@ export function revise(parent, request) {
     changeLink(target, name);
   } else {
     valid(select || field);
-    if (select?.[2]) valid(plan.steps.at(-1).check === 'closure');
     const step = only(s => select ? s.input === 'selectOption' :
       s.value !== undefined && same(s.control.name, field[1]));
     const intent = intentFor(step);
@@ -112,6 +113,12 @@ export function revise(parent, request) {
     changes.set(step.path, 'value');
     const last = plan.steps.at(-1);
     if (['cart', 'review'].includes(last.check)) changes.set(last.path, 'dependent');
+  }
+  if (reminder) {
+    if (reminder[2]) {
+      const kept = only(s => s.value !== undefined && same(s.control.name, reminder[2]));
+      valid(!changes.has(kept.path));
+    } else valid(['closure', 'home'].includes(plan.steps.at(-1).check));
   }
   const brief = tasks.join('\n');
   const route = requirements(brief);

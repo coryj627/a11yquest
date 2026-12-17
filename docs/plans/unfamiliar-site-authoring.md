@@ -48,12 +48,12 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#69](https://github.com/coryj627/a11yquest/issues/69) | Interpret an ordinary brief or edit before a limited parser can reject it. | #67 |
 | [#70](https://github.com/coryj627/a11yquest/issues/70) | Bind proposed outcomes to verified changes on the page or in a dialog. | #69 |
 | [#76](https://github.com/coryj627/a11yquest/issues/76) | Distinguish provider and edit validation failures using [fixed rejection reasons](specs/provider-requests.md#rejection-reasons) without keeping private response text. | #55 findings |
-| [#77](https://github.com/coryj627/a11yquest/issues/77) | Preserve the requested change and unaffected steps through an AI-assisted revision. | #55 findings, #76 |
+| [#77](https://github.com/coryj627/a11yquest/issues/77) | Preserve the requested change and unaffected steps through an [AI-assisted revision](specs/ai-context.md#reviewing-an-edit). | #55 findings, #76 |
 | [#78](https://github.com/coryj627/a11yquest/issues/78) | Preserve an explicit instruction to stop at a destination without interacting further. | #55 findings |
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 
-The [17 December trial](guest-trials-sonnet.md) verified all seven assisted originals and one edit. The independent case stopped before a visit. Keep the first measurements and evaluate later changes separately under #55.
+The [17 December trial](guest-trials-sonnet.md) verified all seven assisted originals and one edit. The independent case stopped before a visit. The [separate revision trial](guest-trials-edits.md) verified five of seven pairs. Two local questions stopped the other edits. The later offline checks leave those first outcomes unchanged.
 
 ## When to close the milestone
 

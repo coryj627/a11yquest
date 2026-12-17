@@ -99,6 +99,7 @@ test('the edit preview limits approved sample data and earlier answers to the af
   const parent = {
     draft: { tasks: ['Enter Blue for Color', 'Enter Large for Size', 'Never submit.'],
       clarifications: ['Your choice for “Size” — first sample.', 'Your choice for “Color” — second sample.',
+        'Your choice for “Another field” — selected “Color” from a private list.',
         'Original wording — an earlier request.'] },
     plan: { steps: [step('Color', 'Blue'), step('Size', 'Large')] },
   };
@@ -149,5 +150,134 @@ test('an interpretation cannot turn an ambiguous result or a prohibited effect i
     const result = interpret([cards[id].brief], { parts: cases[id].brief }, 'Public', undefined, true);
     assert.equal(result.brief, undefined);
     assert.ok(result.parts.some(part => part.reason));
+  }
+});
+
+function approved(tasks, steps) {
+  return { draft: { tasks, definition: { sequences: [] } }, plan: { discovered: 1,
+    steps: steps.map(([name, input, check, value, role, presentation, within], i) => ({
+      path: 'step-' + (i + 1), control: { name, role }, input, check, value, presentation, within,
+    })) } };
+}
+
+const search = approved(['Search for lamps using the Find button', 'Follow Desk lamp link from the results using its text title',
+  'Stop on the details page', 'Never buy anything'], [
+  ['Catalog', 'fill', 'value', 'lamps', 'searchbox'], ['Find', 'click', 'results', undefined, 'button'],
+  ['Desk lamp', 'click', 'destination', undefined, 'link', 'text'],
+]);
+const samples = approved(['Enter Gold for Team', 'Enter Hall for Room', 'Choose Next', 'Stop at the review', 'Never submit'], [
+  ['Team', 'fill', 'value', 'Gold', 'textbox'], ['Room', 'fill', 'value', 'Hall', 'textbox'],
+  ['Next', 'click', 'review', undefined, 'button'],
+]);
+const region = { role: 'region', name: 'Packing box' };
+const boxes = approved(['Set quantity for Packing box to 2', 'Add it to the empty cart', 'Stop at the updated cart', 'Never check out'], [
+  ['Quantity', 'selectOption', 'value', '2', 'combobox', undefined, region],
+  ['Add to cart', 'click', 'cart', undefined, 'button', undefined, region],
+]);
+
+test('edit context ties methods to results and withholds unrelated samples, even on partial name matches', () => {
+  const adapter = { recipient: { provider: 'Synthetic', model: 'test' }, encode: (system, context) => ({ system, context }) };
+  const preview = (parent, request) => interpretation({ key: 'private-id', request }, adapter, 'Local', parent, true).body;
+  const { system, context } = preview(search, 'Search for mugs instead and use the title of Red cup.');
+  assert.match(system, /query.*textLink/);
+  assert.match(context.observations.join(' '), /lamps.*Find.*text link.*Desk lamp/);
+  assert.match(context.constraints.join(' '), /search term.*title/i);
+  const retained = preview(samples, 'Change Team to Mint and keep the same Room').context;
+  assert.match(retained.observations.join(' '), /Team.*Room.*Next/);
+  assert.doesNotMatch(JSON.stringify(retained), /Hall|private-id/);
+  assert.doesNotMatch(JSON.stringify(preview(samples, 'Change the team to Roomy')), /Hall/);
+  assert.doesNotMatch(JSON.stringify(preview(samples, 'Make it Mint').context), /Gold|Hall/);
+  assert.match(preview(boxes, 'Make it 4 boxes instead').context.observations.join(' '), /Packing box.*Add to cart/);
+});
+
+test('a named result survives a provider question for separate local review, never as an AI approval', () => {
+  const request = 'Search for mugs instead and use the title of Red cup.';
+  const query = part('query', 'Search for mugs instead', '', 'mugs');
+  const title = 'use the title of Red cup';
+  const check = second => interpret([request], { parts: [query, second] }, 'Local', search);
+  const asked = check(part('askTarget', title));
+  assert.ok(asked.question);
+  assert.equal(asked.request, undefined);
+  assert.match(asked.local.join('\n'), /mugs.*Find[\s\S]+Red cup.*text title[\s\S]+Never buy/);
+  for (const wrong of [part('textLink', title, 'cup'), part('imageLink', title, 'Red cup')]) {
+    const result = check(wrong);
+    assert.equal(result.request, undefined);
+    assert.equal(result.question.source, title);
+    assert.match(result.question.text, /title/i);
+  }
+  const missing = interpret([query.source], { parts: [query] }, 'Local', search);
+  assert.equal(missing.request, undefined);
+  assert.match(missing.question.text, /title/i);
+});
+
+test('item shorthand binds only to the approved cart item, including when the provider omits a qualifier', () => {
+  const edit = (phrase, target, parent = boxes, enabled = true) =>
+    interpret([phrase], { parts: [part('quantity', phrase, target, '4')] }, 'Local', parent, enabled);
+  for (const target of ['boxes', '']) {
+    const result = edit('Make it 4 boxes instead', target);
+    assert.deepEqual(result.revised, ['Set quantity for Packing box to 4', ...boxes.draft.tasks.slice(1)]);
+  }
+  for (const phrase of ['Make it 4 gift boxes instead', 'Use 4 red boxes instead']) {
+    for (const target of ['boxes', '']) {
+      const result = edit(phrase, target);
+      assert.equal(result.request, undefined);
+      assert.match(result.question.text, /item/i);
+    }
+  }
+  const duplicate = structuredClone(boxes);
+  duplicate.plan.steps.unshift({ ...duplicate.plan.steps[0], within: { ...region, name: 'Gift box' } });
+  assert.match(edit('Make it 4 boxes instead', 'boxes', duplicate).question.text, /item/i);
+  assert.equal(edit('Make it 4 boxes instead', 'boxes', boxes, false).request, undefined);
+  const selector = part('select', 'Choose 4 gift boxes instead', '', '4');
+  assert.equal(interpret([selector.source], { parts: [selector] }, 'Local', boxes, true).request, undefined);
+});
+
+test('retained samples and cancellation must belong to the parent and stay unchanged', () => {
+  const change = part('enter', 'Change Team to Mint', 'Team', 'Mint');
+  const edit = (parent, keep) => interpret([change.source + ' and ' + keep.source], { parts: [change, keep] }, 'Local', parent);
+  const kept = edit(samples, part('keep', 'keep the same Room'));
+  assert.deepEqual(kept.revised, ['Enter Mint for Team', ...samples.draft.tasks.slice(1)]);
+  const cancelForm = structuredClone(samples);
+  cancelForm.draft.tasks.splice(2, 2, 'Choose Cancel', 'Stop when you return home');
+  Object.assign(cancelForm.plan.steps[2], { control: { name: 'Cancel', role: 'button' }, check: 'home' });
+  assert.deepEqual(edit(cancelForm, part('cancel', 'still cancel')).revised,
+    ['Enter Mint for Team', ...cancelForm.draft.tasks.slice(1)]);
+  for (const phrase of ['keep the same Team', 'keep the same Topic', 'still cancel']) {
+    const result = edit(samples, part('keep', phrase));
+    assert.equal(result.request, undefined);
+    assert.equal(result.question.source, phrase);
+  }
+  const duplicate = structuredClone(samples);
+  duplicate.plan.steps[1].control.name = 'Team';
+  const unclear = interpret([change.source], { parts: [change] }, 'Local', duplicate);
+  assert.equal(unclear.request, undefined);
+  assert.match(unclear.question.text, /field/i);
+});
+
+test('a replacement may repeat its approved link presentation but cannot switch it or invent one', () => {
+  const parent = approved(['Follow Catalog link', 'Stop when the page opens'],
+    [['Catalog', 'click', 'destination', undefined, 'link', 'text']]);
+  const source = 'Follow Workshop instead';
+  const check = (kind, prior) => interpret([source], { parts: [part(kind, source, 'Workshop')] }, 'Public', prior);
+  assert.deepEqual(check('textLink', parent).revised, ['Follow Workshop link', 'Stop when the page opens']);
+  assert.ok(check('imageLink', parent).question);
+  parent.plan.steps[0].presentation = 'image';
+  assert.ok(check('textLink', parent).question);
+  assert.ok(check('imageLink', parent).request);
+  assert.equal(check('textLink').brief, undefined);
+});
+
+test('a count quoted with an item must match the entire approved noun phrase before extracting the number', () => {
+  const revise = value => {
+    const source = 'Use ' + value + ' instead';
+    return interpret([source], { parts: [part('quantity', source, '', value)] }, 'Local', boxes, true);
+  };
+  for (const value of ['4 boxes', '4 packing boxes']) {
+    const result = revise(value);
+    assert.equal(result.parts[0].value, value);
+    assert.equal(result.revised[0], 'Set quantity for Packing box to 4');
+  }
+  for (const value of ['4 gift boxes', '4 boxes or 5', '4 bags', '0 boxes', '1000 boxes']) {
+    assert.equal(revise(value).request, undefined);
   }
 });

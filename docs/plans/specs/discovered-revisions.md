@@ -8,6 +8,8 @@ The [workspace](../../../web/workspace.mjs) accepts the selected review key and 
 
 The [edit rules](../../../web/revision.mjs) support a replacement final link, a named sample value, a different selection, or a search term and its dependent text title together. On the isolated test host, a section edit also names the new result to reveal. A quantity or form value edit updates the corresponding evidence needed at the endpoint. Recheck unchanged values, the original scope and the stopping rule on the fresh visit. Reparse the entire revised brief and reject extra actions, ambiguous changes, changed restrictions or a different stopping rule. The public guest policy still permits only same-site document links. Scripted interactions require the isolated test host.
 
+An [assisted edit](ai-context.md#reviewing-an-edit) must agree with any unambiguous local revision. A reminder to keep the same field must refer to exactly one unaffected step. “Still cancel” requires the original dialog closure or return home by cancellation. Check these conditions again when reopening the saved revision.
+
 A new guest session must reach the changed control. Check its prerequisites in order and ask before each dispatch. Keep the original role, scope, method, link presentation and unrelated effects. A changed search term can change the results heading and address. Confirm the new title, destination and main heading on that route. Reconfirm a repeated result without a second action. Show the author the differences in actions, values, observed results, destinations and endpoint before offering approval.
 
 ## Revision identity

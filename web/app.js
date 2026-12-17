@@ -333,8 +333,14 @@ function reviewInterpretation(draft) {
 
 function interpretationReview(draft, result, display, back) {
   const { parts, question, accept } = result;
-  display(question ? question.text : 'Does this match your request?');
+  display(result.local ? 'Review the change found on this computer' : question ? question.text : 'Does this match your request?');
   work.append(el('p', 'Compare each suggestion with your words. No site has been opened and no changes have been saved.', 'lead'));
+  if (result.local) {
+    work.append(el('p', 'The AI asked a question. This computer found a possible change using your original words.'),
+      el('p', draft.change, 'briefCopy'), el('h2', 'Local interpretation'), list(result.local, true),
+      el('p', 'Review this change without sharing again, or edit your wording. You still decide whether to visit.'),
+      el('h2', 'AI question'), el('p', question.text));
+  }
   if (question) work.append(el('p', 'Line ' + question.line + ' — “' + question.source + '”'),
     el('p', 'Edit this line to clarify it. Keep the other steps and any restrictions.'));
   const items = el('ol', '', 'route');
@@ -344,7 +350,7 @@ function interpretationReview(draft, result, display, back) {
     if (part.reason) item.append(el('p', part.reason));
     items.append(item);
   }
-  work.append(el('h2', draft.previous ? 'Proposed change' : 'Proposed steps and limits'), items);
+  if (!result.local) work.append(el('h2', draft.previous ? 'Proposed change' : 'Proposed steps and limits'), items);
   if (result.revised) work.append(el('h2', 'Journey after this change'), list(result.revised, true));
   if (result.blocked) work.append(el('p', result.blocked));
   else if (!accept && !question) work.append(el('p', 'This journey cannot proceed as written. Keep any action or result you still need.'));
@@ -361,6 +367,7 @@ function interpretationReview(draft, result, display, back) {
   };
   const controls = [button(draft.previous ? 'Edit change' : 'Edit brief', () => accept
     ? request('providerstop', { token: accept }, edit, '', edit) : edit(), !accept)];
+  if (result.local) controls.push(button('Review local change', () => explore(draft)));
   if (accept) {
     work.append(el('p', 'If these steps match, review a separate choice about visiting the site.'));
     controls.push(button('Use these steps and review visit', () => explore(draft, result), true));

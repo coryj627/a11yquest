@@ -38,6 +38,25 @@ For example, “Enter Pine for Group and West pier for Meeting point. Choose Can
 
 The [interpretation tests](../../../web/interpret.test.mjs) use scripted replies for the [seven frozen briefs and edits](guest-cases-v1.md), paraphrases, conflicting changes and hostile instructions. The [test API and keyboard checks](../../../web/provider.test.mjs) exercise release, refusal, interrupted requests, exact phrase selection, approval, revision, offline reopening and a generated script with synthetic DNS and HTTPS. Run these with the [documented suite](../web-authoring.md#verification-and-limits). These checks measure host behavior. Live model fidelity and the original trial outcomes remain separate under [#55](https://github.com/coryj627/a11yquest/issues/55).
 
+### Reviewing an edit
+
+[Issue #77](https://github.com/coryj627/a11yquest/issues/77) · [Revision checks](discovered-revisions.md#author-decision) · [Author walkthrough](../web-authoring.md#review-an-ai-interpretation) · [Trial protocol](guest-trials.md#reconciling-the-live-series)
+
+The author supplies a change to the latest approved journey. The edit instructions distinguish new wording from approved context. The provider must quote only the change, in order, using the same screened fields as a new brief. A title can be new. A reminder to keep a sample or cancel belongs in its own part. An implied selection or item can omit its target. A quoted name or value must still occur verbatim in its own source.
+
+| Approved action | Relevant context and local checks |
+| --- | --- |
+| Link or section | A proposal can repeat the approved presentation even when the request omits it. Reject a switch in method. Check the new destination or the new section and its result. |
+| Search | Show the approved term, button and result link together. Require a replacement term and full text title. Preserve how the title is opened. |
+| Sample or selection | Show the affected field and method. Withhold unrelated samples and choices. A reminder can name an unchanged field without sharing its value. Check that the field is unique and unchanged. Preserve the final cancellation or the review of all values. |
+| Isolated cart | Show the item, quantity and dependent cart action. Match the entire noun phrase against the one approved item or its last word, allowing a regular plural. Reject a different qualifier or an ambiguous reference. When a value includes the count and noun together, verify the noun before using the count. A selection alone cannot authorize a cart edit. |
+
+The host independently applies the local editor to the author's wording and the proposed edit. If both are understood they must produce identical revised instructions. A conflict or uncertain match selects the relevant phrase and asks one question. A checked question has no approval token. If the local editor independently understood the request, **Review local change** rechecks the original words against the latest parent and opens a separate visit decision. No model answer supplies that decision. Unsupported steps and restrictions remain visible.
+
+[Rejected responses](provider-requests.md#rejection-reasons) offer no proposal or permission. The author can still choose **Review change** locally. Preserve the first model outcome even if the author later uses a local reading, clarifies or corrects the wording. Report each such intervention separately under [#55](https://github.com/coryj627/a11yquest/issues/55).
+
+Run `node --test web/interpret.test.mjs web/provider.test.mjs web/exploration.test.mjs` with the [pinned setup](../workflow-controls.md#verification). Check withheld context, conflicts, cancellation, shorthand and named results. Verify keyboard focus, no transfer or visit on clarification, the original, verified differences, independent reopening, reader evidence and ZIP replay.
+
 ## Checking the result
 
 Under [#70](https://github.com/coryj627/a11yquest/issues/70), the author describes the stopping point. The model can propose the relevant action, sample values and stopping clause. The host combines those with the [observed transition](observed-interactions.md#what-counts-as-evidence). For example, a review must show both values entered in the same form. An ambiguous stopping clause prompts a question. If the visit reveals several matching headings, the app stops and shows the choices. Missing evidence prevents approval. [Independent replay](discovered-replay.md#one-run) checks the saved outcome again without a provider.
