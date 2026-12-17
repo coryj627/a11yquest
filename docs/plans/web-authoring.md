@@ -32,6 +32,8 @@ If the app cannot verify the saved plan, **Start a separate review** leaves the 
 
 If “The News heading appears” repeats a check the browser already verified, you can explicitly keep that check and count the line as the same result. Your original line stays in the review. If you meant something else, choose **Edit brief**. Keep any requirement that has not been verified.
 
+On a controlled test site, describe the result you want in everyday words. For example, “Expand More. Stop when the hours appear.” If both morning and evening hours appear, the app lists the headings and stops. Choose **Edit brief**, name the hours you meant and review a fresh visit. You do not need to write a test. A simulated cart requires separate permission from the person running the isolated test site. Public visits still support links only.
+
 During a question, **Review AI request** is optional. Check the last confirmed action, page heading, where to stop and what to avoid when shown. Inspect the [recipient, limits and exact text](#request-a-first-step-suggestion). **Return without sharing** keeps your choice. Sending the request cannot choose a control for you.
 
 If exploration stops, read the first unconfirmed instruction and anything still to do. **Edit brief** returns to the relevant line. Correct the wording and review a fresh visit. Earlier choices may appear as reminders. You decide again. A missing control or uncertain result alone does not establish a website defect. See [how the guided review was checked](specs/guided-discovery.md#verification).

@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
+import { sampleEffect, verifyEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
 import { discoveredTarget, prepareAction } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
@@ -23,9 +25,23 @@ async function verifyValue(page, step) {
   }
 }
 
+export async function observeEffect(page, step, observation, after, pin) {
+  if (!step.effect) return;
+  const sample = await sampleEffect(page, step, byRole, after, pin);
+  // A heading can have a different accessible name from its DOM text.
+  // Keep only names already present in the bounded, screened observation.
+  if (sample.titles) {
+    const names = new Set(observation.browserState.value.headings.map(h => h.name));
+    sample.titles = [...new Set(sample.titles.filter(title => names.has(title)))];
+  }
+  screen(sample);
+  observation.effect = sample;
+}
+
 // Bind the final live check to one element. A locator that re-resolves
 // after replacement must not silently dispatch to the new control.
-export async function dispatch({ page, guard }, step, previous, signal, record) {
+export async function dispatch({ page, guard }, step, previous, signal, record, before) {
+  if (step.effect) verifyEffect(step, before.browserState.value.headings, before.effect, false);
   if (previous?.value !== undefined) await verifyValue(page, previous);
   if (step.shows) requireEvidence(await byRole(page, step.shows).count() === 0);
   if (step.hides) requireEvidence(await byRole(page, step.hides).isVisible());
@@ -40,9 +56,16 @@ export async function dispatch({ page, guard }, step, previous, signal, record) 
   } finally { await action.dispose(); }
 }
 
-export async function verifyTransition({ page, guard }, step, options) {
+export async function verifyTransition({ page, guard }, step, options, pin) {
   if (step.url) await page.waitForURL(url => url.href === step.url, { timeout });
-  if (step.check === 'results' || step.check === 'destination') {
+  if (step.check === 'reveal') {
+    await locate(page, step).and(page.locator('[aria-expanded=true]')).waitFor({ state: 'visible', timeout });
+  } else if (step.check === 'review') {
+    await byRole(page, step.within).waitFor({ state: 'hidden', timeout });
+    await page.getByRole('heading', { name: /^review\b/i }).first().waitFor({ state: 'visible', timeout });
+  } else if (step.check === 'cart') {
+    await page.getByRole('heading', { name: /\bcart\b.*\d/i }).first().waitFor({ state: 'visible', timeout });
+  } else if (step.check === 'home' || step.check === 'results' || step.check === 'destination') {
     await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible', timeout });
   } else if (step.shows) {
     await byRole(page, step.shows).waitFor({ state: 'visible', timeout });
@@ -53,6 +76,7 @@ export async function verifyTransition({ page, guard }, step, options) {
   }
   guard.confirm();
   const after = await observe(page, options);
+  await observeEffect(page, step, after, true, pin);
   guard.confirm();
   return after;
 }
@@ -62,6 +86,19 @@ export function confirmedStep(before, after, step, intent, parent) {
   const start = before.browserState.value;
   const state = after.browserState.value;
   requireEvidence(start.origin === state.origin);
+  if (step.effect) {
+    requireEvidence(start.scope.role === 'page' && state.scope.role === 'page' && state.url === (step.url ?? start.url));
+    for (const { within, control, value } of step.effect.fields ?? []) {
+      const matches = start.controls.filter(item => isDeepStrictEqual(identity(item), control) &&
+        item.within.some(part => isDeepStrictEqual(part, within)));
+      requireEvidence(matches.length === 1 && !matches[0].disabled && matches[0].value === value &&
+        (control.role === 'combobox' ? matches[0].method === 'selectOption' && matches[0].optionValue === value
+          : matches[0].method === 'fill'));
+    }
+    verifyEffect(step, start.headings, before.effect, false);
+    const name = verifyEffect(step, state.headings, after.effect, true);
+    if (name) return { ...step, shows: { role: 'heading', name } };
+  }
   if (step.check === 'results' || step.check === 'destination') {
     const headings = heading(state);
     requireEvidence(state.scope.role === 'page' && headings.length === 1 && headings[0].name &&
@@ -77,7 +114,8 @@ export function confirmedStep(before, after, step, intent, parent) {
     requireEvidence(isDeepStrictEqual(start.scope, step.hides) && state.scope.role === 'page' &&
       parent?.url === state.url && heading(parent).length === 1 && isDeepStrictEqual(heading(parent), heading(state)));
   } else {
-    const matches = state.controls.filter(c => isDeepStrictEqual(identity(c), step.control));
+    const matches = state.controls.filter(c => isDeepStrictEqual(identity(c), step.control) &&
+      (!step.within || step.within.role === 'dialog' || c.within.some(s => isDeepStrictEqual(s, step.within))));
     requireEvidence(isDeepStrictEqual(start.scope, state.scope) && matches.length === 1);
     const [current] = matches;
     if (step.check === 'value') requireEvidence(current.value === step.value && current.method === step.input);

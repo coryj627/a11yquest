@@ -7,6 +7,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { chromium, expect } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { start, transport } from '../references/playwright/document-transport.mjs';
+import { extract, replayExtraction } from '../references/playwright/zip.mjs';
+import { localGuest } from '../references/playwright/local-guest.mjs';
+import { browserSeries } from '../references/evaluation/score.mjs';
+import { cases } from '../references/evaluation/interpretations.mjs';
+import { station } from '../references/evaluation/guest-v1/fixture.mjs';
+import { card } from '../references/evaluation/guest-v1/card.mjs';
+import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
 import { site } from '../references/playwright/site.mjs';
 import { serve } from './server.mjs';
 import { workspace } from './workspace.mjs';
@@ -725,3 +732,78 @@ test('unsupported interpretations and interrupted transfers retain their own rec
   assert.equal(api.requests.length, 2);
   assert.deepEqual(net.requests, []);
 });
+
+for (const id of Object.keys(cases)) {
+  test('verified outcome and independent replay after interpretation — ' + id, async t => {
+    const { provider, root, api } = await setup(t, { visit: false });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const { url } = await station(t);
+    const fixture = localGuest(browser, url);
+    if (id === 'L3-cart') fixture.simulateCart = true;
+    const app = workspace(root, { allowDiscovery: true, prepared: [], provider, fixture });
+    t.after(app.close);
+    let key;
+    for (const stage of ['brief', 'edit']) {
+      const { brief } = card(url, id, stage);
+      const data = key ? { key, request: brief } : { url, brief };
+      const preview = await app('interpretpreview', data);
+      assert.doesNotMatch(preview.body, /127\.0\.0\.1|step-\d|criteria|guest-v1/);
+      api.data = reply({ parts: cases[id][stage] });
+      const review = await app('providersend', { ...data, token: preview.token });
+      assert.ok(review.accept, JSON.stringify(review));
+      let state = await app('interpretuse', { token: review.accept });
+      assert.equal(state.problem, undefined);
+      while (['start', 'review'].includes(state.status)) state = await app('exploreallow', { token: state.token });
+      assert.equal(state.status, 'complete', JSON.stringify(state));
+      checkRoute(url, id, stage, state.candidate);
+      assert.ok(state.approve, stage);
+      const saved = await app('approve', { token: state.approve });
+      key = saved.key;
+      const offline = workspace(root, { prepared: [], fixture: { url, simulateCart: fixture.simulateCart } });
+      const handoff = offline.handoff(key);
+      assert.equal(handoff.steps.at(-1).transition.check, state.confirmed.at(-1).check);
+      assert.equal(handoff.journey.revision, stage === 'brief' ? 1 : 2);
+      if (id === 'L3-cart') {
+        const locked = workspace(root, { prepared: [], fixture: { url } });
+        assert.ok((await locked('open', { key })).blocked);
+      }
+      // The opt-in offline install check also exercises the full run order.
+      const series = process.env.A11YQUEST_VERIFY_INSTALL === '1';
+      const runs = [];
+      let manifest;
+      for (let i = 1; i <= (series ? 3 : 1); i++) {
+        const reopened = await offline('open', { key });
+        const result = await offline('run', { token: reopened.run });
+        assert.equal(result.attempts[i - 1].outcome, 'completed', JSON.stringify(result.attempts));
+        assert.equal(result.attempts[i - 1].confirmed, state.confirmed.length);
+        const folder = join(root, key, String(i).padStart(6, '0') + '-browser');
+        const current = JSON.parse(readFileSync(join(folder, 'replay.json')));
+        manifest ??= current;
+        assert.deepEqual(current, manifest);
+        checkRoute(url, id, stage, current.plan);
+        const dir = join(folder, 'runs');
+        const receipt = JSON.parse(readFileSync(join(dir, readdirSync(dir).find(file => file.endsWith('.receipt')))));
+        const report = JSON.parse(readFileSync(join(dir, receipt.result)));
+        assert.equal(report.modelCalls, 0);
+        assert.deepEqual(report.unassisted.confirmed, current.plan.steps.map(step => step.path));
+        runs.push({ report, exit: receipt.exit });
+      }
+      if (series || stage === 'edit') {
+        const { cwd } = await extract(t, offline, await offline('export', { key }));
+        assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'replay.json'))), manifest);
+        const replay = await replayExtraction(cwd, { simulateCart: fixture.simulateCart });
+        assert.equal(replay.unassisted.outcome, 'completed');
+        assert.equal(replay.modelCalls, 0);
+        runs.push({ report: replay, exit: 0 });
+      }
+      if (series) {
+        const scores = browserSeries(manifest.plan, manifest.files['journey.spec.mjs'], runs);
+        assert.ok(scores.every(score => score.completed && !score.unconfirmed));
+        t.diagnostic(stage + ' — ' + scores.length + ' complete, ' +
+          scores.reduce((total, score) => total + score.commands, 0) + ' commands');
+      }
+      assert.equal(api.requests.length, stage === 'brief' ? 1 : 2);
+    }
+  });
+}

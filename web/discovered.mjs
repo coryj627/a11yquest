@@ -7,7 +7,7 @@ import { preview, verify } from '../skills/a11yquest-interview/scripts/review.mj
 import { compile, compileGuest } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitionFor } from './author.mjs';
 import { actionText, checkText, decisionText } from './guided.js';
-import { proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { capability, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep } from './interaction.mjs';
 import { revise } from './revision.mjs';
 
@@ -25,7 +25,7 @@ function revisionFrom(file, { key, digest, request }) {
 // Read only receipts from the completed visit. Never accept a path, a mapping
 // or a proposed check from the client. Rebuild against the screened observations
 // so a well-formed definition alone cannot substitute a different interaction.
-export function discovered(root, source, fixtureURL, collect, parentFile) {
+export function discovered(root, source, fixtureURL, collect, parentFile, simulateCart) {
   const { type, version, visit, files, limits } = source;
   assert(type === 'discovered' && version === 1 && /^[a-f0-9-]{36}$/.test(visit));
   const dir = join(root, 'exploration-' + visit);
@@ -53,7 +53,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile) {
     assert.deepEqual(source.limits, revision.parent.source.limits);
   }
   assert.deepEqual(route, JSON.parse(JSON.stringify(requirements(tasks.join('\n')))));
-  assert(!route.problem);
+  assert(!route.problem && !capability(route, environment, simulateCart));
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
   assert.deepEqual(finish.tasks, tasks);
@@ -62,6 +62,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile) {
   let evidence = receipt('initial').observation;
   assert.equal(evidence.browserState.value.url, url);
   const confirmed = [], answers = [], checks = [];
+  const context = { initial: evidence.browserState.value, steps: confirmed, simulateCart };
   const permissions = new Set([start.permission]);
   let parent;
   for (const intent of actions) {
@@ -80,15 +81,15 @@ export function discovered(root, source, fixtureURL, collect, parentFile) {
         evidence = saved.observation;
         continue;
       }
-      assert.deepEqual(resolve(intent, saved.observation, route, environment, previous),
-        resolve(intent, evidence, route, environment, previous));
+      assert.deepEqual(resolve(intent, saved.observation, route, environment, previous, context),
+        resolve(intent, evidence, route, environment, previous, context));
       evidence = saved.observation;
     }
     const before = receipt(path + '-before');
     assert(before.permission && !permissions.has(before.permission));
     permissions.add(before.permission);
-    const decision = resolve(intent, before.observation, route, environment, previous);
-    assert.deepEqual(decision, resolve(intent, evidence, route, environment, previous));
+    const decision = resolve(intent, before.observation, route, environment, previous, context);
+    assert.deepEqual(decision, resolve(intent, evidence, route, environment, previous, context));
     const index = decision.options.findIndex((_, i) => isDeepStrictEqual(proposal(intent, decision, i), before.step));
     assert(index >= 0);
     if (answer?.path === path) {
@@ -111,9 +112,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile) {
     if (revision) {
       const prior = revision.parent.plan.steps[confirmed.length];
       assert(prior?.path === step.path && revision.matches(step, true));
-      assert.deepEqual(check, revision.parent.checks[confirmed.length]);
+      const { effect, ...priorCheck } = revision.parent.checks[confirmed.length];
+      assert.deepEqual(check, priorCheck);
     }
     collect?.(step, before.observation, after.observation);
+    if (step.effect) check.effect = step.effect;
     checks.push(check);
     confirmed.push(step);
     evidence = after.observation;

@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
-import { observe } from './observations.mjs';
-import { proposal, repeatedResult, requirements, resolve } from './intent.mjs';
-import { confirmedStep, dispatch, verifyTransition } from './interaction.mjs';
+import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
+import { byRole, observe } from './observations.mjs';
+import { capability, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { confirmedStep, dispatch, observeEffect, verifyTransition } from './interaction.mjs';
 import { actionText } from './guided.js';
 
 const expired = 'This decision is no longer available. Review the current step.';
@@ -15,7 +16,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 // The trusted host supplies the browser and environment. The public server
 // always supplies the pinned, offline guest browser. No caller supplies a
 // selector, result, permission scope or browser options.
-export function exploration(root, { address, open, environment, onObservation, onComplete }) {
+export function exploration(root, { address, open, environment, simulateCart, onObservation, onComplete }) {
   let session, last;
 
   async function handle(action, data, disconnect, revision, interpretation) {
@@ -23,6 +24,7 @@ export function exploration(root, { address, open, environment, onObservation, o
       if (Object.keys(data).length !== 2) throw new Problem(expired);
       const url = address(data.url);
       const route = requirements(data.brief);
+      if (!route.problem) Object.assign(route, capability(route, environment, simulateCart));
       // A lost preview response must not strand the draft for five minutes.
       // Only a local, unused preview may be replaced without an explicit stop.
       if (session?.unused()) await session.stop('cancelled');
@@ -45,8 +47,9 @@ export function exploration(root, { address, open, environment, onObservation, o
     const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
     const counts = { requests: 0, blockedRequests: 0 };
     const steps = [], answers = [];
+    const context = { steps, simulateCart };
     const until = Date.now() + limits.sessionMs;
-    let pending, busy, browser, evidence, parent, cause, browserMs = 0, commands = 0;
+    let pending, busy, browser, evidence, parent, cause, alternatives, browserMs = 0, commands = 0;
     const timer = setTimeout(() => stop('expired'), limits.sessionMs);
     timer.unref();
 
@@ -80,6 +83,11 @@ export function exploration(root, { address, open, environment, onObservation, o
         commands, browserMs, ...counts, uncertain };
       if (interrupted) {
         result.reason = reason;
+        if (reason === 'ambiguousOutcome') {
+          result.alternatives = alternatives;
+          const index = route.tasks.findIndex(line => line.includes(route.stop));
+          if (index >= 0) result.problemLine = index + 1;
+        }
         result.stoppedAt = current();
         result.unreached = route.actions.slice(cursor + 1);
         if (evidence?.status === 'observed') {
@@ -127,7 +135,7 @@ export function exploration(root, { address, open, environment, onObservation, o
           choices: [{ choice: randomUUID(), step: previous }] }, result);
       }
       if (commands >= limits.commands) return finish('limit');
-      const decision = resolve(intent, evidence, route, environment, previous);
+      const decision = resolve(intent, evidence, route, environment, previous, context);
       if (decision.reason) return finish(decision.reason);
       const { options, scope } = decision;
       const pageName = decision.headings.length === 1 ? decision.headings[0].name : undefined;
@@ -182,7 +190,7 @@ export function exploration(root, { address, open, environment, onObservation, o
       const permission = randomUUID();
       const { step } = display;
       const intent = current();
-      let phase, before, after, checked, reason;
+      let phase, before, after, checked, reason, pin;
       const mark = name => {
         if (name === 'dispatch') {
           if (Date.now() >= until) stop('expired');
@@ -203,13 +211,14 @@ export function exploration(root, { address, open, environment, onObservation, o
           browser = await open(url, counts, signal);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
+          context.initial = evidence.browserState.value;
           record('initial', { observation: evidence });
         } else {
           browser.guard.confirm();
           before = await observe(browser.page, options);
           signal.throwIfAborted();
           const live = display.repeated ? repeatedResult(intent, steps.at(-1), before)
-            : resolve(intent, before, route, environment, steps.at(-1));
+            : resolve(intent, before, route, environment, steps.at(-1), context);
           if (!isDeepStrictEqual(live, decision)) {
             reason = 'changed';
             record(intent.path + '-changed', { observation: before });
@@ -220,16 +229,23 @@ export function exploration(root, { address, open, environment, onObservation, o
             answers.push(answer);
             evidence = before;
           } else {
+            if (step.effect) pin = await pinEffect(browser.page, step, byRole);
+            await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, step, observation: before });
-            await dispatch(browser, step, steps.at(-1), signal, mark);
-            after = await verifyTransition(browser, step, options);
+            await dispatch(browser, step, steps.at(-1), signal, mark, before);
+            after = await verifyTransition(browser, step, options, pin);
             checked = confirmedStep(before, after, step, intent, parent);
             if (revision && !revision.matches(checked, true)) reason = 'unrelated';
           }
         }
-      } catch {
-        reason = phase ? 'unconfirmed' : browser ? 'changed' : 'unavailable';
+      } catch (error) {
+        if (error.message === 'ambiguousOutcome') {
+          reason = 'ambiguousOutcome';
+          alternatives = error.alternatives;
+        } else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
+        else reason = browser ? 'changed' : 'unavailable';
       } finally {
+        await pin?.dispose().catch(() => {});
         clearTimeout(timeout);
         disconnect?.removeEventListener('abort', cancel);
         browserMs += Math.ceil(performance.now() - started);

@@ -34,7 +34,7 @@ export function readerHandoff(record, evidence, supplied) {
   const actions = route(reviewed.draft.definition);
   assert.equal(actions.length, evidence.length);
   const steps = actions.map(({ path, action, outcome }, i) => {
-    const { control, within, input, presentation, initial, value, check, url, shows, hides, parentHeading } = plan.steps[i];
+    const { control, within, input, presentation, initial, value, check, url, shows, hides, parentHeading, effect } = plan.steps[i];
     assert(path === evidence[i].path && path === plan.steps[i].path);
     const gaps = [];
     for (const phase of ['before', 'after']) {
@@ -45,7 +45,7 @@ export function readerHandoff(record, evidence, supplied) {
       else if (!sample.domFocus.control) gaps.push('DOM focus could not be mapped to this control' + when);
     }
     return { path, action, control, within, presentation, input, initial, value,
-      transition: { check, url, shows, hides, parentHeading, outcome }, observed: evidence[i], gaps };
+      transition: { check, url, shows, hides, parentHeading, outcome, effect }, observed: evidence[i], gaps };
   });
   const body = { format: 1, journey: plan.journey, environment: plan.environment,
     start: plan.start, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',

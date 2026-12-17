@@ -13,6 +13,7 @@ const save = (name, data) => writeFileSync(new URL(name, import.meta.url), JSON.
 
 if (import.meta.main) {
   const [, , option, target, ...extra] = process.argv;
+/* simulation */  if (option === '--allow-once') assert(extra.shift() === '--simulate-cart', 'Authorize only an isolated cart simulation.');
   assert(option === '--allow-once' && ['browser', 'reader'].includes(target) && !extra.length,
     'Review README.txt and authorize one visit to run a test.');
   const manifest = JSON.parse(read('replay.json'));

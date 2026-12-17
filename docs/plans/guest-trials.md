@@ -2,7 +2,7 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Issue #55](https://github.com/coryj627/a11yquest/issues/55) · [Trial procedure](specs/guest-trials.md) · [Frozen cases](specs/guest-cases-v1.md)
 
-**Three of seven local journeys completed with an edit.** The app handled direct navigation, search by text title and cancellation in a dialog. Every admitted version completed the first validation and three independent replays. The other four requests stopped before the app opened a browser. The independent public trial is still pending.
+**Three of seven local journeys completed with an edit in the initial trial.** The app handled direct navigation, search by text title and cancellation in a dialog. Every admitted version completed the first validation and three independent replays. The other four requests stopped before the app opened a browser. The independent public trial is still pending.
 
 ## What the app understood
 
@@ -18,7 +18,7 @@ The trial used [the merged #54 build](https://github.com/coryj627/a11yquest/tree
 | L4b-cancel | Could not interpret stopping on return home | No saved original | No visit or run |
 | L4b-next | Could not interpret stopping at review | No saved original | No visit or run |
 
-All four interrupted previews reported an unsupported stop. **Every requested action remained unreached** on those four cases. The private previews also showed that quantity and add-to-cart were parsed together, and both visit forms treated two fields as one. Recognizing the stop alone would leave those instructions unresolved. These results describe the current app's coverage. They do not establish defects on the test site.
+All four interrupted previews reported an unsupported stop. **Every requested action remained unreached** on those four cases. The private previews also showed that quantity and add-to-cart were parsed together, and both visit forms treated two fields as one. Recognizing the stop alone would leave those instructions unresolved. These results describe the #54 build. They do not establish defects on the test site.
 
 The search title and picture shared an address. Both revisions used the text link. The modal never applied the selection. The original and edit in each series kept the same step IDs, restrictions, sequence list and endpoint rule. The six local handoffs matched the selected revisions and reported no available reader script. No virtual or native reader assessment was attempted.
 
@@ -57,6 +57,22 @@ The proposed comparison of Sonnet 4.6 and 5.5 was retired before any requests we
 
 Use the [follow-up procedure](specs/guest-trials.md#ai-assisted-authoring) to measure how well the model uses relevant context. Preserve these first attempts beside the new results.
 
+## Scripted outcome checks
+
+On 17 December 2026, [#70](https://github.com/coryj627/a11yquest/issues/70) checked the host with [scripted interpretations](../../references/evaluation/interpretations.mjs) for the same seven local cases. The test supplied the interpretation and approval decisions. The browser had to find the controls and verify each result. The evaluator checked the candidate and compiled plan against the unchanged rubric. This measures how the host handles a supplied interpretation. Live Sonnet 5.5 fidelity, cost and author effort remain unmeasured.
+
+| Local case | Original result | Original runs | Revised result | Revision runs |
+|---|---|---|---|---|
+| L1-link | Tide pools | 4/4 | Dune grasses | 4/4 |
+| L2-search | crabs and the Shore crabs text title | 4/4 | birds and the Coastal birds text title | 4/4 |
+| L3-accordion | Directions and visible content | 4/4 | Station hours and visible content | 4/4 |
+| L3-cart | 2 pocket lenses in the disposable cart | 4/4 | 3 pocket lenses | 4/4 |
+| L4a-modal | Gentle, then dialog closed | 4/4 | Brisk, then dialog closed | 4/4 |
+| L4b-cancel | Pine and West pier, then home | 4/4 | Pine and East gate, then home | 4/4 |
+| L4b-next | Review of Pine and West pier | 4/4 | Review of Birch and West pier | 4/4 |
+
+The [extended development check](specs/guest-trials.md#scripted-verification) completed 28 original and 28 revision runs, including 14 clean ZIP runs. Each version had one validation, two more workspace runs and one extracted ZIP replay. All ran independently without model calls. The cart simulation had separate permission. No checkout, form submission, public visit, live provider transfer or screen reader run took place. These development checks leave the first trial and the pending AI-assisted series separate.
+
 ## Milestone decision
 
-**Keep Milestone 6 open.** The three required local routes meet the technical threshold using L4a-modal for cancellation. L4b-cancel remains incomplete. The independent public run, prepared controls, AI-assisted evaluation and [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) remain outstanding.
+**Keep Milestone 6 open.** The three required local routes meet the technical threshold using L4a-modal for cancellation. L4b-cancel stopped before a visit in the initial trial. The independent public run, prepared controls, AI-assisted evaluation and [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) remain outstanding.

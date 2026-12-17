@@ -19,6 +19,13 @@ export function decisionText(answer) {
 }
 
 export function checkText(step) {
+  if (step.check === 'reveal') return 'The section opens with visible content under “' +
+    (step.shows?.name ?? step.effect.subject) + '”.';
+  if (step.check === 'home') return 'The form closes and the starting page “' + step.effect.heading + '” returns.';
+  if (step.check === 'review') return 'The form closes and the review shows ' +
+    step.effect.fields.map(field => '“' + field.value + '”').join(' and ') + '.';
+  if (step.check === 'cart') return 'The empty test cart changes to ' + step.effect.fields[0].value +
+    ' of “' + step.within.name + '”.';
   if (step.shows?.role === 'heading') return 'The page opens with the heading “' + step.shows.name + '”.';
   switch (step.check) {
     case 'destination': return 'Check that the destination opens and its main heading identifies the requested page.';
@@ -44,6 +51,7 @@ export function requirement(intent) {
 }
 
 export const explanation = {
+  ambiguousOutcome: 'Which result should appear? Name one result in your stopping point and review the change.',
   cancelled: 'You stopped exploring. No further actions will run.',
   expired: 'The five minutes for this visit ended. Review a new visit to continue.',
   timeout: 'The browser reached its time limit.',

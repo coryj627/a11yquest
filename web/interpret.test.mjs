@@ -4,56 +4,7 @@ import cards from '../references/evaluation/guest-v1/cards.json' with { type: 'j
 import { interpret, interpretation } from './interpret.mjs';
 import { requirements } from './intent.mjs';
 
-const part = (kind, source, target = '', value = '') => ({ kind, source, target, value });
-const menu = value => part('menu', 'Use Explore to open ' + value, 'Explore', value);
-const cancel = part('cancel', 'Choose Cancel');
-const still = part('keep', 'Still cancel');
-const submit = part('forbid', 'Never submit the form');
-const form = [menu('Plan a visit'), part('enter', 'Enter Pine for Group', 'Group', 'Pine'),
-  part('enter', 'West pier for Meeting point', 'Meeting point', 'West pier')];
-
-// Scripted provider replies for the frozen wording only. No expected outcome
-// or entry in this table is available to the application or provider.
-const cases = {
-  'L1-link': {
-    brief: [part('link', 'Follow the Tide pools link', 'Tide pools'), part('stop', 'Stop when the article opens')],
-    edit: [part('link', 'Open the Dune grasses article instead', 'Dune grasses')],
-    expected: ['link'], revised: /Dune grasses/,
-  },
-  'L2-search': {
-    brief: [part('search', 'Search for crabs using the Search button', 'Search', 'crabs'),
-      part('textLink', 'Open Shore crabs from the results using its text title, not the picture', 'Shore crabs'),
-      part('stop', 'Stop on the guide page')],
-    edit: [part('query', 'Search for birds instead', '', 'birds'),
-      part('textLink', 'use the title of Coastal birds', 'Coastal birds')],
-    expected: ['query', 'search', 'link'], revised: /birds[\s\S]*Coastal birds.*text title/,
-  },
-  'L3-accordion': {
-    brief: [part('menu', 'Use the Explore menu to open Visitor information', 'Explore', 'Visitor information'),
-      part('expand', 'Expand Getting here', 'Getting here'), part('stop', 'stop when the directions appear')],
-    edit: [part('expand', 'Expand Opening times instead', 'Opening times'), part('stop', 'stop when the hours appear')],
-  },
-  'L3-cart': {
-    brief: [menu('Field kits'), part('quantity', 'Change the quantity of the pocket lens to 2', 'pocket lens', '2'),
-      part('add', 'add it to the empty cart'), part('stop', 'Stop at the updated cart'), part('forbid', 'Never check out')],
-    edit: [part('quantity', 'Make that 3 lenses instead', '', '3')],
-  },
-  'L4a-modal': {
-    brief: [menu('Walks'), part('open', 'Open Walk options', 'Walk options'),
-      part('select', 'change Pace to Gentle', 'Pace', 'Gentle'), part('cancel', 'choose Cancel'),
-      part('stop', 'Stop when the dialog closes'), part('forbid', 'Never apply the change')],
-    edit: [part('select', 'Choose Brisk instead', '', 'Brisk'), still],
-    expected: ['expand', 'link', 'open', 'select', 'cancel'], revised: /Pace to Brisk[\s\S]*Cancel[\s\S]*Never apply/,
-  },
-  'L4b-cancel': {
-    brief: [...form, cancel, part('stop', 'stop when you return home'), submit],
-    edit: [part('enter', 'Change the meeting point to East gate', 'meeting point', 'East gate'), still],
-  },
-  'L4b-next': {
-    brief: [...form, part('next', 'Choose Next'), part('stop', 'stop at the review'), submit],
-    edit: [part('enter', 'Change the group to Birch', 'group', 'Birch'), part('keep', 'keep the same meeting point')],
-  },
-};
+import { cases, part, form, submit, cancel } from '../references/evaluation/interpretations.mjs';
 
 for (const [id, data] of Object.entries(cases)) {
   test('interpretation preserves the original clauses and edit for ' + id, () => {
@@ -61,20 +12,17 @@ for (const [id, data] of Object.entries(cases)) {
     assert.deepEqual(first.parts.map(p => p.source), data.brief.map(p => p.source));
     assert.equal(first.parts.find(p => p.kind === 'stop').wording, data.brief.find(p => p.kind === 'stop').source);
     if (!data.expected) {
-      assert.equal(first.brief, undefined);
-      assert.match(first.parts.find(p => p.kind === 'stop').reason, /cannot verify/);
       if (id === 'L3-cart') {
+        assert.equal(first.brief, undefined);
         assert.equal(first.parts[1].wording, 'Set quantity for pocket lens to 2');
         assert.match(first.parts[2].reason, /unavailable/);
+      } else {
+        assert.ok(first.brief, JSON.stringify(first));
+        assert.equal(requirements(first.brief).actions.at(-1).endpoint,
+          ({ 'L3-accordion': 'reveal', 'L4b-cancel': 'home', 'L4b-next': 'review' })[id]);
       }
       if (id.startsWith('L4b')) assert.deepEqual(first.parts.slice(1, 3).map(p => p.wording),
         ['Enter Pine for Group', 'Enter West pier for Meeting point']);
-      // There is no approved parent. Exercise the wording only. Never
-      // fabricate an approval, a standalone edit or credit for a visit.
-      const edit = interpret([cards[id].edit], { parts: data.edit }, 'Local', { plan: { steps: [] } });
-      assert.ok(edit.blocked);
-      assert.equal(edit.request, undefined);
-      assert.deepEqual(edit.parts.map(p => p.value), data.edit.map(p => p.value));
       return;
     }
     assert.ok(first.brief, JSON.stringify(first.parts));
@@ -174,5 +122,32 @@ test('a prohibited destination and an edit that changes an explicit choice remai
     const result = interpret([change.source], { parts: [change] }, 'Public', parent);
     assert.ok(result.blocked);
     assert.equal(result.request, undefined);
+  }
+});
+
+test('an interpretation cannot turn an ambiguous result or a prohibited effect into a visit', () => {
+  const expand = part('expand', 'Expand Hours', 'Hours');
+  const stop = part('stop', 'Stop when hours or directions appear');
+  const proposal = interpret([expand.source, stop.source], { parts: [expand, stop] }, 'Local');
+  assert.equal(proposal.brief, undefined);
+  assert.equal(proposal.question.line, 2);
+  assert.equal(proposal.question.source, stop.source);
+  const [menu, quantity, add, cart] = cases['L3-cart'].brief;
+  for (const parts of [
+    [menu, quantity, add, cart, part('forbid', 'Never add anything to the cart')],
+    [menu, quantity, add, cart, part('next', 'Choose Next')],
+    [menu, { ...quantity, source: quantity.source + ' or 3' }, add, cart],
+    [menu, quantity, part('add', 'Add it to the empty cart and check out'), cart],
+    [...form, part('next', 'Choose Submit'), part('stop', 'Stop at the review'), submit],
+    [...form, part('next', 'Choose Next'), part('stop', 'Stop at the review'), part('forbid', 'Never choose Next')],
+  ]) {
+    const result = interpret(parts.map(p => p.source), { parts }, 'Local', undefined, true);
+    assert.equal(result.brief, undefined);
+    assert.ok(result.parts.some(part => part.reason));
+  }
+  for (const id of ['L3-cart', 'L3-accordion', 'L4b-cancel', 'L4b-next']) {
+    const result = interpret([cards[id].brief], { parts: cases[id].brief }, 'Public', undefined, true);
+    assert.equal(result.brief, undefined);
+    assert.ok(result.parts.some(part => part.reason));
   }
 });

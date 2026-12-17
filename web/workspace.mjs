@@ -35,13 +35,13 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root), (data, adapter) => {
     const parent = 'key' in data ? editable(data.key) : undefined;
     visits.address(parent ? parent.plan.start : data.url);
-    return interpretation(data, adapter, fixture?.open ? 'Local' : 'Public', parent);
+    return interpretation(data, adapter, fixture?.open ? 'Local' : 'Public', parent, fixture?.simulateCart);
   });
   const successor = key => join(root, 'next-' + key);
   function rebuild(source, collect) {
     if (source.edit && conflicts.has(source.edit.key)) throw new Problem(changed);
     const parent = source.edit && discoveredFiles.get(source.edit.key);
-    return discovered(root, source, fixture?.url, collect, parent);
+    return discovered(root, source, fixture?.url, collect, parent, fixture?.simulateCart);
   }
   let pending;
   function complete(source) {
@@ -55,7 +55,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   // web server always uses discovery's restricted public transport.
   const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete);
   function localVisits() {
-    const local = exploration(root, { environment: 'Local', onObservation: suggestions.update || (() => {}), onComplete: complete,
+    const local = exploration(root, { environment: 'Local', simulateCart: fixture.simulateCart, onObservation: suggestions.update || (() => {}), onComplete: complete,
       open: fixture.open, address(input) {
         if (input !== fixture.url || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(input)) throw new Problem(expired);
         return input;
@@ -336,7 +336,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         mkdirSync(dir, { mode: 0o700 });
         running.set(key, dir);
         try {
-          const summary = await run(revision, target, dir, bindings);
+          const summary = await run(revision, target, dir, bindings, fixture?.simulateCart);
           write(join(dir, 'summary.json'), JSON.stringify(summary));
         } catch {
           // A lost process or receipt leaves the attempt visible with unknown progress.

@@ -19,6 +19,8 @@ const json = value => JSON.stringify(value, null, 2) + '\n';
 const digest = value => hash('sha256', value);
 export const write = (path, bytes) => writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
 
+const cart = plan => plan.discovered === 1 && plan.steps.at(-1)?.check === 'cart';
+
 // Only these files can travel. Never walk a project, run or evidence folder.
 export function payload({ plan, reader, reviewed }) {
   const pkg = JSON.parse(readFileSync(new URL('package.json', pilot)));
@@ -27,7 +29,8 @@ export function payload({ plan, reader, reviewed }) {
     'package.json': json(pkg),
     'journey.spec.mjs': render(plan),
     'definition.json': json(reviewed.draft.definition),
-    'replay.mjs': source('replay.mjs'),
+    // Preserve the existing launcher bytes and fingerprints on all other journeys.
+    'replay.mjs': source('replay.mjs').toString().replace(/^\/\* simulation \*\/([^\n]*\n)/m, cart(plan) ? '$1' : ''),
   };
   if (reader) {
     files['reader.mjs'] = source('reader.mjs');
@@ -39,7 +42,12 @@ export function payload({ plan, reader, reviewed }) {
   return files;
 }
 
-export async function run(revision, target, dir, bindings) {
+export async function run(revision, target, dir, bindings, simulateCart) {
+  const flags = [];
+  if (cart(revision.plan)) {
+    assert(simulateCart === true && target === 'browser' && revision.plan.environment === 'Local');
+    flags.push('--simulate-cart');
+  }
   const files = payload(revision);
   // The process only sees newly materialized, reviewed files and pinned dependencies.
   for (const [name, data] of Object.entries(files)) write(join(dir, name), data);
@@ -47,7 +55,7 @@ export async function run(revision, target, dir, bindings) {
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;
   let exit = 0;
   try {
-    await exec(process.execPath, ['replay.mjs', '--allow-once', target], {
+    await exec(process.execPath, ['replay.mjs', '--allow-once', target, ...flags], {
       cwd: dir, timeout: 75000, env: { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot,
         PLAYWRIGHT_BROWSERS_PATH, A11YQUEST_BINDINGS: revision.plan.account ? bindings : undefined },
     });
@@ -126,7 +134,8 @@ export async function bundle(revision, attempts, exportLabel) {
       plan.discovered && plan.environment === 'Local' && 'Use the original isolated test site at the exact address above. Ask its operator to reset it before each run.',
       'Use Node 24.19 or later. Run npm ci --ignore-scripts then npx playwright install --only-shell chromium.',
       plan.account && 'Supply a private A11YQUEST_BINDINGS file for the test account before sign-in. See account.txt.',
-      'To allow one Playwright visit, run node replay.mjs --allow-once browser',
+      cart(plan) ? 'Only on the authorized disposable site, allow one simulated cart change with node replay.mjs --allow-once browser --simulate-cart' :
+        'To allow one Playwright visit, run node replay.mjs --allow-once browser',
       reader && 'After browser completion, separately allow one Guidepup Virtual visit with node replay.mjs --allow-once reader',
       'Each run starts fresh. Keep runs/ private. Review any interruption before repeating.',
       'progress.json describes only earlier authoring attempts. An empty list means unexecuted.',

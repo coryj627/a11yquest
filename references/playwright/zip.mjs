@@ -33,7 +33,7 @@ export async function extract(t, app, preview) {
 
 // An isolated directory, with no development checkout, project credentials,
 // provider settings or earlier permission in the child process environment.
-export async function replayExtraction(cwd) {
+export async function replayExtraction(cwd, { simulateCart = false } = {}) {
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;
   const options = { cwd, env: { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } };
   const exec = promisify(execFile);
@@ -47,7 +47,13 @@ export async function replayExtraction(cwd) {
   }
   await assert.rejects(exec(process.execPath, ['replay.mjs', 'browser'], options), /authorize one visit/);
   assert.ok(!readdirSync(cwd).includes('runs'));
-  await exec(process.execPath, ['replay.mjs', '--allow-once', 'browser'], options);
+  const command = ['replay.mjs', '--allow-once', 'browser'];
+  if (simulateCart) {
+    await assert.rejects(exec(process.execPath, command, options), /isolated cart simulation/);
+    assert.ok(!readdirSync(cwd).includes('runs'));
+    command.push('--simulate-cart');
+  }
+  await exec(process.execPath, command, options);
   const runs = join(cwd, 'runs');
   const results = readdirSync(runs).filter(name => name.endsWith('.json'));
   assert.equal(results.length, 1);
