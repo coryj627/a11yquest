@@ -97,6 +97,8 @@ The [server implementation and verification](observed-interactions.md) cover sam
 
 [#52 — Accessible review](https://github.com/coryj627/a11yquest/issues/52) · [Current author guide](../web-authoring.md)
 
+The [guided review and verification](guided-discovery.md) cover four stages from a new public address to an unsaved plan. The [author walkthrough](../web-authoring.md#explore-a-new-site) explains the decisions and the separate one-page check.
+
 Use the local app's existing HTML form, headings, dialogs, radio groups, status region and error links. Mark the current stage. Show one decision at a time and name the current page or dialog in ordinary language. Make any proposed data transfer or visit clear at the moment of choice. Keep the author in control of stopping and editing. A cancelled, superseded or delayed response cannot advance a changed brief.
 
 Retain the current draft, accepted answers that still apply, revision source and the author's place after a failed preview. Move focus predictably to each new question or linked error. Changes to earlier choices invalidate dependent answers. Do not preselect ambiguous controls. Provide a text path for every decision. No author must know a selector, command or expected announcement.

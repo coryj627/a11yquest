@@ -10,6 +10,7 @@ import test from 'node:test';
 import { chromium, expect } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { serve } from './server.mjs';
 import { sites } from './sites.mjs';
+import { start, transport } from '../references/playwright/document-transport.mjs';
 
 test('keyboard authoring, real execution, revision, history and download at narrow width', async t => {
   const folder = mkdtempDisposableSync(join(tmpdir(), 'web-ui-'));
@@ -368,13 +369,12 @@ test('a lost preview retains the choice, and a later edit clears the superseded 
   await expect(page.locator('.route')).toContainText('Product question');
 });
 
-test('Guidepup Virtual finds the previous check, repeat choice, reviewed result and route boundary', async t => {
-  const page = await authoringPage(t);
+async function reader(page) {
   const require = createRequire(new URL('../references/ilts-04/package.json', import.meta.url));
   const path = require.resolve('@guidepup/virtual-screen-reader/browser.js');
   // Instrument the app only inside this isolated test browser.
   await page.route('**/test-reader.js', route => route.fulfill({ path, contentType: 'text/javascript' }));
-  const readForm = (until = 'Review plan') => page.evaluate(async until => {
+  return (until = 'Review plan') => page.evaluate(async until => {
     const { virtual } = await import('/test-reader.js');
     await virtual.start({ container: document.body });
     for (let i = 0; i < 90; i++) {
@@ -386,6 +386,210 @@ test('Guidepup Virtual finds the previous check, repeat choice, reviewed result 
     await virtual.stop();
     return phrases.join('\n');
   }, until);
+}
+
+async function guestEditor(t) {
+  const net = transport(t.mock);
+  const page = await authoringPage(t, { viewport: { width: 320, height: 200 }, forcedColors: 'active' });
+  page.setDefaultTimeout(4000);
+  const errors = [], requests = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => requests.push(r.url()));
+  const origin = new URL(page.url()).origin;
+  t.after(() => {
+    assert.deepEqual(errors, []);
+    assert.deepEqual(requests.filter(url => new URL(url).origin !== origin || /\/api\/(approve|run|provider|download)/.test(url)), []);
+  });
+  const key = code => page.keyboard.press(code);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const brief = page.getByLabel('Steps to follow');
+  const input = page.getByLabel('Starting URL');
+  async function press(name) {
+    const target = button(name);
+    await expect(target).toBeVisible();
+    for (let i = 0; i < 20 && !await target.evaluate(el => el === document.activeElement); i++) await key('Tab');
+    await expect(target).toBeFocused();
+    await key('Enter');
+  }
+  async function heading(name) {
+    await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeFocused();
+    await expect(page.locator('[aria-current=step]')).toHaveCount(1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await expect(button('Approve and save plan')).toHaveCount(0);
+  }
+  return { net, page, key, button, brief, input, press, heading };
+}
+
+test('new site keyboard and Virtual review distinguish choosing, allowing and keeping an observed check', async t => {
+  const { net, page, key, button, brief, input, press, heading } = await guestEditor(t);
+  net.body += '<a href="/article"><svg role="img" aria-label="Read article"></svg></a>';
+  const read = await reader(page);
+  await key('Tab');
+  await key('Enter');
+  await key('Tab');
+  await expect(input).toBeFocused();
+  await page.keyboard.type(start);
+  await key('Tab');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveAccessibleDescription(/goal or write one action per line/);
+  const text = '1. Open Read article\n2. The Article heading appears\n3. Stop when the article opens.\nNever submit.';
+  await page.keyboard.type(text);
+  await press('Review new site');
+  await heading('Allow the starting visit?');
+  assert.match(await read('Allow starting visit'), /signed-out guest[\s\S]*Your request[\s\S]*Return without visiting[\s\S]*Allow starting visit/);
+  await press('Return without visiting');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(text);
+  assert.deepEqual(net.lookups, []);
+  await press('Review new site');
+  await press('Allow starting visit');
+  await heading('Which control did you mean?');
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  assert.match(await read('Apply choice'), /Welcome[\s\S]*text link[\s\S]*image link[\s\S]*Apply choice/);
+  await press('Apply choice');
+  await expect(page.locator('#error')).toBeFocused();
+  assert.match(await read('Apply choice'), /Select an option[\s\S]*Go to choices/);
+  await key('Tab');
+  await key('Enter');
+  const title = page.getByRole('radio', { name: /text link/ });
+  await expect(title).toBeFocused();
+  await key('Space');
+  await press('Apply choice');
+  await heading('Allow action 1?');
+  await expect(page.locator('.nextAction')).toContainText(start + 'article');
+  assert.match(await read('Allow this action'), /Follow the text link[\s\S]*Expected result[\s\S]*Stop exploring[\s\S]*Allow this action/);
+  assert.deepEqual(net.requests, ['/']);
+  await press('Allow this action');
+  await heading('Does this line repeat the last result?');
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(button('Review AI request')).toHaveCount(0);
+  assert.match(await read('Apply choice'), /Verified result[\s\S]*heading “Article”[\s\S]*Keep the last check/);
+  await key('Tab');
+  await key('Space');
+  await press('Apply choice');
+  await heading('Review your new plan');
+  await expect(page.locator('#progress [aria-current]')).toContainText('Review plan');
+  await expect(page.locator('.route li')).toHaveCount(1);
+  assert.match(await read('Start a new journey'), /Your clarifications[\s\S]*Kept[\s\S]*Confirmed actions[\s\S]*text link[\s\S]*heading “Article”[\s\S]*Never do these actions[\s\S]*Submit[\s\S]*Stopping point/);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(text);
+  await press('Review new site');
+  await expect(page.getByText('Earlier choices to check again')).toBeVisible();
+  await press('Return without visiting');
+  await expect(brief).toBeFocused();
+  await key('ControlOrMeta+a');
+  await page.keyboard.type('Open Another link');
+  await press('Review new site');
+  await expect(page.getByText('Earlier choices to check again')).toHaveCount(0);
+  await press('Return without visiting');
+  assert.deepEqual(net.requests, ['/', '/article']);
+});
+
+test('blocked instructions, a failed preview and a different result retain the original and remaining lines', async t => {
+  const { net, page, key, brief, input, press, heading } = await guestEditor(t);
+  const read = await reader(page);
+  await input.fill('https://127.0.0.1/');
+  await brief.fill('Open Read article');
+  await press('Review new site');
+  await expect(page.locator('#error')).toBeFocused();
+  await key('Tab');
+  await key('Enter');
+  await expect(input).toBeFocused();
+  await input.fill(start);
+  await brief.fill('Open Read article\nStop at payment.');
+  await press('Review new site');
+  await heading('Check your instructions');
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  assert.equal(await brief.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'Stop at payment.');
+  const text = 'Open Read article\n\nThe Wrong heading appears\nOpen More';
+  await brief.fill(text);
+  await page.route('**/api/explorepreview', async route => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await press('Review new site');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(brief).toHaveValue(text);
+  assert.deepEqual(net.lookups, []);
+  await press('Review new site');
+  await press('Allow starting visit');
+  await press('Allow this action');
+  await heading('Exploration stopped');
+  await expect(page.getByText('Last verified view — page “Article” with 0 controls.')).toBeVisible();
+  assert.match(await read('Start a new journey'), /First unconfirmed instruction[\s\S]*Wrong heading[\s\S]*Not reached[\s\S]*Open More[\s\S]*Confirmed actions[\s\S]*Article/);
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  assert.equal(await brief.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'The Wrong heading appears');
+  await expect(brief).toHaveValue(text);
+  await key('ControlOrMeta+a');
+  await page.keyboard.type('Open Read article');
+  await press('Review new site');
+  await press('Allow starting visit');
+  await heading('Allow action 1?');
+  await press('Stop exploring');
+  await heading('Exploration stopped');
+  await expect(page.getByText(/You stopped exploring/)).toBeVisible();
+  assert.deepEqual(net.requests, ['/', '/article', '/']);
+});
+
+test('a pending action can be stopped by keyboard with the original guest attempt intact', async t => {
+  const { net, page, button, key, brief, input, press, heading } = await guestEditor(t);
+  const read = await reader(page);
+  await input.fill(start);
+  await brief.fill('Open Read article\nOpen Next');
+  await press('Review new site');
+  await press('Allow starting visit');
+  await heading('Allow action 1?');
+  const started = Promise.withResolvers();
+  net.hold = started.resolve;
+  await press('Allow this action');
+  await heading('Checking the result');
+  await started.promise;
+  assert.match(await read('Stop exploring'), /Checking the result[\s\S]*cannot be recalled[\s\S]*Stop exploring/);
+  await key('Tab');
+  await expect(button('Stop exploring')).toBeFocused();
+  await key('Enter');
+  await heading('Exploration stopped');
+  await expect(page.getByText(/effect is uncertain/)).toBeVisible();
+  assert.match(await read('Start a new journey'), /You stopped exploring[\s\S]*effect is uncertain[\s\S]*Open Next/);
+  await press('Edit brief');
+  await expect(brief).toHaveValue('Open Read article\nOpen Next');
+  assert.deepEqual(net.requests, ['/', '/article']);
+});
+
+test('Stop retires a decision in transit and a delayed response cannot advance the next draft', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t);
+  await input.fill(start);
+  await brief.fill('Open Read article');
+  const waiting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/api/exploreallow', async route => {
+    const response = await route.fetch();
+    waiting.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await press('Review new site');
+  await press('Allow starting visit');
+  await waiting.promise;
+  await press('Stop exploring');
+  await heading('Exploration stopped');
+  await press('Edit brief');
+  await brief.fill('Open Another link');
+  await press('Review new site');
+  release.resolve();
+  await heading('Allow the starting visit?');
+  await expect(page.locator('.briefCopy')).toHaveText('Open Another link');
+  await press('Return without visiting');
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('Guidepup Virtual finds the previous check, repeat choice, reviewed result and route boundary', async t => {
+  const page = await authoringPage(t);
+  const readForm = await reader(page);
   const initial = await readForm();
   assert.match(initial, /Describe your journey[\s\S]*Starting URL[\s\S]*Steps to follow[\s\S]*button, Review plan/);
   assert.match(initial, /one action per line[\s\S]*Use Story pitch example[\s\S]*Preview example steps/);

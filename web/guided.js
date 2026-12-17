@@ -1,0 +1,60 @@
+// Keep page-supplied names and values separate from the host's instructions.
+// The editor renders all of these strings as text, including addresses.
+export function actionText(step) {
+  const { control, input, presentation, within, value } = step;
+  const target = '“' + control.name + '”' + (within ? ' in ' + within.role + ' “' + within.name + '”' : '');
+  if (input === 'fill') return 'Type “' + value + '” in ' + target;
+  if (input === 'selectOption') return 'Select “' + value + '” in ' + target;
+  if (control.role === 'link') {
+    const kind = { text: 'text link', image: 'image link', mixed: 'image and text link' }[presentation] ?? 'link';
+    return 'Follow the ' + kind + ' ' + target;
+  }
+  return 'Activate the button ' + target;
+}
+
+export function checkText(step) {
+  if (step.shows?.role === 'heading') return 'The page opens with the heading “' + step.shows.name + '”.';
+  switch (step.check) {
+    case 'destination': return 'Check that the destination opens and its main heading identifies the requested page.';
+    case 'results': return 'Check that the results page names the search term.';
+    case 'value': return 'The value of “' + step.control.name + '” is “' + step.value + '”.';
+    case 'expanded': return 'The “' + step.shows.name + '” menu opens and its controls appear.';
+    case 'dialog': return 'The “' + step.shows.name + '” dialog opens.';
+    case 'closure': return 'The “' + step.hides.name + '” dialog closes and the original page heading returns.';
+  }
+}
+
+// A sentence can require more than one interaction. Describe what is left
+// even when the browser has not seen that control yet.
+export function requirement(intent) {
+  let text = intent.wording;
+  switch (intent.kind) {
+    case 'query': text = 'Enter “' + intent.value + '” in the search field'; break;
+    case 'search': text = 'Activate the “' + intent.name + '” button'; break;
+    case 'expand': text = 'Expand “' + intent.name + '”'; break;
+    case 'link': if (intent.menu) text = 'Follow “' + intent.name + '” in “' + intent.menu + '”'; break;
+  }
+  return 'Line ' + intent.line + ' — ' + text;
+}
+
+export const explanation = {
+  cancelled: 'You stopped exploring. No further actions will run.',
+  expired: 'The five minutes for this visit ended. Review a new visit to continue.',
+  timeout: 'The browser reached its time limit.',
+  limit: 'The next action would exceed the limit for this visit.',
+  unavailable: 'The browser could not verify the visit. Check the address and the site’s requirements.',
+  changed: 'The page or control could no longer be verified. An earlier choice may no longer apply.',
+  evidence: 'The browser could not get a stable view of this page.',
+  unconfirmed: 'The browser could not confirm the expected result. Check the site before trying again.',
+  wording: 'We could not match this instruction. Try a short action with the link name, such as “Open News”. Keep any check you still need.',
+  missing: 'We could not find a matching control on this page. Check its name and the steps leading here.',
+  indistinguishable: 'Several controls match and we cannot tell them apart.',
+  unsupported: 'This control is unavailable. Public visits can follow simple links on this site only.',
+  destination: 'The destination is outside this visit or would leave you on the same page.',
+  value: 'The field does not have the starting value needed for this change.',
+  scope: 'The requested page or dialog is missing.',
+  state: 'The control is in a different state than expected.',
+  permission: 'We cannot perform this action within the visit rules and your restrictions.',
+  stop: 'We could not confirm where to stop. Put the stopping point after the last action. Keep any result you need.',
+  storage: 'The private record could not be saved. Check with the person who set up a11yQuest.',
+};

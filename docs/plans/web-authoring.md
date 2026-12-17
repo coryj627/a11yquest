@@ -4,7 +4,9 @@
 
 ## Try it
 
-The person who set up a11yQuest is called the operator. Open the private link they gave you in a browser on the prepared computer. The five steps stay visible. **Help** explains what leaves the computer. **Saved journeys** lists every approved version. Both dialogs close with Escape.
+The person who set up a11yQuest is called the operator. Open the private link they gave you in a browser on the prepared computer. **Help** explains what leaves the computer. **Saved journeys** lists every approved version. Both dialogs close with Escape.
+
+For a new public URL, [explore a new site](#explore-a-new-site) in four stages. For a prepared site, follow the five stages below.
 
 1. **Describe.** The address and steps start empty. Choose **Use Story pitch example** to fill both fields, or enter your own steps for a prepared site. Use public test data and press Enter between actions. For a guided choice, change the second line to “Change Topic” and choose **Review plan**. Select the intended topic and choose **Apply choice**. If none matches, go back and edit the brief. Nothing has visited the site.
 2. **Review plan.** Check the starting point, each control, the result to observe, where to stop and what to avoid. Approval saves the version locally. You can leave now and return later.
@@ -14,9 +16,24 @@ The person who set up a11yQuest is called the operator. Open the private link th
 
 Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow keys to choose a radio option. The skip link takes you to the current heading. A field error links back to the field. **Previous errors** retains messages for this page session. Saved run interruptions remain with their revision after restart.
 
+## Explore a new site
+
+Use a public site you have permission to visit. You can review a plan for following links on that site. Saving, replay and export are available for prepared journeys only.
+
+1. **Describe.** Enter the full public HTTPS address. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site**. Everything stays local so far.
+2. **Review visit.** Check the starting address, your request, the limits and what will be recorded. **Return without visiting** takes you back to your text. **Allow starting visit** opens just the first page in a fresh guest session. The site can record your network address and the page you request. Scripts, forms and extra files are blocked. Some pages may appear incomplete.
+3. **Explore.** Compare your words with the page and control names. If both a picture and a title open the same page, choose the one you meant. **Apply choice** keeps your answer. The browser waits for **Allow this action** before following the displayed link. Check the destination and expected result each time. Use **Stop exploring** to end the visit. A request already sent cannot be recalled.
+4. **Review plan.** Compare your original wording with the actions, values, verified results, instructions to avoid and stopping point. A successful visit leaves a plan for review. It does not start a test or a screen reader.
+
+If “The News heading appears” repeats a check the browser already verified, you can explicitly keep that check and count the line as the same result. Your original line stays in the review. If you meant something else, choose **Edit brief**. Keep any requirement that has not been verified.
+
+During a question, **Review AI request** is optional. Inspect the [recipient, limits and exact text](#request-a-first-step-suggestion). **Return without sharing** keeps your choice. Sending the request cannot choose a control for you.
+
+If exploration stops, read the first unconfirmed instruction and anything still to do. **Edit brief** returns to the relevant line. Correct the wording and review a fresh visit. Earlier choices may appear as reminders. You decide again. A missing control or uncertain result alone does not establish a website defect. See [how the guided review was checked](specs/guided-discovery.md#verification).
+
 ## Check a new address
 
-If you have permission to visit a public page, you can check whether it opens in a fresh guest session. Creating and saving a journey still requires a prepared site.
+If you only want to check whether one page opens, use **Check just the page**. This separate check cannot follow links or authorize exploration.
 
 1. Enter the full HTTPS address in **Starting URL**. Use the public page address without sign-in details, private information or a query. Leave your steps in place.
 2. Choose **Review a guest visit**. Check the exact address and what the site will receive. Choose **Return without visiting** to keep editing without contacting the site.
@@ -105,7 +122,7 @@ In a VoiceOver and Chrome retest, the author reported that the error made it cle
 
 ## Scope
 
-The host matches whole instructions to screened observations for prepared sites. Prepared journeys and replay require no model. A new public page has a separate [optional suggestion](#request-a-first-step-suggestion). The [Sonnet baseline](cross-site-evaluation.md) is unchanged. This interface cannot accept images or explore an unfamiliar site on its own. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.
+The host matches whole instructions to screened observations for prepared sites. Prepared journeys and replay require no model. [New public sites](#explore-a-new-site) support simple link instructions and [optional suggestions](#request-a-first-step-suggestion). The [Sonnet baseline](cross-site-evaluation.md) is unchanged. The interface accepts text only. An operator can add observed actions and a designated account using the [setup specification](specs/web-authoring.md). Unsupported instructions need clarification. Don't replace a required action with a different one just to finish.
 
 | Prepared task | Browser and reader availability |
 |---|---|

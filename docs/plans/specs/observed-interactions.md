@@ -4,7 +4,7 @@
 
 ## Scope
 
-The [local workspace](../../../web/workspace.mjs) can build an ordered candidate from a URL and a brief without a prepared entry. It needs fresh permission for each interaction. The one-page address check, prepared journeys and visit-disabled study retain their original limits. The [guided interface](https://github.com/coryj627/a11yquest/issues/52) and [saving and replaying a reviewed candidate](https://github.com/coryj627/a11yquest/issues/53) are separate work.
+The [local workspace](../../../web/workspace.mjs) can build an ordered candidate from a URL and a brief without a prepared entry. It needs fresh permission for each interaction. The one-page address check, prepared journeys and visit-disabled study retain their original limits. The [guided interface](guided-discovery.md) exposes these decisions. [Saving and replaying a reviewed candidate](https://github.com/coryj627/a11yquest/issues/53) remains separate work.
 
 - **Public guest.** Only an approved starting document and individually approved, same-origin document links are available. The [public guest policy](guest-permissions.md#network-boundary) stays active across the visit. It checks the address again for each connection. No live scripts, forms, credentials or redirects. A GET can have an effect. Approve only an exact destination you recognize as safe and authorized.
 - **Controlled local tests.** A test operator supplies an isolated browser and a disposable site to exercise menus, search, values and dialogs. Neither the URL field nor an API option can enable this mode. The [frozen cases](guest-cases-v1.md) and their answers are confined to verification.
@@ -19,7 +19,7 @@ The [exploration service](../../../web/exploration.mjs) uses the authenticated l
 | `exploreallow` at the start | Current token only | Open the exact document as a fresh guest and observe it. No interaction. |
 | `exploreanswer` | Current question token and one displayed choice | Check every alternative against the live page. Keep the answer and present the selected action for review. No click, input or navigation. |
 | `exploreallow` during review | Current token only | Consume the choice, check the displayed action again, perform it once and verify the result before considering another requirement. |
-| `explorestop` | Current token | Refuse or cancel, close the browser and preserve any uncertainty. A request already sent cannot be recalled. |
+| `explorestop` | Current token or session ID | Refuse or cancel, close the browser and preserve any uncertainty. A request already sent cannot be recalled. |
 | `explorestatus` | Session ID | Read the pending decision when idle or the last finished result. No browser work or new permission. |
 
 The [interpreter](../../../web/intent.mjs) uses native English sentence segmentation and a limited set of complete clauses. It retains the author's wording and line order, including numbered instructions. For example, “Search for crabs using the Search button” needs both a value and a button activation. “Use Explore to open Walks” requires the link inside that navigation. “Open Walk options, change Pace to Gentle and choose Cancel” requires opening the dialog, changing the selection and closing it. Unsupported wording, a conflicting endpoint or an unavailable method leaves the request incomplete. Never treat the parser as general language understanding.

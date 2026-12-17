@@ -3,7 +3,7 @@ import { mkdtempDisposableSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { before, after } from 'node:test';
-import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
+import { chromium, expect } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { station } from '../references/evaluation/guest-v1/fixture.mjs';
 import { card } from '../references/evaluation/guest-v1/card.mjs';
 import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
@@ -11,6 +11,7 @@ import { start, transport } from '../references/playwright/document-transport.mj
 import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
 import { exploration } from './exploration.mjs';
 import { workspace } from './workspace.mjs';
+import { listen } from './server.mjs';
 
 let browser;
 before(async () => { browser = await chromium.launch(); });
@@ -28,7 +29,7 @@ const draft = { url: start, brief: 'Open Read article' };
 
 // The operator chooses a disposable local test server. No client setting
 // can enable scripts or permit a loopback URL in the public guest browser.
-async function local(t, id, edit = brief => brief) {
+async function localHost(t) {
   const root = folder(t);
   const { url, requests } = await station(t);
   const origin = new URL(url).origin;
@@ -50,13 +51,118 @@ async function local(t, id, edit = brief => brief) {
     },
   });
   t.after(api.close);
-  const app = api.handle;
+  return { root, app: api.handle, url, get page() { return page; }, requests };
+}
+
+async function local(t, id, edit = brief => brief) {
+  const host = await localHost(t);
+  const { app, url, requests } = host;
   const packet = card(url, id);
   const preview = await app('explorepreview', { url, brief: edit(packet.brief) });
   assert.equal(preview.status, 'start');
   assert.deepEqual(requests, []);
   const first = await allow(app, preview);
-  return { root, app, first, url, page, requests };
+  return { ...host, first };
+}
+
+test('a repeated result must still be present when the author accepts it', async t => {
+  const { app, first, page, requests } = await local(t, 'L1-link',
+    () => 'Follow the Tide pools link\nThe Tide pools heading appears\nOpen More');
+  const question = await allow(app, first);
+  assert.equal(question.repeated, true);
+  await page.getByRole('heading').evaluate(el => el.textContent = 'Other article');
+  const interrupted = await answer(app, question, question.choices[0]);
+  assert.equal(interrupted.reason, 'changed');
+  assert.equal(interrupted.stoppedAt.line, 2);
+  assert.equal(interrupted.unreached[0].line, 3);
+  assert.equal(interrupted.answers.length, 0);
+  assert.equal(interrupted.candidate, undefined);
+  assert.deepEqual(requests, ['/', '/pools']);
+});
+
+for (const moved of [false, true]) {
+  test('a repeated dialog closure ' + (moved ? 'rejects a different URL with the same heading' : 'accepts the original page'), async t => {
+    const { app, first, url, page } = await local(t, 'L4a-modal',
+      brief => brief.replace('Stop when', 'The dialog closes. Stop when'));
+    let question = first;
+    while (question.status === 'review') question = await allow(app, question);
+    assert.equal(question.repeated, true);
+    assert.equal(question.page, url + 'walks');
+    assert.equal(question.confirmed.at(-1).hides.name, 'Walk options');
+    if (moved) {
+      // Keep the parent heading and scope on another document. A check
+      // that lost the URL would silently pass.
+      await page.goto(url + 'dunes');
+      await page.getByRole('heading').evaluate(el => el.textContent = 'Walks');
+    }
+    const result = await answer(app, question, question.choices[0]);
+    if (moved) {
+      assert.equal(result.reason, 'changed');
+      assert.equal(result.stoppedAt.wording, 'The dialog closes');
+      assert.equal(result.candidate, undefined);
+      assert.equal(result.answers.length, 0);
+    } else {
+      assert.equal(result.status, 'complete');
+      assert.equal(result.answers[0].repeated, true);
+      checkRoute(url, 'L4a-modal', 'brief', result.candidate);
+    }
+    assert.equal(result.commands, 6);
+  });
+}
+
+test('a lost preview can be replaced but an active guest cannot be superseded', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const lost = await app('explorepreview', draft);
+  const current = await app('explorepreview', draft);
+  await assert.rejects(allow(app, lost));
+  assert.deepEqual(net.lookups, []);
+  const review = await allow(app, current);
+  await assert.rejects(app('explorepreview', draft), /Stop this exploration/);
+  await assert.rejects(allow(app, { token: current.id }));
+  assert.equal((await app('explorestop', { id: lost.id })).id, lost.id);
+  assert.equal((await allow(app, review)).status, 'complete');
+  assert.deepEqual(net.requests, ['/', '/article']);
+});
+
+for (const [id, actions, checks, paths] of [
+  ['L2-search', ['Type “crabs”', 'Activate the button “Search”', 'Follow the text link “Shore crabs”'],
+    ['The value of “Find guides” is “crabs”', 'Results for crabs', 'Shore crabs field guide'],
+    ['/', '/results?q=crabs', '/guides/crabs']],
+  ['L4a-modal', ['button “Explore”', 'link “Walks”', 'button “Walk options”', 'Select “Gentle” in “Pace”', 'button “Cancel”'],
+    ['menu opens', 'heading “Walks”', 'dialog opens', 'The value of “Pace” is “Gentle”', 'dialog closes'],
+    ['/', '/walks']],
+]) {
+  test(id + ' review shows each method, value and verified result through the local test host', async t => {
+    const host = await localHost(t);
+    const { server, url } = await listen((action, data, signal) => action === 'home'
+      ? { sites: [], saved: [], discovery: true } : host.app(action, data, signal));
+    t.after(() => server.close());
+    const page = await browser.newPage({ viewport: { width: 320, height: 500 } });
+    t.after(() => page.close());
+    await page.goto(url);
+    const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+    const packet = card(host.url, id);
+    await page.getByLabel('Starting URL').fill(packet.url);
+    await page.getByLabel('Steps to follow').fill(packet.brief);
+    await press('Review new site');
+    await press('Allow starting visit');
+    for (const [i, action] of actions.entries()) {
+      await expect(page.locator('#title')).toHaveText('Allow action ' + (i + 1) + '?');
+      await expect(page.locator('.nextAction')).toContainText(action);
+      await press('Allow this action');
+    }
+    await expect(page.locator('#title')).toHaveText('Review your new plan');
+    await expect(page.locator('.briefCopy')).toHaveText(packet.brief);
+    const rows = page.locator('.route li');
+    await expect(rows).toHaveCount(checks.length);
+    for (const [i, check] of checks.entries()) {
+      await expect(rows.nth(i)).toContainText(actions[i]);
+      await expect(rows.nth(i)).toContainText(check);
+    }
+    assert.deepEqual(host.requests, paths);
+    await expect(page.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+  });
 }
 
 for (const id of ['L1-link', 'L2-search', 'L4a-modal']) {

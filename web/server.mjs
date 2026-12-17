@@ -8,6 +8,7 @@ import { workspace } from './workspace.mjs';
 import { sites } from './sites.mjs';
 
 const files = new Map([['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
+  ['/guided.js', ['guided.js', 'text/javascript']],
   ['/site.css', ['site.css', 'text/css']]]);
 
 export async function serve(root, options) {

@@ -6,6 +6,28 @@ const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 const lower = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
 const title = name => lower(name).replace(/^(?:image|picture|cover|photo) of /, '').replace(/ cover$/, '');
 
+// A line can restate a verified check. Keep the line until the author
+// explicitly agrees, even when its wording matches the heading exactly.
+const pageResult = /^(?:the )?(.+?) (?:heading appears|page opens|opens)$/i;
+
+export function repeatedResult(intent, previous, observation) {
+  if (intent.kind !== 'unknown' || !previous || observation.status !== 'observed') return;
+  const { url, scope, headings } = observation.browserState.value;
+  const { shows, hides } = previous;
+  const phrase = lower(intent.wording);
+  if (shows?.role === 'heading') {
+    const name = pageResult.exec(phrase)?.[1];
+    if (name !== lower(shows.name) || previous.url !== url || scope.role !== 'page' ||
+        !headings.some(h => h.level === 1 && h.name === shows.name)) return;
+  } else if (shows?.role === 'dialog') {
+    if (scope.role !== 'dialog' || scope.name !== shows.name ||
+        !['the dialog opens', 'the ' + lower(shows.name) + ' dialog opens'].includes(phrase)) return;
+  } else if (!hides || scope.role !== 'page' || phrase !== 'the dialog closes') return;
+  // Cancel has no destination of its own. Capture the verified parent URL
+  // here so exploration compares it, scope and headings again on answer.
+  return { url, scope, headings };
+}
+
 // Interpret complete clauses only. An unrecognized clause keeps its place
 // in the brief. No substring, page text or model reply creates an action.
 function clause(line) {
@@ -43,7 +65,7 @@ function clause(line) {
 export function requirements(brief) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];
-  let stop, problem;
+  let stop, stopLine, issue;
   for (const [line, original] of tasks.entries()) {
     let source;
     try { source = text(original.replace(/^\d+[.)]\s*/, '')); }
@@ -56,32 +78,40 @@ export function requirements(brief) {
         // Do not agree to a restriction we cannot enforce.
         if (!consequential.some(pattern => pattern.test(never[1])) &&
             !/^(?:apply|check ?out|add .+ to (?:the )?(?:cart|basket))\b/i.test(never[1]) &&
-            !/^(?:open|follow|choose|activate|click) (?!any\b|a\b|the\b).+$/i.test(never[1])) problem = 'permission';
+            !/^(?:open|follow|choose|activate|click) (?!any\b|a\b|the\b).+$/i.test(never[1])) {
+          issue ??= { problem: 'permission', problemLine: line + 1 };
+        }
         continue;
       }
       for (const part of phrase.split(/(?:,\s*|\s+(?:and|then)\s+)(?=(?:open|follow|choose|activate|click|change|enter|expand|stop|use|search)\s)/i)) {
         if (/^stop\b/i.test(part)) {
-          if (stop || !actions.length) problem = 'stop';
+          if (stop || !actions.length) issue ??= { problem: 'stop', problemLine: line + 1 };
           stop = part;
+          stopLine = line + 1;
           continue;
         }
-        if (stop) problem = 'stop';
+        if (stop) issue ??= { problem: 'stop', problemLine: line + 1 };
         for (const intent of clause(part)) {
           actions.push({ ...intent, path: 'step-' + (actions.length + 1), line: line + 1, wording: part });
         }
       }
     }
   }
-  const last = actions.at(-1);
-  if (!last) problem = 'stop';
+  let last = actions.at(-1);
+  if (stop && last?.kind === 'unknown' && (pageResult.test(last.wording) || /^the dialog closes$/i.test(last.wording))) {
+    last = actions.at(-2);
+  }
+  if (!last) issue ??= { problem: 'stop', problemLine: 1 };
   else if (stop) {
     const navigation = /^(?:stop when (?:the )?(article|page|guide) opens|stop on (?:the )?(?:(guide|article|details?) )?page)$/i.exec(stop);
     if (['link', 'open'].includes(last.kind) && navigation) {
       last.kind = 'link';
       last.endpoint = lower(navigation[1] ?? navigation[2] ?? 'page');
-    } else if (last.kind !== 'cancel' || !/^stop when (?:the )?dialog closes$/i.test(stop)) problem = 'stop';
+    } else if (last.kind !== 'cancel' || !/^stop when (?:the )?dialog closes$/i.test(stop)) {
+      issue ??= { problem: 'stop', problemLine: stopLine };
+    }
   }
-  return { tasks, actions, forbid, stop, problem };
+  return { tasks, actions, forbid, stop, ...issue };
 }
 
 export const identity = ({ role, name }) => ({ role, name });
@@ -90,12 +120,12 @@ const container = (scope, item) => scope.role === 'page'
 
 // Strip observation-local IDs before comparing two live reads. Keep every
 // alternative, including those with a shared address or a disabled method.
-export function resolve(intent, observation, route, environment) {
+export function resolve(intent, observation, route, environment, previous) {
   if (observation.status !== 'observed') return { reason: 'evidence' };
   const { scope, controls, url, headings } = observation.browserState.value;
   const { kind, name, value, presentation } = intent;
   if (kind === 'unknown') return { reason: 'wording' };
-  if (intent.results && route.actions[route.actions.indexOf(intent) - 1]?.kind !== 'search') return { reason: 'scope' };
+  if (intent.results && previous?.check !== 'results') return { reason: 'scope' };
   const roles = { query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
     open: ['button', 'link'], link: ['link'], button: ['button'], expand: ['button'], dialog: ['button'], cancel: ['button'] };
   const matches = controls.filter(item => item.name && roles[kind].includes(item.role) &&
