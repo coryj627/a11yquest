@@ -127,7 +127,9 @@ Verify a screened local handoff for [reader planning](../ilts-04-reader-plan.md)
 
 ## Technical trial
 
-[#55 — Seven-case evaluation](https://github.com/coryj627/a11yquest/issues/55) · [Prior matched protocol](cross-site-evaluation.md)
+[#55 — Seven-case evaluation](https://github.com/coryj627/a11yquest/issues/55) · [Results](../guest-trials.md) · [Trial procedure](guest-trials.md) · [Prior matched protocol](cross-site-evaluation.md)
+
+The [AI-assisted trial procedure](guest-trials.md#ai-assisted-authoring) supersedes the proposed two-model comparison. Preserve the original first attempts.
 
 1. Freeze inputs, evaluator-only checks, technical setup, allowed activity and budgets. Identify the build, browser, provider, actual model, effort, site type and tool versions. Retain the two existing examples as regression controls outside the unfamiliar-site count.
 2. Record every first proposal and the reason for any clarification, intervention or stop. Check the real route, prohibition, exact control, data and stop before counting success. Reject a cover when a title is requested even if the URL matches. Keep results from development fixtures, the unfamiliar site and assisted runs separate.
