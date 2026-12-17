@@ -23,6 +23,8 @@ export function repeatedResult(intent, previous, observation) {
     if (scope.role !== 'dialog' || scope.name !== shows.name ||
         !['the dialog opens', 'the ' + lower(shows.name) + ' dialog opens'].includes(phrase)) return;
   } else if (!hides || scope.role !== 'page' || phrase !== 'the dialog closes') return;
+  // Cancel has no destination of its own. Capture the verified parent URL
+  // here so exploration compares it, scope and headings again on answer.
   return { url, scope, headings };
 }
 

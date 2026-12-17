@@ -80,6 +80,36 @@ test('a repeated result must still be present when the author accepts it', async
   assert.deepEqual(requests, ['/', '/pools']);
 });
 
+for (const moved of [false, true]) {
+  test('a repeated dialog closure ' + (moved ? 'rejects a different URL with the same heading' : 'accepts the original page'), async t => {
+    const { app, first, url, page } = await local(t, 'L4a-modal',
+      brief => brief.replace('Stop when', 'The dialog closes. Stop when'));
+    let question = first;
+    while (question.status === 'review') question = await allow(app, question);
+    assert.equal(question.repeated, true);
+    assert.equal(question.page, url + 'walks');
+    assert.equal(question.confirmed.at(-1).hides.name, 'Walk options');
+    if (moved) {
+      // Keep the parent heading and scope on another document. A check
+      // that lost the URL would silently pass.
+      await page.goto(url + 'dunes');
+      await page.getByRole('heading').evaluate(el => el.textContent = 'Walks');
+    }
+    const result = await answer(app, question, question.choices[0]);
+    if (moved) {
+      assert.equal(result.reason, 'changed');
+      assert.equal(result.stoppedAt.wording, 'The dialog closes');
+      assert.equal(result.candidate, undefined);
+      assert.equal(result.answers.length, 0);
+    } else {
+      assert.equal(result.status, 'complete');
+      assert.equal(result.answers[0].repeated, true);
+      checkRoute(url, 'L4a-modal', 'brief', result.candidate);
+    }
+    assert.equal(result.commands, 6);
+  });
+}
+
 test('a lost preview can be replaced but an active guest cannot be superseded', async t => {
   const net = transport(t.mock);
   const app = workspace(folder(t), { allowDiscovery: true });
