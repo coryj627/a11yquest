@@ -57,6 +57,23 @@ The private `provider-<id>-started.json` and `provider-<id>-finished.json` recei
 
 For an interview, a separate private \`interpretation-<id>.json\` keeps the screened wording, locally checked parts and any question or reason for stopping. The ID connects the proposal to its usage receipts. An invalid or interrupted response has only the request receipts. A correction gets a new record. Never put these files in a ZIP, public issue or log.
 
+## Rejection reasons
+
+For [#76](https://github.com/coryj627/a11yquest/issues/76), keep `failure` unchanged so existing readers can still count invalid requests. A new finish with `failure` set to `invalid` adds one host-selected `invalidReason`. The value identifies the check that stopped the request. Never include a field value, quote, task, URL, key, identifier or exception in this reason.
+
+| Reason | What stopped the request |
+| --- | --- |
+| `response` | The HTTP body, outer JSON or assistant message envelope was unusable. |
+| `content` | The assistant did not finish normally or the content blocks did not yield a single final text block in the allowed format. |
+| `json` | The final text could not be parsed as JSON. |
+| `schema` | The proposal had missing or unexpected fields, incorrect types or an unknown enumerated value, or it exceeded the local limit of 64 parts. |
+| `source` | The parts did not cover the author's words in order, or a target or value could not be matched to its quote. |
+| `validation` | Another local check failed, such as the target and value rules for an action or matching a reference to an observed control. |
+
+Authentication, access to the model, model mismatch, missing usage, overruns, connection errors, provider errors, timeouts and cancellation keep their own outcomes. A budget refusal before release sends nothing. A checked clarification or a checked explanation of an unsupported change can have `failure` set to `null` without offering an action.
+
+An older `invalid` receipt without a reason stays unknown. Neither usage nor a matching model identifies the failed check. Preserve the [four unresolved edits](../guest-trials-sonnet.md) as recorded. Measure new attempts separately. A rejected suggestion confers no permission. [Return to the original wording](../web-authoring.md#review-an-ai-interpretation) for local review. Sharing again requires a fresh preview and approval.
+
 ## Verification
 
 Run with the [pinned dependencies](../workflow-controls.md#verification) from the repository root.
@@ -66,5 +83,7 @@ node --test web/interpret.test.mjs web/provider.test.mjs web/discovery.test.mjs 
 ```
 
 The [provider tests](../../../web/provider.test.mjs) route the HTTP exchange to a controlled local test API only inside the test process. A synthetic key appears only in authentication. Test refusal, changed recipients and content, model mismatch, credentials, hostile labels, response validation, spending, cancellation, timeout, narrow keyboard review and replay without provider access. Do not use real credentials for these tests. The [#68](https://github.com/coryj627/a11yquest/issues/68) checks include a two-page transition, withheld field values and unrelated content, ambiguous headings and controls that differ only by temporary state.
+
+For the rejection cases, check all six reasons against the synthetic API, including malformed and hostile replies. Compare the complete finish record against the allowed measurements. Verify that a consumed approval cannot send again, open a page or change the saved version. Reopen an older receipt and an interrupted request. At 320 CSS pixels with forced colors, follow **Return to your change** using the keyboard and confirm that focus and the original wording are preserved.
 
 **Separately authorized synthetic trial on 2026-12-16.** One live request to Anthropic at medium effort returned `claude-sonnet-4-6` and a valid action with a destination check. Elapsed time was 2,013 ms. The provider reported 478 input and 19 output tokens. Estimated list-price cost was US$0.001719. No browser action ran. The trial established this single exchange only. The active policy supersedes this model selection. The [new evaluation](https://github.com/coryj627/a11yquest/issues/55) tracks Sonnet 5.5 separately. Any additional live request needs separate approval.

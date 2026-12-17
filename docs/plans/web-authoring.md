@@ -47,6 +47,8 @@ For a new site, you can write instructions in your own words. For a saved journe
 3. Compare each proposed part with the words beside it. For example, “Enter Blue for Team and North for Site” should show two entries. Check the order, method, values, anything forbidden and where to stop. If the app asks a question, choose **Edit brief** or **Edit change**. It selects the unclear words. Clarify them and review again. Each new request needs your permission.
 4. Choose **Use these steps and review visit** only if the suggestion matches. You still decide whether to visit and which actions to allow. If a required action or result is unavailable, keep it in your request. A public visit can follow links on the same site only. The AI cannot change that limit.
 
+If the app cannot verify a suggestion, choose **Return to your change** or **Return to your steps**. Your wording is still there. **Review change** or **Review new site** lets you continue on this computer. The provider may already have received the first request. Nothing is sent again unless you review and approve a new request.
+
 ## Revise a journey on a new site
 
 1. Open the latest version in **Saved journeys**. Choose **Revise journey**. Check the saved steps below the field and describe one change, such as “Open News instead.” Keep the starting address, other actions and restrictions.
