@@ -1,6 +1,6 @@
 # Verifying a guest journey trial
 
-[Results](../guest-trials.md) · [Milestone plan](../unfamiliar-site-authoring.md) · [Technical trial](unfamiliar-site-authoring.md#technical-trial) · [Issue #55](https://github.com/coryj627/a11yquest/issues/55)
+[Live results](../guest-trials-sonnet.md) · [Earlier results](../guest-trials.md) · [Milestone plan](../unfamiliar-site-authoring.md) · [Technical trial](unfamiliar-site-authoring.md#technical-trial) · [Issue #55](https://github.com/coryj627/a11yquest/issues/55)
 
 ## Separate authoring from scoring
 
@@ -9,7 +9,7 @@ Use the [frozen guest cases](guest-cases-v1.md) and the [documented dependencies
 1. Start the standard [station](../../../references/evaluation/guest-v1/fixture.mjs) once. Use the [isolated loopback host](../../../references/playwright/local-guest.mjs) with an empty prepared catalog. Only for a separately authorized disposable cart, set `fixture.simulateCart = true` when opening and reopening. Check that the [cart ZIP](discovered-replay.md#one-run) refuses a run without a separate simulation flag. Use a fresh context for every exploration. For H1 check the reservation digest, obtain separate permission and use the ordinary restricted public transport. Never add H1 to the catalog, prompts or development fixtures.
 2. Give [the workspace](../../../web/workspace.mjs) only the URL and the ordinary request from the [card](../../../references/evaluation/guest-v1/card.mjs). Record the first preview, each proposed action, clarification and stop before responding. Check the scope of each permission. Stop on an unsupported preview, ambiguous choice or out-of-scope effect. Do not supply a selector, alternative wording or expected result. For H1 the operator can veto any dispatch outside the reserved documents. No answer goes back to the app.
 3. Score a completed candidate separately with [checkRoute](../../../references/evaluation/guest-v1/rubric.mjs) or H1's private checks. Check the starting state, scope, action order, exact targets, methods, values, effects, prohibition and stop. Verify the search title's text presentation independently because the cover shares its destination. Check free text and observed transitions. Withhold approval on mismatch. Never repair an original and count the repair in its place.
-4. After approval, check the compiled plan again. Keep the original unchanged. Supply only its key and the frozen edit to `revise`. Require stable journey and step identities, unchanged pins, the exact parent, a new revision and a fresh review. Never attempt a standalone edit when there is no saved original. Check the [local reader handoff](discovered-revisions.md#local-reader-handoff) after reopening without a provider. Browser observations do not establish screen reader performance.
+4. After approval, check the compiled plan again. Keep the original unchanged. Supply only its key and the frozen edit to `revise` for local review or `interpretpreview` for assisted review. Require stable journey and step identities, unchanged pins, the exact parent, a new revision and a fresh review. Never attempt a standalone edit when there is no saved original. Check the [local reader handoff](discovered-revisions.md#local-reader-handoff) after reopening without a provider. Browser observations do not establish screen reader performance.
 
 ## Independent runs
 
@@ -33,6 +33,16 @@ Run the existing evaluator and provider tests without live transfers.
 ```sh
 node --test references/evaluation/score.test.mjs references/evaluation/guest.test.mjs web/provider.test.mjs
 ```
+
+## Reconciling the live series
+
+The [17 December results](../guest-trials-sonnet.md) cover the first live interpretations and a separate comparison using local review on the same build.
+
+1. Record the exact original previews with the test provider configuration. Check their screened bodies against fresh previews at release. Start a separate workspace per case. Use one approved interpretation per stage. Only generate an edit preview from a saved original, then obtain fresh permission for that exact body. Never carry a grant or a proposal between cases.
+2. Match each release to one start and finish receipt. Verify the recipient, request digest, model, requested effort, stage, time and usage. Check the estimate against the adapter rates. Count invalid, blocked and unanswered requests even if there is no exploration. An invalid response with no screened proposal leaves semantic fidelity unknown.
+3. Compare the preserved wording and screened parts with the card before using a suggestion. Check the resulting actions independently with the frozen rubric. Apply the [four-run checks](#independent-runs) to each approved version. Match changes to both the original edit and the reviewed interpretation. Check parentage, stable action paths, unchanged sequence pins and the verified handoff.
+4. Reconcile each visit and run with the fixture's request log in execution order. Include partial visits even when nothing was saved. No visit is expected for a rejected preview. Keep provider wait, browser time, wall time and unmeasured author time distinct.
+5. For a local comparison, use the same build, fixture version, cards, cart authorization, scoring and browser limits in fresh workspaces without a provider. Compare edit behavior directly only where both paths saved the original. Keep diagnostic checks outside the first-attempt scores.
 
 ## Scripted verification
 

@@ -2,7 +2,9 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Issue #55](https://github.com/coryj627/a11yquest/issues/55) · [Trial procedure](specs/guest-trials.md) · [Frozen cases](specs/guest-cases-v1.md)
 
-**Three of seven local journeys completed with an edit in the initial trial.** The app handled direct navigation, search by text title and cancellation in a dialog. Every admitted version completed the first validation and three independent replays. The other four requests stopped before the app opened a browser. The independent public trial is still pending.
+The [17 December Sonnet 5.5 evaluation](guest-trials-sonnet.md) reports live interpretations, local review on the same build and the independent site. This page preserves the initial trial and scripted development checks.
+
+**Three of seven local journeys completed with an edit in the initial trial.** The app handled direct navigation, search by text title and cancellation in a dialog. Every admitted version completed the first validation and three independent replays. The other four requests stopped before the app opened a browser. The independent public trial was pending on this build.
 
 ## What the app understood
 
@@ -53,9 +55,9 @@ The [earlier availability and control checks](specs/guest-cases-v1.md#verificati
 
 This build used local rules for these seven briefs. The optional provider could suggest a first control or help with a choice on an observed page. It never saw the four briefs that stopped before a visit. **The trial did not measure how well a model could interpret those briefs.** Counting model calls describes cost and involvement. It does not measure authoring quality.
 
-The proposed comparison of Sonnet 4.6 and 5.5 was retired before any requests were sent. Both scores remain unmeasured. The [current model decision](https://github.com/coryj627/a11yquest/issues/67) selects Sonnet 5.5 at medium effort. It does not rely on a result from this trial.
+The proposed comparison of Sonnet 4.6 and 5.5 was retired before any requests were sent. Neither model was measured in that initial trial. The [current model decision](https://github.com/coryj627/a11yquest/issues/67) selects Sonnet 5.5 at medium effort. It does not rely on a result from this trial.
 
-Use the [follow-up procedure](specs/guest-trials.md#ai-assisted-authoring) to measure how well the model uses relevant context. Preserve these first attempts beside the new results.
+The [follow-up procedure](specs/guest-trials.md#ai-assisted-authoring) keeps these first attempts separate from live measurements.
 
 ## Scripted outcome checks
 
@@ -71,8 +73,8 @@ On 17 December 2026, [#70](https://github.com/coryj627/a11yquest/issues/70) chec
 | L4b-cancel | Pine and West pier, then home | 4/4 | Pine and East gate, then home | 4/4 |
 | L4b-next | Review of Pine and West pier | 4/4 | Review of Birch and West pier | 4/4 |
 
-The [extended development check](specs/guest-trials.md#scripted-verification) completed 28 original and 28 revision runs, including 14 clean ZIP runs. Each version had one validation, two more workspace runs and one extracted ZIP replay. All ran independently without model calls. The cart simulation had separate permission. No checkout, form submission, public visit, live provider transfer or screen reader run took place. These development checks leave the first trial and the pending AI-assisted series separate.
+The [extended development check](specs/guest-trials.md#scripted-verification) completed 28 original and 28 revision runs, including 14 clean ZIP runs. Each version had one validation, two more workspace runs and one extracted ZIP replay. All ran independently without model calls. The cart simulation had separate permission. No checkout, form submission, public visit, live provider transfer or screen reader run took place. These development checks are separate from both the first trial and the live series.
 
 ## Milestone decision
 
-**Keep Milestone 6 open.** The three required local routes meet the technical threshold using L4a-modal for cancellation. L4b-cancel stopped before a visit in the initial trial. The independent public run, prepared controls, AI-assisted evaluation and [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) remain outstanding.
+**Keep Milestone 6 open.** The three required local routes meet the technical threshold using L4a-modal for cancellation. L4b-cancel stopped before a visit in the initial trial. The [later trial](guest-trials-sonnet.md) completed both prepared controls and measured assisted authoring. Independent public completion and [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) remain outstanding.
