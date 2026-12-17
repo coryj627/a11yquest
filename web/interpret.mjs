@@ -208,7 +208,8 @@ const conflict = 'Check this wording. The proposed action, method or value may c
 
 // The model can interpret a new expression, but cannot overturn a method,
 // assignment or restriction we can already identify in the source.
-function checkPart(part, editing, environment, simulateCart) {
+function checkPart(part, parent, environment, simulateCart) {
+  const editing = Boolean(parent);
   const { kind, source, target, value } = part;
   if (Object.hasOwn(questions, kind)) return;
   if (kind === 'unsupported') return unsupported;
@@ -227,7 +228,7 @@ function checkPart(part, editing, environment, simulateCart) {
   if (kind === 'quantity' || kind === 'add') {
     if (environment !== 'Local' || simulateCart !== true) return unsupported;
     if (kind === 'add') return /^add it to the empty cart$/i.test(source) ? undefined : conflict;
-    if (!/^[1-9]\d{0,2}$/.test(value) || /\b(?:add|and|then|stop|or|not|instead of|cancel|next)\b|[;.!?]/i.test(source) ||
+    if ((!editing && !/^[1-9]\d{0,2}$/.test(value)) || /\b(?:add|and|then|stop|or|not|instead of|cancel|next)\b|[;.!?]/i.test(source) ||
         source.match(/\b\d+\b/g)?.length !== 1) return conflict;
     return editing || (target && /\bquantity\b/i.test(source)) ? undefined : conflict;
   }
@@ -244,8 +245,9 @@ function checkPart(part, editing, environment, simulateCart) {
       /\b(?:expand|menu)\b/i.test(positive) && !['menu', 'expand'].includes(kind) ||
       /\blink\b/i.test(positive) && !links.includes(kind) ||
       /\b(?:type|enter|fill)\b/i.test(positive) && kind !== 'enter') return conflict;
-  if (kind === 'textLink' && !/\b(?:text|title)\b/i.test(positive) ||
-      kind === 'imageLink' && !/\b(?:picture|image|cover)\b/i.test(positive)) return conflict;
+  const presentation = parent?.plan.steps.at(-1).presentation;
+  if (kind === 'textLink' && presentation !== 'text' && !/\b(?:text|title)\b/i.test(positive) ||
+      kind === 'imageLink' && presentation !== 'image' && !/\b(?:picture|image|cover)\b/i.test(positive)) return conflict;
   if (target && !positive.includes(target)) return conflict;
   // Do not shrink a multiword title or value, hide a second instruction
   // inside a quote, or treat an explicit input method as a generic click.
@@ -285,19 +287,22 @@ function checkPart(part, editing, environment, simulateCart) {
 // A short noun is meaningful only within one approved item. Compare the
 // entire noun phrase as well as the proposed target so a qualifier cannot
 // silently disappear when the model quotes only the last word.
-function quantityMatches(part, steps) {
+function approvedCount(part, steps) {
   const item = steps.at(-1);
   const quantities = steps.filter(s => s.input === 'selectOption' && same(s.control.name, 'Quantity'));
   if (item.check !== 'cart' || !item.within?.name || quantities.length !== 1 ||
-      quantities[0] !== steps.at(-2) || quantities[0].within?.name !== item.within.name) return false;
-  const words = /^(?:make (?:it|that)|use|choose) (\d+)(?: (.+?))?(?: instead)?$/i.exec(part.source);
-  const field = /^(?:change|set) (?:the )?quantity(?: (?:of|for) (?:the )?(.+?))? to (\d+)(?: instead)?$/i.exec(part.source);
-  if ((words?.[1] ?? field?.[2]) !== part.value) return false;
+      quantities[0] !== steps.at(-2) || quantities[0].within?.name !== item.within.name) return;
+  const phrase = part.source.replace(/ instead$/i, '');
+  const words = /^(?:make (?:it|that)|use|choose) (\d+)(?: (.+))?$/i.exec(phrase);
+  const field = /^(?:change|set) (?:the )?quantity(?: (?:of|for) (?:the )?(.+?))? to (\d+)$/i.exec(phrase);
+  const count = words?.[1] ?? field?.[2];
   const noun = words?.[2] ?? field?.[1];
+  if (!/^[1-9]\d{0,2}$/.test(count) || (part.value !== count &&
+      (!words?.[2] || part.value !== count + ' ' + noun))) return;
   const name = item.within.name;
   const matches = text => [name, name.split(' ').at(-1)].some(term =>
     same(text, term) || same(text, term + (/(?:s|x|z|ch|sh)$/i.test(term) ? 'es' : 's')));
-  return (!noun || matches(noun)) && (!part.target || matches(part.target));
+  if ((!noun || matches(noun)) && (!part.target || matches(part.target))) return count;
 }
 
 function editRequest(changed, parent) {
@@ -318,8 +323,8 @@ function editRequest(changed, parent) {
       return 'Open ' + first.target + ' instead';
     }
     case 'quantity': {
-      if (!quantityMatches(first, parent.plan.steps)) return;
-      return 'Change Quantity to ' + first.value;
+      const count = approvedCount(first, parent.plan.steps);
+      return count && 'Change Quantity to ' + count;
     }
     case 'enter': case 'select':
       if (!first.target) return 'Choose ' + first.value + ' instead';
@@ -413,7 +418,7 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
   const result = { kind: 'interpretation', tasks, parts };
   for (const part of parts) {
     part.wording = wording(part);
-    const reason = checkPart(part, Boolean(parent), environment, simulateCart);
+    const reason = checkPart(part, parent, environment, simulateCart);
     if (reason) part.reason = reason;
     if (Object.hasOwn(questions, part.kind)) {
       result.question ??= { line: part.line, offset: part.offset, source: part.source, text: questions[part.kind] };

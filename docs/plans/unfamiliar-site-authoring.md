@@ -53,7 +53,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 
-The [17 December trial](guest-trials-sonnet.md) verified all seven assisted originals and one edit. The independent case stopped before a visit. Keep the first measurements and evaluate later changes separately under #55.
+The [17 December trial](guest-trials-sonnet.md) verified all seven assisted originals and one edit. The independent case stopped before a visit. The [separate revision trial](guest-trials-edits.md) verified five of seven pairs. Two local questions stopped the other edits. The later offline checks leave those first outcomes unchanged.
 
 ## When to close the milestone
 

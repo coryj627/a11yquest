@@ -253,3 +253,31 @@ test('retained samples and cancellation must belong to the parent and stay uncha
   assert.equal(unclear.request, undefined);
   assert.match(unclear.question.text, /field/i);
 });
+
+test('a replacement may repeat its approved link presentation but cannot switch it or invent one', () => {
+  const parent = approved(['Follow Catalog link', 'Stop when the page opens'],
+    [['Catalog', 'click', 'destination', undefined, 'link', 'text']]);
+  const source = 'Follow Workshop instead';
+  const check = (kind, prior) => interpret([source], { parts: [part(kind, source, 'Workshop')] }, 'Public', prior);
+  assert.deepEqual(check('textLink', parent).revised, ['Follow Workshop link', 'Stop when the page opens']);
+  assert.ok(check('imageLink', parent).question);
+  parent.plan.steps[0].presentation = 'image';
+  assert.ok(check('textLink', parent).question);
+  assert.ok(check('imageLink', parent).request);
+  assert.equal(check('textLink').brief, undefined);
+});
+
+test('a count quoted with an item must match the entire approved noun phrase before extracting the number', () => {
+  const revise = value => {
+    const source = 'Use ' + value + ' instead';
+    return interpret([source], { parts: [part('quantity', source, '', value)] }, 'Local', boxes, true);
+  };
+  for (const value of ['4 boxes', '4 packing boxes']) {
+    const result = revise(value);
+    assert.equal(result.parts[0].value, value);
+    assert.equal(result.revised[0], 'Set quantity for Packing box to 4');
+  }
+  for (const value of ['4 gift boxes', '4 boxes or 5', '4 bags', '0 boxes', '1000 boxes']) {
+    assert.equal(revise(value).request, undefined);
+  }
+});

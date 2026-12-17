@@ -69,7 +69,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#69 — Interpretation before a visit or edit](https://github.com/coryj627/a11yquest/issues/69) · [Preserving intent](specs/ai-context.md#interpreting-a-request)
 - [#70 — Verify the stopping point](https://github.com/coryj627/a11yquest/issues/70) · [Transition evidence](specs/ai-context.md#checking-the-result)
 - [#76 — Identify the validation stage that rejected an edit](https://github.com/coryj627/a11yquest/issues/76)
-- [#77 — Preserve intent when revising an approved journey](https://github.com/coryj627/a11yquest/issues/77)
+- [#77 — Preserve intent when revising an approved journey](https://github.com/coryj627/a11yquest/issues/77) · [Revision trial](guest-trials-edits.md)
 - [#78 — Preserve restrictions at the destination](https://github.com/coryj627/a11yquest/issues/78)
 
 ## Earlier research
