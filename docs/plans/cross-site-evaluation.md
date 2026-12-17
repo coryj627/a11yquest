@@ -4,7 +4,7 @@
 
 **Sonnet 5.5 produced both new journeys and the edit without technical correction. Sonnet 4.6 needed help on both new journeys.** After those corrections, all 24 browser runs completed. Guidepup Virtual Screen Reader completed the catalog route but stopped at Topic on every pitch attempt.
 
-Keep Sonnet 4.6 as the current baseline. The first-draft difference is worth checking on more tasks. Two original proposals per model and one small edit cannot establish a general success rate or justify a default change.
+This trial retained Sonnet 4.6 as its baseline. The [later product decision](a11yquest-charter.md#ai-and-evidence) selects Sonnet 5.5 at medium effort for new work. The first-draft difference is worth checking on more tasks. Two original proposals per model and one small edit cannot establish a general success rate or justify a default change.
 
 ## What was tested
 

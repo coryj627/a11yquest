@@ -23,7 +23,7 @@ The [current web app](web-authoring.md#scope) requires prepared actions. In the 
 - Keep local Node, native HTML, keyboard and screen reader access, one decision at a time and a visible progress list. The two existing examples and configured test accounts must continue to work without AI.
 - Start with fresh guest visits to authorized public HTTPS sites. Use isolated test fixtures for development. Enforce the [existing privacy and execution controls](specs/privacy-and-execution.md). Private sites, new login workflows, purchases and other consequential actions stay outside this path.
 - Reuse the [interview](journey-interview.md), [Playwright generator](playwright-generation.md), [reviewed definition](specs/journey-definition.md), [evidence model](specs/journey-evidence.md) and [ZIP handoff](web-authoring.md#share-one-revision). Keep the definition authoritative and replay independent of a model.
-- Start with an operator-configured provider API behind a replaceable interface. The local server handles authentication. Authors never need API credentials or a signed-in assistant. Retain Sonnet 4.6 at medium effort as the comparison baseline and Sonnet 5.5 at medium effort as the ceiling. A change of default needs separate evidence.
+- Use the operator-configured provider API with **Sonnet 5.5 at medium effort**. The host handles credentials. AI may assist at every phase. Give it [the evidence for the current decision](specs/ai-context.md), including the author's words, constraints and any material gaps. Measure fidelity, effort, speed and cost together.
 - Require accessible authoring and a verified handoff of evidence for later screen reader script generation. Keep existing reader paths working and show their actual coverage. Generalized Guidepup generation and validation for new routes come in phase B. Installation, onboarding and distribution follow in phase C.
 
 ## Delivery order
@@ -43,6 +43,10 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#54](https://github.com/coryj627/a11yquest/issues/54) | Make a plain-language edit, verify its ZIP in isolation and check the reader handoff. | #53 |
 | [#55](https://github.com/coryj627/a11yquest/issues/55) | Report fidelity, edits and independent replays. Compare first attempts with the later AI-assisted series. | #54, then #67–70 for the follow-up |
 | [#56](https://github.com/coryj627/a11yquest/issues/56) | Observe independent keyboard and screen reader authoring and receipt of the requested revision. | #54 |
+| [#67](https://github.com/coryj627/a11yquest/issues/67) | Pin Sonnet 5.5 medium for new AI work and document the requirements for an exception. | #50 |
+| [#68](https://github.com/coryj627/a11yquest/issues/68) | Ground suggestions in current observations, progress and constraints. | #67 |
+| [#69](https://github.com/coryj627/a11yquest/issues/69) | Interpret an ordinary brief or edit before a limited parser can reject it. | #67 |
+| [#70](https://github.com/coryj627/a11yquest/issues/70) | Bind proposed outcomes to verified changes on the page or in a dialog. | #69 |
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 

@@ -13,7 +13,7 @@ import { workspace } from './workspace.mjs';
 
 const secret = 'synthetic-key-for-tests';
 const endpoint = 'https://provider.example.org/v1/messages';
-const model = 'claude-sonnet-4-6';
+const model = 'claude-sonnet-5-5';
 const draft = { url: start, brief: 'Open Read article' };
 const action = { kind: 'action', refs: ['c1'], check: 'destination' };
 const reply = (proposal = action) => ({ type: 'message', role: 'assistant', model, stop_reason: 'end_turn',
@@ -105,12 +105,17 @@ test('one exact approved request uses only authentication, one model and current
   assert.equal(choice.endpoint, endpoint);
   assert.equal(choice.model, model);
   assert.equal(choice.effort, 'medium');
+  assert.equal(choice.limits.reserveCents, 5);
+  assert.equal(choice.limits.maxCents, 5);
+  assert.equal(choice.limits.totalCents, 15);
   assert.equal(choice.purpose, 'mapping');
   assert.doesNotMatch(JSON.stringify(choice), /synthetic-key|private echo|private-value|field-station|\/article|visit-|identity/);
   const body = JSON.parse(choice.body);
   assert.deepEqual(Object.keys(body).sort(), ['max_tokens', 'messages', 'model', 'output_config', 'system']);
   assert.equal(body.messages.length, 1);
   assert.equal(body.messages[0].role, 'user');
+  assert.equal(body.model, model);
+  assert.equal(JSON.parse(body.messages[0].content).provider, 'Anthropic Messages ' + model);
   assert.equal(body.output_config.effort, 'medium');
   assert.equal(body.max_tokens, 1024);
   assert.equal(body.output_config.format.type, 'json_schema');
@@ -141,7 +146,7 @@ test('one exact approved request uses only authentication, one model and current
   assert.equal(done.actualModel, model);
   assert.equal(done.failure, null);
   assert.deepEqual(done.usage, { input: 212, output: 36 });
-  assert.equal(done.estimatedMicroUsd, 1176);
+  assert.equal(done.estimatedMicroUsd, 784);
   assert.ok(done.elapsedMs >= 0);
 });
 
@@ -153,7 +158,7 @@ test('decline, changed approval, expiry, supersession and a new visit never send
   const stale = await preview();
   await preview();
   await assert.rejects(send(stale));
-  for (const change of [{ endpoint: 'https://elsewhere.example.org/v1/messages' }, { model: 'claude-sonnet-5-5' },
+  for (const change of [{ endpoint: 'https://elsewhere.example.org/v1/messages' }, { model: 'claude-sonnet-4-6' },
     { effort: 'high' }, { timeoutMs: 1000 }, { model: 'claude-opus-5-5' }, { endpoint: 'http://127.0.0.1/v1/messages' }]) {
     const approved = await preview();
     configure(change);
@@ -203,19 +208,33 @@ test('missing configuration, exposed credentials, private text or excessive inpu
   assert.deepEqual(api.requests, []);
 });
 
+test('unsupported model and effort settings fail before preview or dispatch, with no silent migration', async t => {
+  const { configure, preview, send, api, records } = await setup(t);
+  for (const settings of [{ model: 'claude-sonnet-4-6' }, { model: 'claude-sonnet-latest' },
+    { effort: 'low' }, { effort: 'high' }, { model: null }]) {
+    configure(settings);
+    await assert.rejects(preview(), /unavailable/);
+  }
+  assert.deepEqual(api.requests, []);
+  assert.deepEqual(records(), []);
+  configure({ model, effort: 'medium' });
+  await send();
+  assert.equal(api.requests.length, 1);
+  assert.equal(JSON.parse(api.requests[0].body).model, model);
+});
+
 test('a question must distinguish observed choices and identical controls stay unresolved', async t => {
   const { api, send, configure } = await setup(t, { html:
     '<a href="/article">Read article</a><a href="/article"><img alt="Article cover" width="24" height="24"></a>' });
-  configure({ model: 'claude-sonnet-5-5', maxCalls: 4 });
-  api.data = { ...reply(), model: 'claude-sonnet-5-5' };
+  configure({ maxCalls: 4, totalCents: 20 });
   await assert.rejects(send(), /verified/);
-  api.data = { ...reply({ kind: 'question', refs: ['c1', 'c2'], check: 'none' }), model: 'claude-sonnet-5-5' };
+  api.data = reply({ kind: 'question', refs: ['c1', 'c2'], check: 'none' });
   await assert.rejects(send(), /verified/);
-  api.data = { ...reply({ kind: 'question', refs: ['c1', 'c3'], check: 'none' }), model: 'claude-sonnet-5-5' };
+  api.data = reply({ kind: 'question', refs: ['c1', 'c3'], check: 'none' });
   assert.equal((await send()).controls.length, 2);
-  api.data = { ...reply({ kind: 'stop', refs: [], check: 'none' }), model: 'claude-sonnet-5-5' };
+  api.data = reply({ kind: 'stop', refs: [], check: 'none' });
   assert.deepEqual(await send(), { kind: 'stop' });
-  assert.ok(api.requests.every(req => JSON.parse(req.body).model === 'claude-sonnet-5-5'));
+  assert.ok(api.requests.every(req => JSON.parse(req.body).model === model));
 });
 
 test('reject invented references, checks, executable fields, permissions, tools and malformed replies', async t => {
@@ -246,13 +265,13 @@ test('authentication, redirects, an unavailable or unexpected model and missing 
     api.status = status;
     api.headers = { location: 'https://elsewhere.example.org/' };
     api.data = status === 200 ? reply() : { error: secret + ' private echo' };
-    if (failure === 'model') api.data.model = 'claude-sonnet-5-5';
+    if (failure === 'model') api.data.model = 'claude-sonnet-4-6';
     if (failure === 'usage') delete api.data.usage;
     if (failure === 'overrun') api.data.usage.input_tokens = 20000;
     await assert.rejects(send(), e => !e.message.includes(secret) && /verified/.test(e.message));
     const record = records().find(r => r.failure === failure);
     assert.ok(record);
-    if (failure === 'model') assert.equal(record.actualModel, 'claude-sonnet-5-5');
+    if (failure === 'model') assert.equal(record.actualModel, 'claude-sonnet-4-6');
     if (failure === 'usage') assert.equal(record.estimatedMicroUsd, null);
   }
   configure({ maxCalls: 8, totalCents: 70 });
@@ -262,7 +281,7 @@ test('authentication, redirects, an unavailable or unexpected model and missing 
 
 test('cancellation, client loss and timeout consume each reservation once and never retry', async t => {
   const { api, app, preview, send, records, configure } = await setup(t);
-  for (const limits of [{ maxCents: 6 }, { totalCents: 6 }, { timeoutMs: 5000, totalMs: 2000 }]) {
+  for (const limits of [{ maxCents: 4 }, { totalCents: 4 }, { timeoutMs: 5000, totalMs: 2000 }]) {
     configure(limits);
     await assert.rejects(preview(), /budget/);
   }
@@ -377,7 +396,7 @@ test('keyboard review, refusal, failure, success and cancellation preserve the d
     await expect(heading('Share this text for one suggestion?')).toBeFocused();
     await expect(page.getByText('Anthropic Messages at ' + endpoint)).toBeVisible();
     await expect(page.getByText(/at medium effort/)).toBeVisible();
-    await expect(page.getByText(/reserves 7 cents/)).toBeVisible();
+    await expect(page.getByText(/reserves 5 cents/)).toBeVisible();
     await expect(page.getByText(draft.brief, { exact: true })).toBeVisible();
     await expect(page.getByText('“Read article” (text link)', { exact: true })).toBeVisible();
     await page.getByText('Exact request including response format and token limit').press('Enter');

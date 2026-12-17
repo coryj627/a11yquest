@@ -14,13 +14,13 @@ The [local server](../../../web/server.mjs) needs no model for a prepared journe
 {
   "endpoint": "https://api.anthropic.com/v1/messages",
   "keyFile": "/absolute/path/to/anthropic.key",
-  "model": "claude-sonnet-4-6",
+  "model": "claude-sonnet-5-5",
   "effort": "medium",
   "maxCalls": 3,
   "timeoutMs": 30000,
   "totalMs": 90000,
-  "maxCents": 7,
-  "totalCents": 21
+  "maxCents": 5,
+  "totalCents": 15
 }
 ```
 
@@ -43,11 +43,11 @@ The [workspace](../../../web/workspace.mjs) holds the last successful [guest inv
 
 ## Limits and private records
 
-The baseline is Sonnet 4.6. The operator may explicitly select `claude-sonnet-5-5` for comparison. Both require [medium effort](https://platform.claude.com/docs/en/build-with-claude/effort). The server rejects other models and settings. There is no fallback.
+The [active policy](../a11yquest-charter.md#ai-and-evidence) requires Sonnet 5.5 at [medium effort](https://platform.claude.com/docs/en/build-with-claude/effort). Omit both fields to use these settings or specify them exactly. If an older file pins `claude-sonnet-4-6`, remove that setting or change it to `claude-sonnet-5-5` before reviewing a new request. The server rejects other models and efforts before sending. A different model in a reply invalidates the suggestion. Neither case triggers fallback.
 
 The host allows one request in flight per workspace session. Each launch starts a new session with fresh limits. Changing the configuration during a session does not reset usage. Use positive integers up to eight calls, 150,000 ms per request, 450,000 ms total, 30 US cents per request and 90 cents total. Allow enough time and money for a full additional reservation before starting. Preview and author time are separate from provider waiting.
 
-The local list-price budget uses the [published standard rates](https://platform.claude.com/docs/en/about-claude/pricing) of $3 input and $15 output per million tokens for Sonnet 4.6, or $2 and $10 for Sonnet 5.5. Each attempt reserves 7 or 5 US cents respectively, rounded up for 16,384 input and 1,024 output tokens. The host limits the UTF-8 request body to 12,288 bytes and leaves 4,096 tokens for framing and schema overhead. It sets the output limit in the API request. The input allowance is a conservative estimate. No additional token-count request is sent. Reject reported overruns and stop further calls in this session. Local reservations limit estimated spending. Only provider-side controls can limit actual billing.
+For local estimates the adapter uses US$2 per million input tokens and US$10 per million output tokens for Sonnet 5.5. Each request reserves 5 US cents, rounded up for 16,384 input and 1,024 output tokens. The host limits the UTF-8 request body to 12,288 bytes and leaves 4,096 tokens for framing and schema overhead. It sets the output limit in the API request. The input allowance is a conservative estimate. No additional token-count request is sent. Reject reported overruns and stop further calls in this session. Local reservations limit estimated spending. Only provider-side controls can limit actual billing.
 
 The private `provider-<id>-started.json` and `provider-<id>-finished.json` receipts use exclusive creation. They record call number, requested model, effort, limits, actual model when recognized, elapsed milliseconds, token usage, estimated cost in millionths of a US dollar and a fixed failure category. Missing measurements remain unknown. A start without a finish is uncertain. Keep the reservation for failed and cancelled requests. The receipts contain no prompt, provider reply, key or raw error. Keep them out of messages, logs and exports.
 
@@ -61,4 +61,4 @@ node --test web/provider.test.mjs web/discovery.test.mjs web/workspace.test.mjs
 
 The [provider tests](../../../web/provider.test.mjs) route the HTTP exchange to a controlled local test API only inside the test process. A synthetic key appears only in authentication. Test refusal, changed recipients and content, model mismatch, credentials, hostile labels, response validation, spending, cancellation, timeout, narrow keyboard review and replay without provider access. Do not use real credentials for these tests.
 
-**Separately authorized synthetic trial on 2026-12-16.** One live request to Anthropic at medium effort returned `claude-sonnet-4-6` and a valid action with a destination check. Elapsed time was 2,013 ms. The provider reported 478 input and 19 output tokens. Estimated list-price cost was US$0.001719. No browser action ran. The trial established this single exchange only. Sonnet 5.5 and independent journey performance remain unmeasured pending [#55](https://github.com/coryj627/a11yquest/issues/55). Any additional live request needs separate approval.
+**Separately authorized synthetic trial on 2026-12-16.** One live request to Anthropic at medium effort returned `claude-sonnet-4-6` and a valid action with a destination check. Elapsed time was 2,013 ms. The provider reported 478 input and 19 output tokens. Estimated list-price cost was US$0.001719. No browser action ran. The trial established this single exchange only. The active policy supersedes this model selection. The [new evaluation](https://github.com/coryj627/a11yquest/issues/55) tracks Sonnet 5.5 separately. Any additional live request needs separate approval.

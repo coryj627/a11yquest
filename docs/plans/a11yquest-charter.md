@@ -10,6 +10,14 @@ A useful result answers three questions. What did the author ask for? What happe
 
 [Privacy and execution controls](specs/privacy-and-execution.md) and the [first experiment](ilts-04-experiment.md) accompany this charter. These are requirements and proposed checks. No implementation or successful screen reader run is implied.
 
+## AI and evidence
+
+Use **Sonnet 5.5 at medium effort** for a11yQuest AI work. Give it the author's intent, the relevant evidence and the limits of the decision. It may help at any phase, including interpretation, discovery, author review, generation, validation, reader planning, diagnosis and maintenance. Judge its contribution by fidelity, the author's effort, reliability, privacy, time and cost. Counting calls alone cannot tell us whether an author succeeded.
+
+Keep the approved journey authoritative. Distinguish what the author requested, what the host observed, what the model proposes and what is still unknown. The host enforces permissions and verifies effects. A model may help interpret a run or propose a change, while the exported journey remains independently runnable. Never give a model's guess the status of an observed action, announcement or result.
+
+The [context and evaluation specification](specs/ai-context.md) defines what to supply at each decision. Use a smaller model only after task-specific evidence shows it is sufficient and the project records that exception. No exception is active.
+
 ## Authoring and review
 
 The [interview plan](journey-interview.md) covers the first three steps and the boundary between authoring and execution.
@@ -79,7 +87,7 @@ Use native and built-in capabilities directly wherever they meet the requirement
 9. Integrate and measure the full workflow.
 10. Deliver an accessible web interface.
 
-Start with skills and supporting tools, local guest execution, and either an assistant-provided model or user-supplied provider credentials. Target no more than Sonnet 5.5 at medium effort for AI work. Record the model and effort used in trials. Keep provider and execution interfaces replaceable.
+Keep provider and execution interfaces replaceable. Use the operator-configured provider for the local app. Record the actual model, effort, context, cost and outcomes in trials.
 
 The first usable release should support designated test accounts. Allow for remote and organization-managed execution, private applications, and more complex authentication later. Aim for enterprise self-hosting with an optional hosted service in the future.
 

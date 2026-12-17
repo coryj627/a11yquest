@@ -64,6 +64,10 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#54 — Edit, export and reader handoff](https://github.com/coryj627/a11yquest/issues/54) · [Revision and ZIP verification](specs/discovered-revisions.md)
 - [#55 — Technical trial and AI-assisted evaluation](https://github.com/coryj627/a11yquest/issues/55)
 - [#56 — Independent author sessions](https://github.com/coryj627/a11yquest/issues/56)
+- [#67 — Sonnet 5.5 medium policy](https://github.com/coryj627/a11yquest/issues/67) · [AI and evidence](a11yquest-charter.md#ai-and-evidence) · [Operator configuration](specs/provider-requests.md#operator-setup)
+- [#68 — Context for suggestions](https://github.com/coryj627/a11yquest/issues/68) · [Evidence selection](specs/ai-context.md#context-for-each-decision)
+- [#69 — Interpretation before a visit or edit](https://github.com/coryj627/a11yquest/issues/69) · [Preserving intent](specs/ai-context.md#interpreting-a-request)
+- [#70 — Verify the stopping point](https://github.com/coryj627/a11yquest/issues/70) · [Transition evidence](specs/ai-context.md#checking-the-result)
 
 ## Earlier research
 
