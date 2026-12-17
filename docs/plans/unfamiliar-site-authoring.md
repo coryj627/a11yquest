@@ -44,7 +44,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#55](https://github.com/coryj627/a11yquest/issues/55) | Report fidelity, edits, independent replays and the matched model comparison. | #54 |
 | [#56](https://github.com/coryj627/a11yquest/issues/56) | Observe independent keyboard and screen reader authoring and receipt of the requested revision. | #54 |
 
-**Start with #47.** Fix the examples and criteria before tuning discovery. Carry the simplest link journey through the whole workflow first. Then exercise search and cancellation in a modal or form. The final public site stays out of development.
+The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 
 ## When to close the milestone
 
