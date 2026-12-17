@@ -28,6 +28,8 @@ function privateFile(path, root) {
   return readFileSync(file, 'utf8').trim();
 }
 
+const unusableResponse = Object.freeze({ failure: 'invalid', invalidReason: 'response' });
+
 async function post(endpoint, key, body, signal) {
   const response = await new Promise((resolve, reject) => {
     const request = https.request(endpoint, { method: 'POST', agent: false, signal, rejectUnauthorized: true,
@@ -40,17 +42,17 @@ async function post(endpoint, key, body, signal) {
     if ([401, 403].includes(status)) return { failure: 'authentication' };
     if (status === 404) return { failure: 'unavailable' };
     if (status !== 200) return { failure: 'provider' };
-    if (!/^application\/json(?:\s*;|$)/i.test(response.headers['content-type'])) return { failure: 'invalid' };
+    if (!/^application\/json(?:\s*;|$)/i.test(response.headers['content-type'])) return unusableResponse;
     const chunks = [];
     let size = 0;
     for await (const chunk of response) {
       size += chunk.length;
-      if (size > 65536) return { failure: 'invalid' };
+      if (size > 65536) return unusableResponse;
       chunks.push(chunk);
     }
-    if (!response.complete) return { failure: 'invalid' };
+    if (!response.complete) return unusableResponse;
     try { return { message: JSON.parse(Buffer.concat(chunks)) }; }
-    catch { return { failure: 'invalid' }; }
+    catch { return unusableResponse; }
   } finally {
     response.destroy();
   }
@@ -86,9 +88,10 @@ export function anthropic(path, root) {
       return body;
     },
     async send(body, signal, metrics) {
-      const { message, failure } = await post(endpoint, key, body, signal);
-      if (failure) return { failure };
-      if (message?.type !== 'message' || message.role !== 'assistant') return { failure: 'invalid' };
+      const response = await post(endpoint, key, body, signal);
+      if (response.failure) return response;
+      const { message } = response;
+      if (message?.type !== 'message' || message.role !== 'assistant') return unusableResponse;
       // Retain a known legacy mismatch for the private receipt only.
       metrics.actualModel = [model, 'claude-sonnet-4-6'].includes(message.model) ? message.model : 'unknown';
       if (message.model !== model) return { failure: 'model' };
@@ -104,10 +107,10 @@ export function anthropic(path, root) {
       if (message.stop_reason !== 'end_turn' || !Array.isArray(blocks) ||
           blocks.at(-1)?.type !== 'text' || typeof blocks.at(-1).text !== 'string' ||
           blocks.slice(0, -1).some(b => !['thinking', 'redacted_thinking'].includes(b?.type))) {
-        return { failure: 'invalid' };
+        return { failure: 'invalid', invalidReason: 'content' };
       }
       try { return { proposal: JSON.parse(blocks.at(-1).text) }; }
-      catch { return { failure: 'invalid' }; }
+      catch { return { failure: 'invalid', invalidReason: 'json' }; }
     },
   };
 }

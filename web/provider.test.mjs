@@ -50,6 +50,7 @@ async function setup(t, { visit = true, html = '' } = {}) {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     api.requests.push({ url: req.url, headers: req.headers, method: req.method, body: Buffer.concat(chunks).toString() });
+    if (api.disconnect) return res.destroy();
     if (api.hold) return api.hold();
     res.writeHead(api.status, { 'content-type': 'application/json', ...api.headers });
     res.end(api.raw ?? JSON.stringify(api.data));
@@ -207,6 +208,7 @@ test('one exact approved request uses only authentication, one model and current
   assert.equal(done.call, 1);
   assert.equal(done.actualModel, model);
   assert.equal(done.failure, null);
+  assert.ok(!('invalidReason' in done));
   assert.deepEqual(done.usage, { input: 212, output: 36 });
   assert.equal(done.estimatedMicroUsd, 784);
   assert.ok(done.elapsedMs >= 0);
@@ -316,14 +318,19 @@ test('reject invented references, checks, executable fields, permissions, tools 
   await assert.rejects(send(), /verified/);
   api.raw = 'a'.repeat(65537);
   await assert.rejects(send(), /verified/);
-  assert.equal(records().filter(r => r.failure === 'invalid').length, 8);
+  const rejected = records().filter(r => r.failure === 'invalid').sort((a, b) => a.call - b.call);
+  assert.deepEqual(rejected.map(r => r.invalidReason),
+    ['validation', 'validation', 'schema', 'schema', 'validation', 'content', 'response', 'response']);
+  assert.equal(rejected.at(-1).usage, null);
+  assert.equal(rejected.at(-1).estimatedMicroUsd, null);
 });
 
 test('authentication, redirects, an unavailable or unexpected model and missing usage have no fallback', async t => {
   const { api, send, records, configure } = await setup(t);
-  configure({ maxCalls: 6, totalCents: 42 });
+  configure({ maxCalls: 7, totalCents: 42 });
   for (const [status, failure] of [[401, 'authentication'], [404, 'unavailable'], [307, 'provider'],
-    [200, 'model'], [200, 'usage'], [200, 'overrun']]) {
+    [200, 'connection'], [200, 'model'], [200, 'usage'], [200, 'overrun']]) {
+    api.disconnect = failure === 'connection';
     api.status = status;
     api.headers = { location: 'https://elsewhere.example.org/' };
     api.data = status === 200 ? reply() : { error: secret + ' private echo' };
@@ -333,12 +340,13 @@ test('authentication, redirects, an unavailable or unexpected model and missing 
     await assert.rejects(send(), e => !e.message.includes(secret) && /verified/.test(e.message));
     const record = records().find(r => r.failure === failure);
     assert.ok(record);
+    assert.ok(!('invalidReason' in record));
     if (failure === 'model') assert.equal(record.actualModel, 'claude-sonnet-4-6');
     if (failure === 'usage') assert.equal(record.estimatedMicroUsd, null);
   }
   configure({ maxCalls: 8, totalCents: 70 });
   await assert.rejects(send(), /budget/);
-  assert.equal(api.requests.length, 6);
+  assert.equal(api.requests.length, 7);
 });
 
 test('cancellation, client loss and timeout consume each reservation once and never retry', async t => {
@@ -367,6 +375,7 @@ test('cancellation, client loss and timeout consume each reservation once and ne
   configure({ maxCalls: 4 });
   await assert.rejects(preview(), /budget/);
   assert.equal(api.requests.length, 3);
+  assert.ok(records().every(r => !('invalidReason' in r)));
   assert.deepEqual(records().filter(r => r.failure).map(r => r.failure).sort(), ['cancelled', 'cancelled', 'timeout']);
 });
 
@@ -576,7 +585,7 @@ test('interpretation before visiting is screened, bound to the original, single 
   assert.deepEqual(net.requests, []);
   assert.deepEqual(net.lookups, []);
   assert.equal(records().length, 6);
-  assert.equal(records().filter(r => r.failure === 'invalid').length, 1);
+  assert.equal(records().find(r => r.failure === 'invalid').invalidReason, 'source');
   const saved = readdirSync(root).filter(f => f.startsWith('interpretation-'));
   assert.equal(saved.length, 2);
   assert.deepEqual(JSON.parse(readFileSync(join(root, saved[0]))).tasks, [input.brief]);
@@ -591,8 +600,78 @@ test('interpretation before visiting is screened, bound to the original, single 
   await assert.rejects(app('providerpreview', draft), /budget/);
 });
 
+test('failed edits record only the rejection stage and never authorize a retry, visit or revision', async t => {
+  const { app, net, api, root, records, configure, send } = await setup(t, { visit: false });
+  configure({ maxCalls: 8, totalCents: 40 });
+  const visit = await app('explorepreview', draft);
+  const step = await app('exploreallow', { token: visit.token });
+  const plan = await app('exploreallow', { token: step.token });
+  const { key } = await app('approve', { token: plan.approve });
+  const input = { key, request: 'Open Events instead' };
+  const part = { kind: 'link', source: input.request, target: 'Events', value: '' };
+  const hostile = 'private echo ' + secret + ' ' + endpoint + ' ' + key;
+  const failures = [
+    ['response', { ...reply(), role: hostile }],
+    ['content', { ...reply(), stop_reason: 'max_tokens' }],
+    ['json', { ...reply(), content: [{ type: 'text', text: hostile }] }],
+    ['schema', reply({ parts: [{ ...part, invalidReason: hostile }] })],
+    ['schema', reply({ parts: [{ ...part, value: null }] })],
+    ['source', reply({ parts: [{ ...part, source: hostile }] })],
+    ['source', reply({ parts: [{ ...part, target: 'Other' }] })],
+    ['validation', reply({ parts: [{ ...part, target: '' }] })],
+  ];
+  for (const [i, [reason, response]] of failures.entries()) {
+    api.data = response;
+    const review = await app('interpretpreview', input);
+    await assert.rejects(send(review, input), error => {
+      assert.match(error.message, /verified/);
+      assert.doesNotMatch(error.message, /private echo|Events|synthetic-key|https:/);
+      return true;
+    });
+    const { token } = review;
+    await assert.rejects(send(review, input), /expired/);
+    await assert.rejects(app('interpretuse', { token }));
+    await assert.rejects(app('exploreallow', { token }));
+    await assert.rejects(app('approve', { token }));
+    const pair = records().filter(r => r.call === i + 1);
+    assert.equal(pair.length, 2);
+    const started = pair.find(r => r.purpose === 'interview');
+    const { at, elapsedMs, ...finished } = pair.find(r => r.id === started.id && r.failure);
+    assert.ok(Number.isFinite(at) && Number.isFinite(elapsedMs));
+    const measured = reason !== 'response';
+    assert.deepEqual(finished, { id: started.id, call: i + 1, failure: 'invalid', invalidReason: reason,
+      actualModel: measured ? model : null, usage: measured ? { input: 212, output: 36 } : null,
+      estimatedMicroUsd: measured ? 784 : null });
+  }
+  await assert.rejects(app('interpretpreview', input), /budget/);
+  assert.equal(api.requests.length, failures.length);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.equal(readdirSync(root).some(f => f.startsWith('interpretation-')), false);
+  assert.deepEqual((await app('home')).saved.map(s => s.key), [key]);
+});
+
+test('reopening preserves an older invalid receipt and a start without a finish as unknown', async t => {
+  const { root, records } = await setup(t, { visit: false });
+  const old = { id: crypto.randomUUID(), call: 1, at: Date.now(), purpose: 'interview', model, effort: 'medium' };
+  const done = { id: old.id, call: 1, at: old.at + 10, actualModel: model, usage: { input: 212, output: 36 },
+    estimatedMicroUsd: 784, elapsedMs: 10, failure: 'invalid' };
+  const interrupted = { ...old, id: crypto.randomUUID(), call: 2 };
+  for (const receipt of [old, done, interrupted]) {
+    const phase = receipt.failure ? 'finished' : 'started';
+    writeFileSync(join(root, 'provider-' + receipt.id + '-' + phase + '.json'), JSON.stringify(receipt), { mode: 0o600 });
+  }
+  const reopened = workspace(root);
+  t.after(reopened.close);
+  await reopened('home');
+  const history = records();
+  assert.deepEqual(history.filter(r => r.id === old.id && !r.failure), [old]);
+  assert.deepEqual(history.filter(r => r.id === old.id && r.failure), [done]);
+  assert.deepEqual(history.filter(r => r.id === interrupted.id), [interrupted]);
+});
+
 test('keyboard author can decline, clarify one line, approve, change and reopen without a provider', async t => {
-  const { root, provider, api, net } = await setup(t, { visit: false, html: '<a href="/events">Events</a>' });
+  const { root, provider, api, net, configure } = await setup(t, { visit: false, html: '<a href="/events">Events</a>' });
+  configure({ maxCalls: 4, totalCents: 20 });
   const { url, server } = await serve(root, { provider });
   t.after(() => server.close());
   const browser = await chromium.launch();
@@ -639,10 +718,23 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await press('View results without running');
   await press('Revise journey');
   const request = 'Take me to Events this time';
-  await page.getByLabel('What should change?').fill(request);
+  const change = page.getByLabel('What should change?');
+  await change.fill(request);
+  await send([{ kind: 'link', source: 'private echo', target: 'Events', value: '' }]);
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(page.locator('#error')).toContainText('Review change');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Return to your change' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(change).toBeFocused();
+  await expect(change).toHaveValue(request);
+  await expect(change).not.toHaveAttribute('aria-invalid', 'true');
+  assert.ok(!(await page.content()).includes('private echo'));
+  assert.equal(api.requests.length, 3);
+  assert.deepEqual(net.requests, ['/', '/article']);
   await send([{ kind: 'link', source: request, target: 'Events', value: '' }]);
   await heading('Does this match your request?');
-  const packet = JSON.parse(api.requests[2].body);
+  const packet = JSON.parse(api.requests[3].body);
   const context = JSON.parse(packet.messages[0].content);
   assert.deepEqual(context.tasks, [request]);
   assert.match(context.constraints.join(' '), /Prohibited action — Submit/);
@@ -691,7 +783,7 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   for (const file of ['journey.spec.mjs', 'definition.json', 'replay.json']) {
     assert.doesNotMatch(readFileSync(join(dir.path, file), 'utf8'), /this time|Please take me|synthetic-key|provider\.example/);
   }
-  assert.equal(api.requests.length, 3);
+  assert.equal(api.requests.length, 4);
 });
 
 test('a reviewed interpretation cannot establish an effect or rescue a stale destination', async t => {
@@ -718,6 +810,7 @@ test('unsupported interpretations and interrupted transfers retain their own rec
   ] });
   const blocked = await send(await app('interpretpreview', input), input);
   assert.equal(blocked.accept, undefined);
+  assert.equal(records().find(r => 'failure' in r).failure, null);
   assert.match(blocked.parts[1].reason, /unavailable/);
   assert.equal(blocked.parts[1].wording, 'Enter Hill for Site');
   const waiting = Promise.withResolvers();

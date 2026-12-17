@@ -87,7 +87,7 @@ function focusStep(input, index) {
   if (line) input.setSelectionRange(line.index, line.index + line[0].length);
 }
 
-function problem(message, field, step) {
+function problem(message, field, step, recovery) {
   const err = $('error');
   err.hidden = false;
   err.replaceChildren(message + ' ');
@@ -104,6 +104,10 @@ function problem(message, field, step) {
         focusStep(input, step - 1);
       };
     }
+    err.append(link);
+  } else if (recovery) {
+    const link = el('a', recovery === 'change' ? 'Return to your change' : 'Return to your steps');
+    link.href = '#' + recovery;
     err.append(link);
   }
   $('issues').hidden = false;
@@ -368,7 +372,13 @@ function reviewProvider(draft, back = () => editor(draft), guided = false, inter
   const display = heading => guided || interview
     ? show(guided ? 3 : 1, heading, draft.previous ? version(draft.previous) : 'New site', false, guestStages)
     : show(1, heading);
-  const failed = (...error) => { back(); problem(...error); };
+  const failed = (message, field, step) => {
+    back();
+    if (!interview || field) return problem(message, field, step);
+    const local = draft.previous ? 'Review change' : 'Review new site';
+    problem(message + ' Your wording is still here. Choose ' + local + ' to continue without sharing again.',
+      field, step, draft.previous ? 'change' : 'brief');
+  };
   const data = interview ?? { url: draft.url, brief: draft.brief };
   request(interview ? 'interpretpreview' : 'providerpreview', data, review => {
     const { token, provider, endpoint, model, effort, limits, body } = review;

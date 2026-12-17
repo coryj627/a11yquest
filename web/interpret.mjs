@@ -5,6 +5,7 @@ import { consequential } from '../skills/a11yquest-playwright/scripts/consequent
 import { briefSteps, Problem } from './author.mjs';
 import { actionText } from './guided.js';
 import { capability, forbidden, requirements } from './intent.mjs';
+import { SchemaMismatch, SourceMismatch } from './proposals.mjs';
 import { revise } from './revision.mjs';
 
 const questions = {
@@ -85,12 +86,30 @@ export function interpretation(data, adapter, environment, parent, simulateCart)
     check: proposal => interpret(tasks, proposal, environment, parent, simulateCart) };
 }
 
+function checkedParts(proposal) {
+  try {
+    fields(proposal, schema.required);
+    assert(Array.isArray(proposal.parts));
+    const { required } = schema.properties.parts.items;
+    for (const part of proposal.parts) {
+      fields(part, required);
+      assert(kinds.includes(part.kind) && required.every(key => typeof part[key] === 'string'));
+    }
+  } catch (error) {
+    if (error instanceof assert.AssertionError) throw new SchemaMismatch();
+    throw error;
+  }
+  assert(proposal.parts.length <= 64);
+  for (const { kind, target, value } of proposal.parts) {
+    assert(named.includes(kind) ? target : ['select', 'quantity'].includes(kind) || !target);
+    assert(Boolean(value) === ['enter', 'select', 'menu', 'search', 'quantity', 'query'].includes(kind));
+  }
+  return proposal.parts;
+}
+
 // Walk the author's text, not model-supplied line numbers. Every non-separator
 // character must belong to exactly one part. Never skip an unrecognized line.
-function ground(tasks, proposal) {
-  fields(proposal, ['parts']);
-  const { parts } = proposal;
-  assert(Array.isArray(parts) && parts.length && parts.length <= 64);
+function ground(tasks, parts) {
   let index = 0;
   const result = [];
   for (const [line, task] of tasks.entries()) {
@@ -98,17 +117,15 @@ function ground(tasks, proposal) {
     assert(rest);
     while (rest) {
       const part = parts[index++];
-      fields(part, ['kind', 'source', 'target', 'value']);
+      assert(part);
       const { kind, source, target, value } = part;
-      assert(kinds.includes(kind) && text(source).trim() === source && rest.startsWith(source));
+      assert(text(source).trim() === source && rest.startsWith(source));
       for (const word of [target, value]) {
         if (word === '') continue;
         assert(text(word).trim() === word && new RegExp('(?<![\\p{L}\\d])' + RegExp.escape(word) +
           '(?![\\p{L}\\d])', 'u').test(source));
         assert(!/[.!?;\n]|(?:^|\s)(?:and|then|never|stop|instead|do not)\b/i.test(word));
       }
-      assert(named.includes(kind) ? target : ['select', 'quantity'].includes(kind) || !target);
-      assert(Boolean(value) === ['enter', 'select', 'menu', 'search', 'quantity', 'query'].includes(kind));
       const offset = task.length - rest.length;
       const tail = rest.slice(source.length);
       assert(!tail || /^[\s,.!?;]/.test(tail));
@@ -261,7 +278,13 @@ function editRequest(parts, parent) {
 }
 
 export function interpret(tasks, proposal, environment, parent, simulateCart) {
-  const parts = ground(tasks, proposal);
+  const checked = checkedParts(proposal);
+  let parts;
+  try { parts = ground(tasks, checked); }
+  catch (error) {
+    if (error instanceof assert.AssertionError) throw new SourceMismatch();
+    throw error;
+  }
   const result = { kind: 'interpretation', tasks, parts };
   for (const part of parts) {
     part.wording = wording(part);

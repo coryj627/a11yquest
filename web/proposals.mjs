@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -57,11 +58,23 @@ function packet(observation, tasks, adapter) {
   return { body, purpose: context.purpose, check: result => validate(result, choices) };
 }
 
+// Only host-defined rejection types cross the check boundary. Never copy a
+// proposal field, exception message or stack into a receipt.
+export class SchemaMismatch extends Error {}
+export class SourceMismatch extends Error {}
+
 // Never render model prose, accept code or pass a proposal to the runner.
 function validate(proposal, choices) {
-  fields(proposal, ['kind', 'refs', 'check']);
+  try {
+    fields(proposal, schema.required);
+    assert(schema.properties.kind.enum.includes(proposal.kind) && schema.properties.check.enum.includes(proposal.check));
+    assert(Array.isArray(proposal.refs) && proposal.refs.every(ref => typeof ref === 'string'));
+  } catch (error) {
+    if (error instanceof assert.AssertionError) throw new SchemaMismatch();
+    throw error;
+  }
   const { kind, refs, check } = proposal;
-  if (!Array.isArray(refs) || new Set(refs).size !== refs.length || refs.some(ref => !choices.has(ref))) throw new Error();
+  if (new Set(refs).size !== refs.length || refs.some(ref => !choices.has(ref))) throw new Error();
   const selected = refs.map(ref => choices.get(ref));
   if (kind === 'stop' && !refs.length && check === 'none') return { kind };
   if (kind === 'question' && refs.length >= 2 && check === 'none' &&
@@ -124,22 +137,29 @@ export function proposals(root, loadProvider, interpret) {
       record('started', { purpose: review.purpose, model, effort, call: calls + 1, limits });
       calls++;
       reservedCents += limits.reserveCents;
-      let result, failure;
-      try {
-        const response = await adapter.send(body, signal, metrics);
-        failure = response.failure;
-        if (!failure) result = check(response.proposal);
-      } catch {
-        failure = metrics.usage ? 'invalid' : 'connection';
+      const response = await adapter.send(body, signal, metrics).catch(() => ({ failure: 'connection' }));
+      let { failure, invalidReason } = response;
+      let result;
+      if (!failure) {
+        try { result = check(response.proposal); }
+        catch (error) {
+          failure = 'invalid';
+          invalidReason = error instanceof SchemaMismatch ? 'schema' :
+            error instanceof SourceMismatch ? 'source' : 'validation';
+        }
       }
       const duration = Math.ceil(performance.now() - start);
       elapsedMs += duration;
       if (failure === 'overrun') overrun = true;
       if (deadline.aborted || duration > limits.timeoutMs) failure = 'timeout';
       else if (signal.aborted) failure = 'cancelled';
-      record('finished', { ...metrics, elapsedMs: duration, call: calls, failure: failure ?? null });
+      record('finished', { ...metrics, elapsedMs: duration, call: calls, failure: failure ?? null,
+        ...(failure === 'invalid' && { invalidReason }) });
       if (failure === 'cancelled') return { kind: 'cancelled' };
-      if (failure) throw new Problem('No suggestion could be verified. The request may have been received. ' + setup);
+      if (failure) {
+        const message = 'No suggestion could be verified. The provider may have received your request.';
+        throw new Problem(failure === 'invalid' ? message : message + ' ' + setup);
+      }
       if (review.purpose === 'interview') {
         // Keep each screened proposal for local review, separate from the
         // usage receipts. Never store raw model output, even on failure.
