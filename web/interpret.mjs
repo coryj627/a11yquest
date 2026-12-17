@@ -89,7 +89,7 @@ export function interpretation(data, adapter, environment, parent, simulateCart)
 function checkedParts(proposal) {
   try {
     fields(proposal, schema.required);
-    assert(Array.isArray(proposal.parts));
+    assert(Array.isArray(proposal.parts) && proposal.parts.length <= 64);
     const { required } = schema.properties.parts.items;
     for (const part of proposal.parts) {
       fields(part, required);
@@ -99,7 +99,6 @@ function checkedParts(proposal) {
     if (error instanceof assert.AssertionError) throw new SchemaMismatch();
     throw error;
   }
-  assert(proposal.parts.length <= 64);
   for (const { kind, target, value } of proposal.parts) {
     assert(named.includes(kind) ? target : ['select', 'quantity'].includes(kind) || !target);
     assert(Boolean(value) === ['enter', 'select', 'menu', 'search', 'quantity', 'query'].includes(kind));

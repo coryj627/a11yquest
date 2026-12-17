@@ -600,6 +600,19 @@ test('interpretation before visiting is screened, bound to the original, single 
   await assert.rejects(app('providerpreview', draft), /budget/);
 });
 
+test('the local 64-part limit rejects oversized replies before matching the source', async t => {
+  const { app, api, net, records, send } = await setup(t, { visit: false });
+  // The repeated quotes cannot cover this brief. Only the shorter reply
+  // should reach that check.
+  for (const count of [64, 65]) {
+    api.data = reply({ parts: Array(count).fill(article) });
+    await assert.rejects(send(await app('interpretpreview', interpretDraft), interpretDraft), /verified/);
+  }
+  const rejected = records().filter(r => r.failure === 'invalid').sort((a, b) => a.call - b.call);
+  assert.deepEqual(rejected.map(r => r.invalidReason), ['source', 'schema']);
+  assert.deepEqual(net.requests, []);
+});
+
 test('failed edits record only the rejection stage and never authorize a retry, visit or revision', async t => {
   const { app, net, api, root, records, configure, send } = await setup(t, { visit: false });
   configure({ maxCalls: 8, totalCents: 40 });

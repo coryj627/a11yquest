@@ -66,7 +66,7 @@ For [#76](https://github.com/coryj627/a11yquest/issues/76), keep `failure` uncha
 | `response` | The HTTP body, outer JSON or assistant message envelope was unusable. |
 | `content` | The assistant did not finish normally or the content blocks did not yield a single final text block in the allowed format. |
 | `json` | The final text could not be parsed as JSON. |
-| `schema` | The proposal had missing or unexpected fields, incorrect types or an unknown enumerated value. |
+| `schema` | The proposal had missing or unexpected fields, incorrect types or an unknown enumerated value, or it exceeded the local limit of 64 parts. |
 | `source` | The parts did not cover the author's words in order, or a target or value could not be matched to its quote. |
 | `validation` | Another local check failed, such as the target and value rules for an action or matching a reference to an observed control. |
 
