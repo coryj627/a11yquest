@@ -17,7 +17,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 export function exploration(root, { address, open, environment, onObservation, onComplete }) {
   let session, last;
 
-  async function handle(action, data, disconnect) {
+  async function handle(action, data, disconnect, revision) {
     if (action === 'explorepreview') {
       if (Object.keys(data).length !== 2) throw new Problem(expired);
       const url = address(data.url);
@@ -27,7 +27,7 @@ export function exploration(root, { address, open, environment, onObservation, o
       if (session?.unused()) await session.stop('cancelled');
       if (session) throw new Problem('Stop this exploration before starting another.');
       onObservation();
-      session = start(url, route);
+      session = start(url, route, revision);
       return session.view();
     }
     if (['explorestatus', 'explorestop'].includes(action) && last && data.id === last.id) return structuredClone(last);
@@ -35,7 +35,8 @@ export function exploration(root, { address, open, environment, onObservation, o
     return session.handle(action, data, disconnect);
   }
 
-  function start(url, route) {
+  function start(url, route, revision) {
+    const edit = revision && { key: revision.parent.key, request: revision.request, digest: revision.digest };
     const id = randomUUID();
     const folder = join(root, 'exploration-' + id);
     const controller = new AbortController();
@@ -101,7 +102,8 @@ export function exploration(root, { address, open, environment, onObservation, o
       }
       last = result;
       session = undefined;
-      if (result.status === 'complete') onComplete?.({ type: 'discovered', version: 1, visit: id, limits, files });
+      if (result.status === 'complete') onComplete?.({ type: 'discovered', version: 1, visit: id, limits, files,
+        ...(edit && { edit }) });
       return structuredClone(result);
     }
 
@@ -131,6 +133,7 @@ export function exploration(root, { address, open, environment, onObservation, o
       const choices = options.map((_, index) => proposal(intent, decision, index));
       const step = choices[answer?.index ?? 0];
       if (answer || choices.length === 1) {
+        if (revision && !revision.matches(step, false, options[answer?.index ?? 0])) return finish('unrelated');
         const repeats = steps.filter(prior => isDeepStrictEqual(prior.control, step.control) &&
           isDeepStrictEqual(prior.within, step.within) && prior.input === step.input && prior.value === step.value);
         if (repeats.length >= limits.repeats) return finish('limit');
@@ -190,7 +193,7 @@ export function exploration(root, { address, open, environment, onObservation, o
         signal.throwIfAborted();
         if (!browser) {
           mkdirSync(folder, { mode: 0o700 });
-          record('started', { permission, environment, url, route, limits, until });
+          record('started', { permission, environment, url, route, limits, until, edit });
           commands++;
           browser = await open(url, counts, signal);
           evidence = await observe(browser.page, options);
@@ -216,6 +219,7 @@ export function exploration(root, { address, open, environment, onObservation, o
             await dispatch(browser, step, steps.at(-1), signal, mark);
             after = await verifyTransition(browser, step, options);
             checked = confirmedStep(before, after, step, intent, parent);
+            if (revision && !revision.matches(checked, true)) reason = 'unrelated';
           }
         }
       } catch {

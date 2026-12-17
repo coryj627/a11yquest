@@ -1,0 +1,47 @@
+# Revise and hand off one discovered journey
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md) · [Issue #54](https://github.com/coryj627/a11yquest/issues/54) · [Acceptance criteria](unfamiliar-site-authoring.md#revision-and-export) · [Author walkthrough](../web-authoring.md#revise-a-journey-on-a-new-site)
+
+## Author decision
+
+The [workspace](../../../web/workspace.mjs) accepts the selected review key and one short change. **Review change** works locally. It starts no browser, model call or test. The author sees the requested change and revised instructions before deciding whether to visit. Returning to the editor keeps the request.
+
+The [edit rules](../../../web/revision.mjs) support a replacement final link, a named sample value, a different selection, or a search term and its dependent text title together. Reparse the entire revised brief and reject extra actions, ambiguous changes, changed restrictions or a different stopping rule. The public guest policy still permits only same-site document links. Scripted interactions require the isolated test host.
+
+A new guest session must reach the changed control. Check its prerequisites in order and ask before each dispatch. Keep the original role, scope, method, link presentation and unrelated effects. A changed search term can change the results heading and address. Confirm the new title, destination and main heading on that route. Reconfirm a repeated result without a second action. Show the author the differences in actions, values, observed results, destinations and endpoint before offering approval.
+
+## Revision identity
+
+- [Approval](discovered-replay.md) binds the new review to private receipts. The starting receipt identifies the parent review and file digest and records the edit. On reopen, verify the exact parent, derive the requested change again and compare the reviewed mapping and evidence. Any mismatch blocks execution and export.
+- Keep the journey ID, ordered step IDs, original restrictions and stop path. Increment the revision and name its parent. Discovered definitions currently have no shared sequences. Reject a sequence-bearing edit that the editor cannot preserve. Never expand, replace or update a pin silently. Existing prepared paths keep their own pinned sequences.
+- Reserve the parent's next revision using an exclusive private `next.json` containing the new key and file digest. A competing save cannot replace it. Keep the earlier record, receipts, attempts and outstanding permissions with that version. Only the latest verified revision can be edited. A new review grants no execution or download rights.
+
+## One ZIP
+
+Reuse the [existing archive and download controls](web-authoring.md#download). Use `journey-revision-N-CODE.zip` with a ten-character code derived from the stable journey ID. No site label, page title, query or edit enters the filename. Show the selected plan, inventory, omissions and SHA-256 before issuing a one-use download. Recheck the revision and attempt count before returning the exact previewed bytes.
+
+[Artifact assembly](../../../web/artifacts.mjs) includes one definition, browser test, replay manifest and launcher, package and lock files, instructions, license and screened progress. The parent reference identifies the preceding version without including its contents. Rebuild progress from bounded counts, allowed outcomes and the five channel states. Withhold unrecognized data. Keep author and assistant text, raw observations, history from other versions, credentials and permission files private.
+
+The recipient uses a fresh directory, checks the site and starting conditions and explicitly allows a new run. A local fixture still requires its operator to provide the same isolated site at the reviewed address. A public journey retains its restricted guest transport.
+
+## Local reader handoff
+
+Use the trusted [workspace](../../../web/workspace.mjs) directly. Calling `app.handoff(key)` rebuilds a [screened planning packet](../../../web/reader-handoff.mjs) from the verified definition and private exploration receipts. Calling `app.handoff(key, packet)` verifies a returned JSON copy against the same evidence. Missing, reordered, extra or changed data fails verification. The host also checks the evidence when preparing the ZIP.
+
+The packet binds the review key, journey and revision, starting conditions, stop and restrictions to the ordered actions. Each step identifies its control, scope, method, value, expected transition, observed page or dialog cues, and DOM focus samples before and after. A unique main heading can orient a reader. Unmapped focus retains only the observed tag. Missing cues and focus gaps are explicit. The packet excludes unrelated controls and raw trees.
+
+Browser evidence, assumptions and unmeasured reader position and speech remain separate. The packet stays local, outside the HTTP actions and ZIP. It carries no executable script or permission. No reader strategy is selected by matching a site or label. Generalized Guidepup planning belongs to phase B.
+
+## Verification
+
+Run the [documented suite](../web-authoring.md#verification-and-limits). For an additional clean installation on macOS with the locked dependencies cached, run the following from the repository root.
+
+```sh
+A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern="reviewed ZIP" web/exploration.test.mjs
+```
+
+- [Revision checks](../../../web/exploration.test.mjs) exercise the three controlled routes, local rejection of unrelated instructions, pre-dispatch drift, comparison, preserved permissions and history, and changed or missing reader evidence. Keyboard checks at 320 CSS pixels with forced colors cover correction, return, review and download.
+- [Public guest checks](../../../web/discovered.test.mjs) use synthetic DNS and HTTPS. Two workspaces compete to save a revision. The winner reopens with an unrelated prepared entry at the same address. An altered receipt blocks a pending release.
+- [ZIP checks](../../../references/playwright/zip.mjs) compare the inventory and checksum, inspect privacy exclusions, reject a run without permission and run the edited search in a clean directory. Routine tests copy the pinned Playwright packages. The additional check installs from the extracted lock file using offline npm.
+
+These are development checks. [Matched technical trials](https://github.com/coryj627/a11yquest/issues/55) and [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) have separate protocols.

@@ -10,6 +10,7 @@ import { archive } from '../references/ilts-04/export/archive.js';
 import { reportSummary } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { Problem } from './author.mjs';
+import { actionText } from './guided.js';
 
 const exec = promisify(execFile);
 const pilot = new URL('../references/ilts-04/', import.meta.url);
@@ -71,6 +72,24 @@ export async function run(revision, target, dir, bindings) {
     reason: result.unassisted.reason };
 }
 
+// A saved summary is private input. Bound counts and reconstruct channel
+// states from the fixed vocabulary before allowing them into a guest ZIP.
+function guestProgress(attempt, length) {
+  const { target, outcome, confirmed, unreached, channels } = attempt;
+  if (target !== 'browser' || !['completed', 'indeterminate'].includes(outcome) ||
+      ![confirmed, unreached].every(n => Number.isSafeInteger(n) && n >= 0) || confirmed + unreached > length ||
+      (outcome === 'completed' ? confirmed !== length : confirmed === length)) {
+    return { target: 'browser', outcome: 'unknown' };
+  }
+  const safe = {};
+  for (const name of ['browserState', 'domFocus', 'commands', 'readerOutput', 'readerPosition']) {
+    const states = channels?.[name];
+    safe[name] = Array.isArray(states) && states.length && states.every(s =>
+      ['withheld', 'missing', 'notApplicable'].includes(s)) ? [...new Set(states)] : ['missing'];
+  }
+  return { target, outcome, confirmed, unreached, channels: safe };
+}
+
 export async function bundle(revision, attempts, exportLabel) {
   const { reader, plan } = revision;
   // Only an explicitly public label can enter the filename. The short code
@@ -81,9 +100,10 @@ export async function bundle(revision, attempts, exportLabel) {
   const files = payload(revision);
   files['package-lock.json'] = readFileSync(new URL('package-lock.json', pilot));
   files.LICENSE = source('../LICENSE');
-  files['progress.json'] = json(attempts.map(({ target, outcome, confirmed, unreached, channels }) =>
-    ({ target, outcome, confirmed, unreached, channels })));
-  const manual = plan.steps.map((s, i) => (i + 1) + '. ' + s.instruction + ' ' + s.outcome).join('\n');
+  files['progress.json'] = json(plan.discovered ? attempts.map(a => guestProgress(a, plan.steps.length)) :
+    attempts.map(({ target, outcome, confirmed, unreached, channels }) => ({ target, outcome, confirmed, unreached, channels })));
+  const manual = plan.steps.map((s, i) => (i + 1) + '. ' +
+    (plan.discovered ? actionText(s) + '.' : s.instruction) + ' ' + s.outcome).join('\n');
   const staging = mkdtempDisposableSync(join(tmpdir(), 'a11yquest-'));
   try {
     // The separately verified native handoff has fixed sequence pins and
@@ -99,7 +119,11 @@ export async function bundle(revision, attempts, exportLabel) {
     files['README.txt'] = [
       'Review the source and authorize the visit before replay. Use a fresh folder for each person.',
       'Start at ' + plan.start + ' in ' + plan.environment + '. ' + plan.conditions.join('. '),
-      manual, 'Stop after the last result. Never do the following.', ...plan.stop.forbid,
+      manual, plan.stop.forbid.length ? 'Stop after the last result. Never do the following.' : 'Stop after the last result.',
+      ...plan.stop.forbid,
+      plan.discovered && 'This ZIP contains one reviewed browser journey. No matching screen reader script is available.',
+      plan.discovered && 'Each run opens a new signed-out browser. Confirm the site is back at its starting state before each run.',
+      plan.discovered && plan.environment === 'Local' && 'Use the original isolated test site at the exact address above. Ask its operator to reset it before each run.',
       'Use Node 24.19 or later. Run npm ci --ignore-scripts then npx playwright install --only-shell chromium.',
       plan.account && 'Supply a private A11YQUEST_BINDINGS file for the test account before sign-in. See account.txt.',
       'To allow one Playwright visit, run node replay.mjs --allow-once browser',

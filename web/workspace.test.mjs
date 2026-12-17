@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import childProcess, { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
+import { extract, temporary } from '../references/playwright/zip.mjs';
 import test from 'node:test';
 import { finalize, preview as review } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { Problem, propose } from './author.mjs';
@@ -13,34 +13,9 @@ import { serve } from './server.mjs';
 import { sites } from './sites.mjs';
 import { workspace } from './workspace.mjs';
 
-function temporary(t) {
-  const folder = mkdtempDisposableSync(join(tmpdir(), 'quest-'));
-  t.after(() => folder.remove());
-  return folder.path;
-}
-
 const [pitch, books] = sites;
 const input = site => ({ url: site.url, brief: site.example.join('\n') });
 const approve = async (app, request) => app('approve', { token: (await app('preview', request)).approve });
-
-async function extract(t, app, preview) {
-  const { filename, bytes } = await app('download', { token: preview.download });
-  assert.equal(filename, preview.filename);
-  assert.equal(crypto.hash('sha256', bytes), preview.sha256);
-  assert.equal(bytes.readUInt32LE(), 0x04034b50);
-  // No archive comment or trailing tar block padding.
-  assert.equal(bytes.readUInt32LE(bytes.length - 22), 0x06054b50);
-  const root = temporary(t);
-  const file = join(root, filename);
-  writeFileSync(file, bytes);
-  const cwd = temporary(t);
-  if (process.platform === 'win32') execFileSync('tar', ['-xf', file], { cwd });
-  else execFileSync('unzip', ['-q', file], { cwd });
-  const paths = readdirSync(cwd, { recursive: true, withFileTypes: true })
-    .filter(item => item.isFile()).map(item => relative(cwd, join(item.parentPath, item.name)).replaceAll('\\', '/'));
-  assert.deepEqual(paths.sort(), preview.inventory);
-  return { cwd, contents: Buffer.concat(paths.map(path => readFileSync(join(cwd, path)))) };
-}
 
 test('ZIP names identify the public task, revision and same-task copies without private input', async t => {
   const root = temporary(t);

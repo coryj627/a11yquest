@@ -50,6 +50,7 @@ export const explanation = {
   limit: 'The next action would exceed the limit for this visit.',
   unavailable: 'The browser could not verify the visit. Check the address and the site’s requirements.',
   changed: 'The page or control could no longer be verified. An earlier choice may no longer apply.',
+  unrelated: 'Another part of the journey changed. This edit cannot be saved. Check the original or start a new journey.',
   evidence: 'The browser could not get a stable view of this page.',
   unconfirmed: 'The browser could not confirm the expected result. Check the site before trying again.',
   wording: 'We could not match this instruction. Try a short action with the link name, such as “Open News”. Keep any check you still need.',

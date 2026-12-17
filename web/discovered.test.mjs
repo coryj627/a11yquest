@@ -69,7 +69,10 @@ test('saving the exact current review is independent of visit, run and provider 
   assert.ok(opened.run);
   await assert.rejects(offline('run', { token: saved.run }), /expired/);
   await assert.rejects(offline('run', { token: opened.run, target: 'reader' }), /expired/);
-  await assert.rejects(offline('export', { key: saved.key }), /unavailable/);
+  const exported = await offline('export', { key: saved.key });
+  assert.match(exported.filename, /^journey-revision-1-[a-f0-9]{10}\.zip$/);
+  assert.deepEqual(exported.steps, saved.steps);
+  assert.equal(exported.reader, undefined);
   await assert.rejects(app('preview', { url: sites[0].url, brief: sites[0].example.join('\n'), source: saved.key }), /separate/);
   assert.equal(net.lookups.length, count);
 });
@@ -136,6 +139,48 @@ test('recomputing the outer file hash cannot change the approved observations, e
     writeFileSync(original, bytes);
   }
   assert.ok((await workspace(root, { prepared })('open', { key })).run);
+  assert.equal(net.lookups.length, count);
+});
+
+test('competing edits to one public review cannot both save or borrow a prepared reader', async t => {
+  const { app, net, review, root } = setup(t);
+  const original = await approve(app, await review());
+  const second = workspace(root, { allowDiscovery: true });
+  t.after(second.close);
+  async function change(host, name) {
+    net.body = home + '<a href="/article">' + name + '</a><a href="/extra">PRIVATE-CANARY</a>';
+    net.article = '<h1>' + name + '</h1>';
+    const start = await host('revise', { key: original.key, request: 'Open ' + name + ' instead.' });
+    const step = await host('exploreallow', { token: start.token });
+    assert.equal(step.step.control.name, name);
+    const repeat = await host('exploreallow', { token: step.token });
+    assert.equal(repeat.repeated, true);
+    return host('exploreanswer', { token: repeat.token, choice: repeat.choices[0].choice });
+  }
+  const a = await change(app, 'News');
+  const b = await change(second, 'Updates');
+  const saved = await approve(app, a);
+  await assert.rejects(approve(second, b), /newer revision/);
+  const count = net.lookups.length;
+  const restored = workspace(root, { prepared: [{ ...sites[0], url: start }] });
+  assert.equal((await restored('home')).saved.length, 2);
+  const packet = restored.handoff(saved.key);
+  assert.equal(packet.steps.length, 1);
+  assert.equal(packet.steps[0].control.name, 'News');
+  assert.equal(packet.steps[0].observed.after.mainHeading, 'News');
+  assert.doesNotMatch(JSON.stringify(packet), /PRIVATE-CANARY|instead|Read article|Updates/);
+  await assert.rejects(restored('handoff', { key: saved.key }), /available action/);
+  const preview = await restored('export', saved);
+  assert.equal(preview.reader, undefined);
+  assert.equal(preview.reference, 0);
+  assert.match(preview.filename, /^journey-revision-2-/);
+  assert.ok(!preview.inventory.some(name => name.includes('reader') || name.startsWith('native-reference')));
+  const evidence = join(root, 'exploration-' + a.id, 'step-1-after.json');
+  writeFileSync(evidence, '{}');
+  assert.throws(() => restored.handoff(saved.key, packet), /could not be verified/);
+  await assert.rejects(restored('download', { token: preview.download }), /could not be verified/);
+  assert.ok((await restored('open', original)).run);
+  assert.equal((await restored('open', saved)).run, undefined);
   assert.equal(net.lookups.length, count);
 });
 
