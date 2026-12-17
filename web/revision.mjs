@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { briefSteps, Problem } from './author.mjs';
 import { requirements } from './intent.mjs';
 
-const unclear = 'Ask for one change to a link or value. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
+const unclear = 'Ask for one change to a link, value or section. For a section, include what should appear. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const valid = condition => {
   if (!condition) throw new Problem(unclear, 'change');
@@ -65,7 +65,22 @@ export function revise(parent, request) {
   const link = /^(?:open|follow) (?:the )?(.+?) instead$/i.exec(phrase);
   const select = /^(?:choose|select) (.+?) instead(\. Still cancel)?$/i.exec(phrase);
   const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
-  if (search) {
+  const section = /^expand (.+?) instead and (stop when (?:the )?(.+?) appears?)$/i.exec(phrase);
+  let stop = original.stop;
+  if (section) {
+    const target = plan.steps.at(-1);
+    valid(target.check === 'reveal' && stop && tasks.filter(line => line.includes(stop)).length === 1);
+    const intent = intentFor(target);
+    const name = value(section[1]);
+    valid(!same(intent.name, name));
+    replace(intent, 'Expand ' + name);
+    intent.name = name;
+    intent.subject = value(section[3]);
+    const index = tasks.findIndex(line => line.includes(stop));
+    tasks[index] = tasks[index].replace(stop, () => section[2]);
+    stop = section[2];
+    changes.set(target.path, 'section');
+  } else if (search) {
     const input = only(s => s.input === 'fill' && intentFor(s).kind === 'query');
     const query = intentFor(input);
     const button = expected[expected.indexOf(query) + 1];
@@ -89,30 +104,44 @@ export function revise(parent, request) {
       s.value !== undefined && same(s.control.name, field[1]));
     const intent = intentFor(step);
     const next = value(select ? select[1] : field[2]);
-    valid(['select', 'enter'].includes(intent.kind) && next !== intent.value);
-    replace(intent, intent.kind === 'select' ? 'Change ' + intent.name + ' to ' + next :
+    valid(['select', 'enter', 'quantity'].includes(intent.kind) && next !== intent.value);
+    replace(intent, intent.kind === 'quantity' ? 'Set quantity for ' + intent.item + ' to ' + next :
+      intent.kind === 'select' ? 'Change ' + intent.name + ' to ' + next :
       'Enter ' + next + ' for ' + intent.name);
     intent.value = next;
     changes.set(step.path, 'value');
+    const last = plan.steps.at(-1);
+    if (['cart', 'review'].includes(last.check)) changes.set(last.path, 'dependent');
   }
   const brief = tasks.join('\n');
   const route = requirements(brief);
   valid(!route.problem && isDeepStrictEqual(route.actions, expected) &&
-    route.stop === original.stop && isDeepStrictEqual(route.forbid, original.forbid));
+    route.stop === stop && isDeepStrictEqual(route.forbid, original.forbid));
 
   // Compare proposals before dispatch and confirmed effects before continuing.
-  // Only a changed destination or results page may introduce a new URL and heading.
+  // Only a changed destination or results page may introduce a new URL.
   function matches(step, finished, observed) {
     const prior = plan.steps.find(s => s.path === step.path);
     if (!prior) return false;
     const change = changes.get(step.path);
-    if (change === 'target' && !same(step.control.name, intentFor(prior).name)) return false;
+    if (['target', 'section'].includes(change) && !same(step.control.name, intentFor(prior).name)) return false;
     if (change === 'value' && step.value !== intentFor(prior).value) return false;
     if (observed && prior.check === 'value' && prior.initial !== observed.value) return false;
+    // An edited sample changes only that value in the dependent check.
+    // In particular a different home heading must not inherit a Cancel.
+    const effect = structuredClone(prior.effect);
+    if (change === 'section') effect.subject = intentFor(prior).subject;
+    for (const field of effect?.fields ?? []) {
+      const source = plan.steps.find(s => changes.get(s.path) === 'value' &&
+        isDeepStrictEqual(s.control, field.control) && isDeepStrictEqual(s.within, field.within));
+      if (source) field.value = intentFor(source).value;
+    }
+    if (!isDeepStrictEqual(step.effect, effect)) return false;
     const fields = ['input', 'check', 'within', 'presentation', 'hides', 'control', 'value', 'url', 'shows'];
     return fields.every(field => {
       if (change === 'value' && field === 'value') return true;
-      if (change === 'target' && field === 'control') return step.control.role === prior.control.role;
+      if (field === 'shows' && (['section', 'dependent'].includes(change) || (!finished && step.effect))) return true;
+      if (['target', 'section'].includes(change) && field === 'control') return step.control.role === prior.control.role;
       if (['target', 'results'].includes(change) && ['url', 'shows'].includes(field)) return true;
       if (!finished && prior.check === 'destination' && field === 'shows') return true;
       if (!finished && prior.check === 'results' && ['url', 'shows'].includes(field)) return true;

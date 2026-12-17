@@ -641,8 +641,15 @@ function explore(draft, interpretation) {
         ? 'Check the actions and results from this visit. Approval saves this plan and its evidence privately on this computer. Running it is a separate choice.'
         : 'This review is unavailable. Start a new review to verify the plan before saving.', 'lead'));
     } else {
-      work.append(el('p', explanation[state.reason] || 'We could not verify this visit.'),
+      const ambiguity = state.alternatives?.length > 1 ? 'Several headings match your stopping point.'
+        : 'We could not tell which result followed this action. Check the page before trying again.';
+      work.append(el('p', state.reason === 'ambiguousOutcome' ? ambiguity
+        : explanation[state.reason] || 'We could not verify this visit.'),
         el('p', 'This plan is incomplete. No journey was saved.'));
+      if (state.alternatives?.length > 1) {
+        work.append(el('h2', 'Which heading did you mean?'), list(state.alternatives),
+          el('p', 'Choose Edit brief to name the heading in your stopping point. A new visit needs your permission.'));
+      }
       if (state.uncertain) work.append(el('p', 'A request may have been sent. Its effect is uncertain. Check before trying again.'));
       if (state.lastView) {
         const { name, count, role } = state.lastView;

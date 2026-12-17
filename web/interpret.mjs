@@ -4,7 +4,7 @@ import { modelContext } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { consequential } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 import { briefSteps, Problem } from './author.mjs';
 import { actionText } from './guided.js';
-import { forbidden, requirements } from './intent.mjs';
+import { capability, forbidden, requirements } from './intent.mjs';
 import { revise } from './revision.mjs';
 
 const questions = {
@@ -44,7 +44,7 @@ const instructions = 'Interpret the ordered tasks, even when the runner cannot d
 function editContext(parent, request) {
   const { plan, draft } = parent;
   const route = requirements(draft.tasks.join('\n'));
-  const possible = plan.steps.filter(step => step.input !== 'click' || step.check === 'results' ||
+  const possible = plan.steps.filter(step => step.input !== 'click' || ['results', 'reveal'].includes(step.check) ||
     (step === plan.steps.at(-1) && step.check === 'destination'));
   const named = possible.filter(step => request.toLowerCase().includes(step.control.name.toLowerCase()));
   const affected = named.length === 1 && named[0].check === 'value' && named[0].control.role !== 'searchbox'
@@ -63,7 +63,7 @@ function editContext(parent, request) {
 
 // Interpretation precedes clause parsing. Neither an address, a review key,
 // previous provider text nor the saved browser state belongs in this packet.
-export function interpretation(data, adapter, environment, parent) {
+export function interpretation(data, adapter, environment, parent, simulateCart) {
   fields(data, parent ? ['key', 'request'] : ['url', 'brief', 'answers']);
   let tasks;
   try { tasks = briefSteps(parent ? data.request : data.brief); }
@@ -73,15 +73,16 @@ export function interpretation(data, adapter, environment, parent) {
   }
   const prior = parent ? editContext(parent, data.request) : { clarifications: data.answers ?? [] };
   const capabilities = environment === 'Public' ? 'Only same-site document links are available. Verify link destinations only.'
-    : 'Isolated site. Links, menus, searches, sample fields, dialog selections and Cancel are available. Check destinations and dialog closure.';
-  const constraints = [capabilities, 'Fresh guest. No submission, cart changes, checkout or other consequential actions.',
+    : 'Isolated site. Links, menus, searches, sample fields, dialog selections and Cancel are available. Check destinations, revealed sections, dialog closure, return home and review of entered fields.';
+  const constraints = [capabilities, 'Fresh guest. No submission, checkout or other consequential actions.',
+    environment === 'Local' && simulateCart === true ? 'Isolated cart simulation only. Change a quantity and add once to an empty cart.' : 'No cart changes.',
     'Keep each requested result even when verification is unavailable.',
     ...(prior.constraints ?? [])];
   const { provider, model } = adapter.recipient;
   const context = modelContext({ purpose: 'interview', goal: parent ? 'Revise the approved journey' : 'Describe a new journey',
     tasks, ...prior, constraints }, provider + ' ' + model);
   return { purpose: context.purpose, body: adapter.encode(instructions, context, schema),
-    check: proposal => interpret(tasks, proposal, environment, parent) };
+    check: proposal => interpret(tasks, proposal, environment, parent, simulateCart) };
 }
 
 // Walk the author's text, not model-supplied line numbers. Every non-separator
@@ -151,7 +152,7 @@ const conflict = 'Check this wording. The proposed action, method or value may c
 
 // The model can interpret a new expression, but cannot overturn a method,
 // assignment or restriction we can already identify in the source.
-function checkPart(part, editing, environment) {
+function checkPart(part, editing, environment, simulateCart) {
   const { kind, source, target, value } = part;
   if (Object.hasOwn(questions, kind)) return;
   if (kind === 'unsupported') return unsupported;
@@ -165,7 +166,15 @@ function checkPart(part, editing, environment) {
       /\b(?:apply|check ?out|sign in|log in|sign out|log out)\b/i.test(source)) return permission;
   if (kind === 'stop') return /^(?:stop|end|finish)\b/i.test(source) && !/[.!?;]/.test(source) ? undefined : conflict;
   if (kind === 'keep') return editing ? undefined : conflict;
-  if (['quantity', 'add', 'next'].includes(kind)) return unsupported;
+  if (kind === 'next') return environment === 'Local' && /^(?:activate|click|choose) (?:the )?next(?: button)?$/i.test(source)
+    ? undefined : unsupported;
+  if (kind === 'quantity' || kind === 'add') {
+    if (environment !== 'Local' || simulateCart !== true) return unsupported;
+    if (kind === 'add') return /^add it to the empty cart$/i.test(source) ? undefined : conflict;
+    if (!/^[1-9]\d{0,2}$/.test(value) || /\b(?:add|and|then|stop|or|not|instead of|cancel|next)\b|[;.!?]/i.test(source) ||
+        source.match(/\b\d+\b/g)?.length !== 1) return conflict;
+    return editing || (target && /\bquantity\b/i.test(source)) ? undefined : conflict;
+  }
   if (!editing && (kind === 'query' || (kind === 'select' && !target))) return conflict;
   if (/\b(?:stop|finish|end|add|submit|next|quantity|except|or|then|and|also|unless)\b|[;.!?]/i.test(source)) return conflict;
   if ((kind === 'cancel') !== /\bcancel\b/i.test(source)) return conflict;
@@ -216,13 +225,16 @@ function editRequest(parts, parent) {
   const changed = parts.filter(p => p.kind !== 'keep');
   for (const part of parts.filter(p => p.kind === 'keep')) {
     const field = /^keep (?:the )?same (.+)$/i.exec(part.source)?.[1];
-    if (/^still cancel$/i.test(part.source) && parent.plan.steps.at(-1)?.check === 'closure') continue;
+    if (/^still cancel$/i.test(part.source) && ['closure', 'home'].includes(parent.plan.steps.at(-1)?.check)) continue;
     if (!field || !parent.plan.steps.some(step => step.value !== undefined && same(step.control.name, field)) ||
         changed.some(p => same(p.target, field))) return;
   }
   const [first, second] = changed;
   if (changed.length === 2 && first.kind === 'query' && second.kind === 'textLink') {
     return 'Search for ' + first.value + ' instead and use the title of ' + second.target;
+  }
+  if (changed.length === 2 && first.kind === 'expand' && second.kind === 'stop') {
+    return 'Expand ' + first.target + ' instead and ' + second.wording;
   }
   if (changed.length !== 1) return;
   switch (first.kind) {
@@ -232,6 +244,14 @@ function editRequest(parts, parent) {
           first.kind === 'imageLink' && presentation !== 'image') return;
       return 'Open ' + first.target + ' instead';
     }
+    case 'quantity': {
+      const item = parent.plan.steps.at(-1)?.within?.name;
+      if (!item || parent.plan.steps.at(-1).check !== 'cart') return;
+      if (first.target && !same(first.target, item)) return;
+      const noun = first.source.match(/^make that \d+ (.+?) instead$/i)?.[1];
+      if (noun && !new RegExp('^(?:' + RegExp.escape(item) + '|' + RegExp.escape(item.split(' ').at(-1)) + ')(?:s|es)?$', 'i').test(noun)) return;
+      return 'Change Quantity to ' + first.value;
+    }
     case 'enter': case 'select':
       if (!first.target) return 'Choose ' + first.value + ' instead';
       if (!parent.plan.steps.some(s => same(s.control.name, first.target) &&
@@ -240,12 +260,12 @@ function editRequest(parts, parent) {
   }
 }
 
-export function interpret(tasks, proposal, environment, parent) {
+export function interpret(tasks, proposal, environment, parent, simulateCart) {
   const parts = ground(tasks, proposal);
   const result = { kind: 'interpretation', tasks, parts };
   for (const part of parts) {
     part.wording = wording(part);
-    const reason = checkPart(part, Boolean(parent), environment);
+    const reason = checkPart(part, Boolean(parent), environment, simulateCart);
     if (reason) part.reason = reason;
     if (Object.hasOwn(questions, part.kind)) {
       result.question ??= { line: part.line, offset: part.offset, source: part.source, text: questions[part.kind] };
@@ -267,6 +287,7 @@ export function interpret(tasks, proposal, environment, parent) {
       catch (error) { if (!(error instanceof Problem)) throw error; }
       if (known && known.brief !== revision.brief) throw new Problem(conflict);
       const route = requirements(revision.brief);
+      if (capability(route, environment, simulateCart)) throw new Problem(unsupported);
       if (route.actions.some(action => forbidden(action, route.forbid))) throw new Problem(permission);
       result.revised = revision.brief.split('\n');
       result.request = request;
@@ -288,6 +309,8 @@ export function interpret(tasks, proposal, environment, parent) {
     const [first, second] = actions;
     if (kind === 'menu') {
       if (actions.length !== 2 || first.name !== target || second.name !== value || second.menu !== target) part.reason = conflict;
+    } else if (kind === 'quantity') {
+      if (actions.length !== 1 || first.item !== target || first.value !== value) part.reason = conflict;
     } else if (kind === 'search') {
       if (actions.length !== 2 || first.value !== value || second.name !== target || second.query !== value) part.reason = conflict;
     } else if (actions.length !== 1 || (target && target !== first.name) || (value && value !== first.value) ||
@@ -295,7 +318,14 @@ export function interpret(tasks, proposal, environment, parent) {
       part.reason = conflict;
     }
   }
+  if (route.problem === 'ambiguousOutcome') {
+    const { line, offset, source } = parts[route.problemLine - 1];
+    result.question = { line, offset, source, text: questions.askStop };
+    return result;
+  }
   if (route.problem) parts[route.problemLine - 1].reason ??= route.problem === 'stop' ? endpoint : permission;
+  const unavailable = capability(route, environment, simulateCart);
+  if (unavailable) parts[unavailable.problemLine - 1].reason ??= unsupported;
   for (const action of route.actions) {
     const part = parts[action.line - 1];
     if (action.kind === 'unknown') part.reason ??= unsupported;

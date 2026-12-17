@@ -35,6 +35,9 @@ function clause(line) {
   if (search) return [{ kind: 'query', value: search[1] }, { kind: 'search', name: search[2], query: search[1] }];
   const menu = /^use (?:the )?(.+?)(?: menu)? to open (.+)$/i.exec(line);
   if (menu) return [{ kind: 'expand', name: menu[1] }, { kind: 'link', name: menu[2], menu: menu[1] }];
+  const quantity = /^set quantity for (.+?) to ([1-9]\d{0,2})$/i.exec(line);
+  if (quantity) return [{ kind: 'quantity', name: 'Quantity', item: quantity[1], value: quantity[2] }];
+  if (/^add it to the empty cart$/i.test(line)) return [{ kind: 'add', name: 'Add to cart' }];
   const select = /^change (.+?) to (.+)$/i.exec(line);
   if (select) return [{ kind: 'select', name: select[1], value: select[2] }];
   const enter = /^enter (.+?) for (.+)$/i.exec(line);
@@ -104,14 +107,40 @@ export function requirements(brief) {
   if (!last) issue ??= { problem: 'stop', problemLine: 1 };
   else if (stop) {
     const navigation = /^(?:stop when (?:the )?(article|page|guide) opens|stop on (?:the )?(?:(guide|article|details?) )?page)$/i.exec(stop);
-    if (['link', 'open'].includes(last.kind) && navigation) {
+    const reveal = /^stop when (?:the )?(.+?) appears?$/i.exec(stop);
+    if (last.kind === 'expand' && reveal) {
+      last.endpoint = 'reveal';
+      last.subject = reveal[1];
+      if (/\b(?:or|and|then)\b/i.test(last.subject)) issue ??= { problem: 'ambiguousOutcome', problemLine: stopLine };
+    } else if (last.kind === 'cancel' && /^stop when (?:you )?return home$/i.test(stop)) {
+      last.endpoint = 'home';
+    } else if (last.kind === 'open' && lower(last.name) === 'next' && /^stop at (?:the )?review$/i.test(stop)) {
+      last.kind = 'next';
+      last.endpoint = 'review';
+    } else if (last.kind === 'add' && /^stop at (?:the )?updated cart$/i.test(stop)) {
+      last.endpoint = 'cart';
+    } else if (['link', 'open'].includes(last.kind) && navigation) {
       last.kind = 'link';
       last.endpoint = lower(navigation[1] ?? navigation[2] ?? 'page');
     } else if (last.kind !== 'cancel' || !/^stop when (?:the )?dialog closes$/i.test(stop)) {
       issue ??= { problem: 'stop', problemLine: stopLine };
     }
   }
+  const cart = actions.filter(a => ['quantity', 'add'].includes(a.kind));
+  if (cart.length && (cart.length !== 2 || actions.at(-2)?.kind !== 'quantity' || last?.endpoint !== 'cart' ||
+      forbid.some(rule => /\b(?:cart|basket|add|quantity)\b/i.test(rule)))) {
+    issue ??= { problem: 'permission', problemLine: cart[0].line };
+  }
   return { tasks, actions, forbid, stop, ...issue };
+}
+
+// Only an operator supplies the isolated host and its separate cart opt-in.
+export function capability(route, environment, simulateCart) {
+  const action = route.actions.find(a => a.kind === 'quantity' || a.kind === 'add' ||
+    (environment !== 'Local' && ['home', 'review', 'reveal'].includes(a.endpoint)));
+  if (action && (environment !== 'Local' || simulateCart !== true)) {
+    return { problem: 'unsupported', problemLine: action.line };
+  }
 }
 
 export function forbidden({ name }, rules) {
@@ -124,41 +153,77 @@ const container = (scope, item) => scope.role === 'page'
 
 // Strip observation-local IDs before comparing two live reads. Keep every
 // alternative, including those with a shared address or a disabled method.
-export function resolve(intent, observation, route, environment, previous) {
+export function resolve(intent, observation, route, environment, previous, context) {
   if (observation.status !== 'observed') return { reason: 'evidence' };
   const { scope, controls, url, headings } = observation.browserState.value;
   const { kind, name, value, presentation } = intent;
   if (kind === 'unknown') return { reason: 'wording' };
   if (intent.results && previous?.check !== 'results') return { reason: 'scope' };
-  const roles = { query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
+  const roles = { quantity: ['combobox'], next: ['button'], add: ['button'],
+    query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
     open: ['button', 'link'], link: ['link'], button: ['button'], expand: ['button'], dialog: ['button'], cancel: ['button'] };
   const matches = controls.filter(item => item.name && roles[kind].includes(item.role) &&
     (kind === 'query' || lower(item.name) === lower(name) ||
       (item.role === 'link' && item.presentation === 'image' && title(item.name) === lower(name))) &&
     (!presentation || presentation === item.presentation) &&
+    (kind !== 'add' || item.within.some(s => s.role === 'region' && s.name && s.name === previous?.within?.name)) &&
+    (kind !== 'quantity' || item.within.some(s => s.role === 'region' && s.name && lower(s.name) === lower(intent.item))) &&
     (!intent.menu || item.within.some(s => s.role === 'navigation' && s.name && lower(s.name) === lower(intent.menu))));
   if (!matches.length) return { reason: 'missing' };
   const options = matches.map(({ ref, ...control }) => control);
   const decision = { scope, url, headings: headings.filter(h => h.level === 1), options };
+  if (intent.endpoint === 'reveal') decision.effect = { subject: intent.subject };
+  if (['home', 'review', 'cart'].includes(intent.endpoint)) {
+    const fields = [];
+    for (const step of context.steps.toReversed()) {
+      if (step.check !== 'value') break;
+      fields.unshift({ control: step.control, value: step.value, within: step.within });
+    }
+    if (!fields.length || fields.some(field => !field.within)) return { reason: 'evidence' };
+    decision.effect = { fields };
+    if (intent.endpoint === 'home') {
+      const home = context.initial;
+      const titles = home.headings.filter(h => h.level === 1);
+      if (titles.length > 1) return { reason: 'ambiguousOutcome' };
+      if (!titles[0]?.name || home.scope.role !== 'page' || url === home.url) return { reason: 'evidence' };
+      Object.assign(decision.effect, { url: home.url, heading: titles[0].name });
+    }
+  }
+  if (kind === 'quantity') decision.effect = { empty: true };
   if (options.length > 1) {
     const labels = options.map(item => JSON.stringify([identity(item), container(scope, item), item.presentation]));
     if (new Set(labels).size !== options.length) return { reason: 'indistinguishable' };
   }
   for (const item of options) {
     if (item.disabled || !item.method) return { reason: 'unsupported' };
+    if (decision.effect && (environment !== 'Local' || scope.role !== 'page')) return { reason: 'unsupported' };
+    if (kind === 'quantity' || kind === 'add') {
+      if (context?.simulateCart !== true || container(scope, item)?.role !== 'region') return { reason: 'permission' };
+      if (kind === 'quantity' && (item.value !== '1' || item.optionValue !== '1' ||
+          lower(container(scope, item).name) !== lower(intent.item))) return { reason: 'value' };
+    }
+    if (decision.effect?.fields) {
+      const within = container(scope, item);
+      if (within?.role !== (kind === 'add' ? 'region' : 'form') ||
+          decision.effect.fields.some(field => field.within.role !== within.role || field.within.name !== within.name ||
+            field.control.role !== (kind === 'add' ? 'combobox' : 'textbox'))) return { reason: 'scope' };
+    }
     if (environment === 'Public' && item.role !== 'link') return { reason: 'unsupported' };
     const effect = [item.name, item.destination?.replace(/[-_]/g, ' '), value].filter(Boolean).join(' ');
     if (consequential.some(pattern => pattern.test(effect)) ||
         forbidden(item, route.forbid) || forbidden(intent, route.forbid) ||
-        /\b(?:apply|check ?out|sign in|log in|sign out|log out|add to cart)\b/i.test(effect)) return { reason: 'permission' };
+        /\b(?:apply|check ?out|sign in|log in|sign out|log out)\b/i.test(effect) ||
+        (kind !== 'add' && /\badd\b.*\b(?:cart|basket)\b/i.test(effect))) return { reason: 'permission' };
     if (item.role === 'link') {
       if (!item.destination || item.destination === url || new URL(item.destination).origin !== new URL(url).origin) {
         return { reason: 'destination' };
       }
     } else if (item.method === 'selectOption') {
-      if (scope.role !== 'dialog' || item.value === value) return { reason: 'value' };
+      if ((scope.role !== 'dialog' && kind !== 'quantity') || item.value === value) return { reason: 'value' };
     } else if (item.method === 'fill') {
       if (item.value !== '') return { reason: 'value' };
+    } else if (['home', 'review', 'cart'].includes(intent.endpoint)) {
+      if (item.method !== 'click') return { reason: 'unsupported' };
     } else if (kind === 'cancel') {
       if (scope.role !== 'dialog') return { reason: 'scope' };
     } else if (kind === 'expand' || (kind === 'open' && 'expanded' in item)) {
@@ -175,10 +240,14 @@ export function proposal(intent, decision, choice) {
   const control = identity(item);
   const input = item.method;
   const step = { path: intent.path, line: intent.line, control, input };
+  if (decision.effect) step.effect = decision.effect;
   if (within) step.within = within;
   if (item.presentation) step.presentation = item.presentation;
   if (input === 'fill' || input === 'selectOption') {
     Object.assign(step, { value: intent.value, change: input === 'selectOption', check: 'value' });
+  } else if (decision.effect) {
+    step.check = intent.endpoint;
+    if (step.check === 'home') step.url = decision.effect.url;
   } else if (item.role === 'link') {
     Object.assign(step, { url: item.destination, check: 'destination' });
   } else if (intent.kind === 'cancel') {

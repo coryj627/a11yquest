@@ -224,6 +224,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
       expect(response?.ok()).toBe(true);
     }, async () => {
       await expect(page).toHaveURL(plan.start);
+/* outcomes */      const last = plan.steps.at(-1);
+/* outcomes */      if (last.check === 'home') await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(last.effect.heading);
       await verifyAccount();
     });
     run.startingState = 'verified';
@@ -272,7 +274,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
           if (step.control.role === 'button') await expect(target).toHaveJSProperty('type', 'button');
           if (step.control.role === 'link') await expect(target).toHaveJSProperty('href', step.url);
 /* standard */          const result = byRole(page, step.shows ?? step.hides);
-/* discovered */          const result = step.shows?.role === 'heading'
+/* existing *//* discovered */          const result = step.shows?.role === 'heading'
+/* outcomes */          const result = !step.effect && step.shows?.role === 'heading'
 /* discovered */            ? page.getByRole('heading', { level: 1, name: step.shows.name, exact: true })
 /* discovered */            : byRole(page, step.shows ?? step.hides);
           if (step.shows) expect(await result.isVisible()).toBe(false);
@@ -293,16 +296,22 @@ test('Reviewed journey', async ({ page, browser }, info) => {
         await expect(page).toHaveURL(expectedURL);
         expectedURL = step.url ?? expectedURL;
 /* discovered */        stage = 'identity';
+/* outcomes */        const pin = step.effect && await pinEffect(page, step, byRole);
+/* outcomes */        try {
+/* outcomes */        if (step.effect) await replayEffect(page, step, byRole, false, pin);
 /* discovered */        const prepared = await prepareAction(page, target, step);
 /* discovered */        act = prepared.act;
 /* discovered */        try {
         await dispatch(step.input, act, async () => {
           await effect();
-/* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
+/* outcomes */          if (step.effect) await replayEffect(page, step, byRole, true, pin);
+/* outcomes */          else await verifyDiscovered(page, target, step, byRole, expect);
+/* existing *//* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
           await verifyAccount();
           await expect(page).toHaveURL(expectedURL);
         });
 /* discovered */        } finally { await prepared.dispose(); }
+/* outcomes */        } finally { await pin?.dispose(); }
 /* standard */        lastValue = step.value !== undefined ? effect : undefined;
 /* discovered */        lastValue = step.value !== undefined ? async () => {
 /* discovered */          await effect();

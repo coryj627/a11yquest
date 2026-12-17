@@ -9,7 +9,7 @@ import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
 import { start, transport } from '../references/playwright/document-transport.mjs';
 import { site } from '../references/playwright/site.mjs';
 import { extract, replayExtraction, temporary as folder } from '../references/playwright/zip.mjs';
-import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
+import { localGuest } from '../references/playwright/local-guest.mjs';
 import { workspace } from './workspace.mjs';
 import { listen } from './server.mjs';
 
@@ -23,29 +23,14 @@ const draft = { url: start, brief: 'Open Read article' };
 
 // The operator chooses a disposable local test server. No client setting
 // can enable scripts or permit a loopback URL in the public guest browser.
-async function localHost(t, server) {
+async function localHost(t, server, simulateCart = false) {
   const root = folder(t);
   const { url, requests, changeVariant } = server ?? await station(t);
-  const origin = new URL(url).origin;
-  let page;
-  const fixture = {
-    url,
-    async open(url, counts, signal) {
-      page = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false });
-      let closing;
-      const close = () => closing ??= page.close();
-      signal.addEventListener('abort', close, { once: true });
-      await restrictRequests(page, origin, counts);
-      await page.goto(url);
-      return { page, close, guard: {
-        arm(next) { assert.equal(new URL(next).origin, origin); },
-        confirm() { assert.equal(new URL(page.url()).origin, origin); },
-      } };
-    },
-  };
+  const fixture = localGuest(browser, url);
+  fixture.simulateCart = simulateCart;
   const app = workspace(root, { fixture, prepared: [] });
   t.after(app.close);
-  return { root, app, url, get page() { return page; }, requests, changeVariant };
+  return { root, app, url, get page() { return fixture.getPage(); }, requests, changeVariant };
 }
 
 async function local(t, id, edit = brief => brief) {
@@ -785,4 +770,163 @@ test('repeated lines require an answer and cannot override the loop limit', asyn
   assert.equal(current.answers.length, 2);
   assert.equal(current.stoppedAt.line, 5);
   assert.deepEqual(net.requests, ['/', '/other', '/', '/other', '/']);
+});
+
+// Canonical instructions from a reviewed interpretation. Alter the live
+// document after the previous approval, without changing the frozen fixture.
+const reveal = 'Use Explore to open Visitor information\nExpand Getting here\nStop when the directions appear';
+const fields = 'Use Explore to open Plan a visit\nEnter Pine for Group\nEnter West pier for Meeting point\n';
+const reviewForm = fields + 'Choose Next\nStop at the review\nNever submit the form';
+const returnHome = fields + 'Choose Cancel\nStop when you return home\nNever submit the form';
+const cart = 'Use Explore to open Field kits\nSet quantity for pocket lens to 2\nAdd it to the empty cart\nStop at the updated cart\nNever check out';
+
+async function atStep(host, brief, count) {
+  const { app, url } = host;
+  let state = await app('explorepreview', { url, brief });
+  assert.equal(state.problem, undefined);
+  while (state.status === 'start' || (state.status === 'review' && state.confirmed.length < count)) {
+    state = await allow(app, state);
+  }
+  assert.equal(state.confirmed.length, count, JSON.stringify(state));
+  return state;
+}
+
+for (const [label, brief, count, mutate, dispatched, reason = 'unconfirmed'] of [
+  ['already visible section', reveal, 2, () => { directions.hidden = false; }, false],
+  ['replaced controlled panel', reveal, 2, () => {
+    document.querySelector('[aria-controls=directions]').addEventListener('click', () => {
+      const panel = document.getElementById('directions');
+      panel.replaceWith(panel.cloneNode(true));
+    });
+  }, true],
+  ['expanded button without content', reveal, 2, () => { directions.querySelector('p').remove(); }, true],
+  ['new heading outside controlled content', reveal, 2, () => {
+    directions.querySelector('h2').textContent = 'Advertisement';
+    document.querySelector('[aria-controls=directions]').addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<h2>Directions</h2>');
+    });
+  }, true],
+  ['two matching headings', reveal, 2, () => {
+    directions.insertAdjacentHTML('beforeend', '<h2>More directions</h2>');
+  }, true, 'ambiguousOutcome'],
+  ['reset first field before Next', reviewForm, 4, () => { groupName.value = ''; }, false],
+  ['missing second value at review', reviewForm, 4, () => {
+    details.querySelector('button:last-child').onclick = () => {
+      details.hidden = true; review.hidden = false; review.textContent = 'Review Pine';
+    };
+  }, true],
+  ['renamed form still open at review', reviewForm, 4, () => {
+    details.querySelector('button:last-child').onclick = () => {
+      details.ariaLabel = 'More details'; review.hidden = false; review.textContent = 'Review Pine at West pier';
+    };
+  }, true],
+  ['already visible review', reviewForm, 4, () => { review.hidden = false; review.textContent = 'Review Pine at West pier'; }, false],
+  ['nonempty starting cart', cart, 2, () => { document.getElementById('cart').textContent = 'Pocket lenses in cart 2'; }, false],
+  ['wrong count after adding', cart, 3, () => {
+    document.querySelector('section button').onclick = () => { document.getElementById('cart').textContent = 'Pocket lenses in cart 12'; };
+  }, true],
+  ['count for another item', cart, 3, () => {
+    document.querySelector('section button').onclick = () => { document.getElementById('cart').textContent = 'Other items in cart 2'; };
+  }, true],
+]) {
+  test('withhold approval on ' + label, async t => {
+    const host = await localHost(t, undefined, brief === cart);
+    const step = await atStep(host, brief, count);
+    assert.equal(step.status, 'review');
+    await host.page.evaluate(mutate);
+    const result = await allow(host.app, step);
+    assert.equal(result.reason, reason, JSON.stringify(result));
+    assert.equal(result.confirmed.length, count);
+    assert.equal(result.commands, step.commands + Number(dispatched));
+    assert.equal(result.approve, undefined);
+    assert.deepEqual((await host.app('home')).saved, []);
+  });
+}
+
+test('a different home heading at the correct address cannot confirm a form cancellation', async t => {
+  const host = await localHost(t);
+  const step = await atStep(host, returnHome, 4);
+  await host.page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => { document.querySelector('h1').textContent = 'Another page'; });
+  });
+  const result = await allow(host.app, step);
+  assert.equal(result.reason, 'unconfirmed');
+  assert.equal(result.confirmed.length, 4);
+  assert.equal(result.commands, 6);
+  assert.equal(result.approve, undefined);
+});
+
+test('native Next is refused before dispatch even when the author asks for a review', async t => {
+  const host = await localHost(t, await station(t, 'native'));
+  const interrupted = await atStep(host, reviewForm, 4);
+  assert.equal(interrupted.reason, 'unsupported');
+  assert.equal(interrupted.commands, 5);
+  assert.equal(interrupted.approve, undefined);
+});
+
+test('no interpretation or client input can enable a cart or public form', async t => {
+  const { app, url, requests } = await localHost(t);
+  await assert.rejects(app('explorepreview', { url, brief: cart, simulateCart: true }));
+  const disabled = await app('explorepreview', { url, brief: cart });
+  assert.equal(disabled.problem, 'unsupported');
+  assert.equal((await allow(app, disabled)).commands, 0);
+  assert.deepEqual(requests, []);
+  const net = transport(t.mock);
+  const guest = workspace(folder(t), { allowDiscovery: true });
+  for (const brief of [cart, reviewForm, returnHome, reveal]) {
+    const preview = await guest('explorepreview', { url: start, brief });
+    assert.equal(preview.problem, 'unsupported');
+    assert.equal((await allow(guest, preview)).commands, 0);
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('standalone replay rejects an empty controlled panel even when the approved title is visible', async t => {
+  let content = '<p>Visible directions</p>';
+  const server = await site(t, () => '<h1>Start</h1><button type="button" aria-expanded="false" aria-controls="info" ' +
+    'onclick="info.hidden=false;this.ariaExpanded=true">More</button>' +
+    '<section id="info" hidden><h2>Directions</h2>' + content + '</section>');
+  const { app, url } = await localHost(t, server);
+  const review = await complete(app, await app('explorepreview', { url, brief: 'Expand More. Stop when the directions appear.' }));
+  const saved = await app('approve', { token: review.approve });
+  content = '<p hidden>Hidden</p>';
+  const result = await app('run', { token: saved.run });
+  assert.equal(result.attempts[0].outcome, 'indeterminate');
+  assert.equal(result.attempts[0].confirmed, 0);
+});
+
+test('keyboard clarification lists the matching headings and returns to the stopping line before a new visit', async t => {
+  const fixture = await site(t, () => '<h1>Start</h1><button type="button" aria-expanded="false" aria-controls="info" ' +
+    'onclick="info.hidden=false;this.ariaExpanded=true">More</button>' +
+    '<section id="info" hidden><h2>Morning hours</h2><p>Early</p><h2>Evening hours</h2><p>Late</p></section>');
+  const host = await localHost(t, fixture);
+  const { server, url } = await listen(host.app);
+  t.after(() => server.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 500 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  await page.goto(url);
+  const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+  const steps = page.getByLabel('Steps to follow');
+  await page.getByLabel('Starting URL').fill(host.url);
+  await steps.fill('Expand More\nStop when the hours appear');
+  async function visit() {
+    await press('Review new site');
+    await press('Allow starting visit');
+    await press('Allow this action');
+  }
+  await visit();
+  await expect(page.getByRole('heading', { name: 'Which heading did you mean?' })).toBeVisible();
+  for (const name of ['Morning hours', 'Evening hours']) await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve and save plan' })).toHaveCount(0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await press('Edit brief');
+  await expect(steps).toBeFocused();
+  assert.equal(await steps.evaluate(input => input.selectionStart), 'Expand More\n'.length);
+  await steps.fill('Expand More\nStop when the Evening hours appear');
+  assert.deepEqual(host.requests, ['/']);
+  await visit();
+  await expect(page.locator('#title')).toHaveText('Review your new plan');
+  await expect(page.locator('.route')).toContainText('visible content under “Evening hours”');
+  assert.deepEqual(host.requests, ['/', '/']);
 });
