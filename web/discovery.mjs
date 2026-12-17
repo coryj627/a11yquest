@@ -68,11 +68,11 @@ export function discovery(root, prepared, onObservation, onComplete) {
     write(join(root, 'visit-' + id + '-' + phase + '.json'), JSON.stringify({ id, at: Date.now(), ...data }));
   }
 
-  async function handle(action, data, disconnect, revision) {
+  async function handle(action, data, disconnect, revision, interpretation) {
     if (action.startsWith('explore')) {
       if (active) throw new Problem('Stop the current visit before exploring.');
       if (action === 'explorepreview') pending = undefined;
-      return explorer.handle(action, data, disconnect, revision);
+      return explorer.handle(action, data, disconnect, revision, interpretation);
     }
     if (explorer.active()) throw new Problem('Stop exploring before checking another address.');
     if (action === 'visitpreview') {
@@ -140,5 +140,5 @@ export function discovery(root, prepared, onObservation, onComplete) {
       active = undefined;
     }
   }
-  return Object.assign(handle, { close: explorer.close });
+  return Object.assign(handle, { address, close: explorer.close });
 }

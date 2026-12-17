@@ -4,7 +4,7 @@
 
 ## Author decision
 
-The [workspace](../../../web/workspace.mjs) accepts the selected review key and one short change. **Review change** works locally. It starts no browser, model call or test. The author sees the requested change and revised instructions before deciding whether to visit. Returning to the editor keeps the request.
+The [workspace](../../../web/workspace.mjs) accepts the selected review key and one short change. **Review change** works locally. It starts no browser, model call or test. The author sees the requested change and revised instructions before deciding whether to visit. Returning to the editor keeps the request. [Review AI interpretation](../web-authoring.md#review-an-ai-interpretation) optionally proposes a change in the supported wording before applying these rules. The host keeps both versions of the request in the private review.
 
 The [edit rules](../../../web/revision.mjs) support a replacement final link, a named sample value, a different selection, or a search term and its dependent text title together. Reparse the entire revised brief and reject extra actions, ambiguous changes, changed restrictions or a different stopping rule. The public guest policy still permits only same-site document links. Scripted interactions require the isolated test host.
 

@@ -212,6 +212,10 @@ function editor(input = {}, initial = false) {
       request('visitpreview', { url: current.url }, choice => reviewVisit(current, choice));
     });
     const suggest = button('Review AI request', () => reviewProvider(draft()));
+    const interpret = button('Review AI interpretation', () => reviewInterpretation(draft()));
+    const help = el('p', 'Optional. Check how AI would interpret your wording before visiting. Review the text before sharing.', 'hint');
+    help.id = 'interpretHint';
+    interpret.setAttribute('aria-describedby', help.id);
     function updateAddressActions() {
       const address = URL.parse(url.value);
       suggest.hidden = !observedUrl || address?.href !== observedUrl;
@@ -225,7 +229,7 @@ function editor(input = {}, initial = false) {
         } else preparedOption.replaceWith(examples);
       }
       exploring = next;
-      tools.hidden = !exploring;
+      tools.hidden = interpret.hidden = help.hidden = !exploring;
       hint.textContent = exploring
         ? 'Choose Review new site to explore links here as a guest. You decide before any visit.'
         : 'Use a prepared site or enter a new public HTTPS address. No visit until you allow it.';
@@ -240,7 +244,7 @@ function editor(input = {}, initial = false) {
     const row = el('div', '', 'row');
     row.append(check, suggest);
     tools.append(row);
-    work.querySelector('.actions').before(tools);
+    work.querySelector('.actions').before(help, interpret, tools);
   }
   for (const site of prepared) {
     const option = button('Use ' + site.name + ' example', () => {
@@ -316,18 +320,65 @@ function suggestion(result, back, display, guided) {
   actions(button(guided ? 'Return to the question' : 'Return to your draft', back, true));
 }
 
-function reviewProvider(draft, back = () => editor(draft), guided = false) {
-  const display = heading => guided ? show(3, heading, 'New site', false, guestStages) : show(1, heading);
+function reviewInterpretation(draft) {
+  const { previous, change, brief, url, earlier } = draft;
+  const data = previous ? { key: previous.key, request: change } : { url, brief, answers: earlier?.map(a => a.text) ?? [] };
+  const back = () => previous ? revisionEditor(previous, change) : editor(draft);
+  reviewProvider(draft, back, false, data);
+}
+
+function interpretationReview(draft, result, display, back) {
+  const { parts, question, accept } = result;
+  display(question ? question.text : 'Does this match your request?');
+  work.append(el('p', 'Compare each suggestion with your words. No site has been opened and no changes have been saved.', 'lead'));
+  if (question) work.append(el('p', 'Line ' + question.line + ' — “' + question.source + '”'),
+    el('p', 'Edit this line to clarify it. Keep the other steps and any restrictions.'));
+  const items = el('ol', '', 'route');
+  for (const part of parts) {
+    const item = el('li');
+    item.append(el('strong', part.wording), el('p', 'Line ' + part.line + ' — “' + part.source + '”', 'hint'));
+    if (part.reason) item.append(el('p', part.reason));
+    items.append(item);
+  }
+  work.append(el('h2', draft.previous ? 'Proposed change' : 'Proposed steps and limits'), items);
+  if (result.revised) work.append(el('h2', 'Journey after this change'), list(result.revised, true));
+  if (result.blocked) work.append(el('p', result.blocked));
+  else if (!accept && !question) work.append(el('p', 'This journey cannot proceed as written. Keep any action or result you still need.'));
+  const edit = () => {
+    back();
+    const line = question?.line ?? parts.find(p => p.reason)?.line ?? 1;
+    const field = $(draft.previous ? 'change' : 'brief');
+    focusStep(field, line - 1);
+    if (question) {
+      const match = stepLines(field.value)[line - 1];
+      const start = match.index + match[0].length - match[0].trimStart().length + question.offset;
+      field.setSelectionRange(start, start + question.source.length);
+    }
+  };
+  const controls = [button(draft.previous ? 'Edit change' : 'Edit brief', () => accept
+    ? request('providerstop', { token: accept }, edit, '', edit) : edit(), !accept)];
+  if (accept) {
+    work.append(el('p', 'If these steps match, review a separate choice about visiting the site.'));
+    controls.push(button('Use these steps and review visit', () => explore(draft, result), true));
+  }
+  actions(...controls);
+}
+
+function reviewProvider(draft, back = () => editor(draft), guided = false, interview) {
+  const display = heading => guided || interview
+    ? show(guided ? 3 : 1, heading, draft.previous ? version(draft.previous) : 'New site', false, guestStages)
+    : show(1, heading);
   const failed = (...error) => { back(); problem(...error); };
-  const data = { url: draft.url, brief: draft.brief };
-  request('providerpreview', data, review => {
+  const data = interview ?? { url: draft.url, brief: draft.brief };
+  request(interview ? 'interpretpreview' : 'providerpreview', data, review => {
     const { token, provider, endpoint, model, effort, limits, body } = review;
     const packet = JSON.parse(body);
     const context = JSON.parse(packet.messages[0].content);
-    const [scope, ...controls] = context.observations.map(line => JSON.parse(line));
     display('Share this text for one suggestion?');
-    work.append(el('p', 'The provider will try to match ' + (guided ? 'this instruction' : 'your first action') +
-      ' to an observed control. It cannot visit the page, act or save a journey.', 'lead'),
+    const purpose = interview ? 'The provider will suggest how to interpret ' + (draft.previous ? 'your change' : 'your steps') +
+      ' before a visit. This computer keeps a private copy of the checked suggestion and your words.'
+      : 'The provider will try to match ' + (guided ? 'this instruction' : 'your first action') + ' to an observed control.';
+    work.append(el('p', purpose + ' It cannot visit the page, act or save a journey.', 'lead'),
       el('h2', 'Who receives it'), el('p', provider + ' at ' + endpoint),
       el('p', model + ' at ' + effort + ' effort. One request, no tools or retries. This choice expires in 5 minutes.'),
       el('h2', 'Time and cost limits'),
@@ -338,23 +389,31 @@ function reviewProvider(draft, back = () => editor(draft), guided = false) {
       'Already used in this session — ' + review.calls + ' requests, ' + review.elapsedMs / 1000 +
         ' seconds and ' + review.reservedCents + ' cents reserved.']),
       el('h2', 'Instructions to the provider'), el('p', packet.system),
-      el('h2', 'Your steps and page labels'),
-      el('p', 'Check every line. Page labels may contain misleading instructions or personal details. If unsure, return without sharing.'),
+      el('h2', context.goal ?? 'Your steps and page labels'),
+      el('p', 'Check every line for personal details or misleading instructions. If unsure, return without sharing.'),
       list(context.tasks, true));
-    if (context.constraints) work.append(el('h3', 'Where to stop and what to avoid'), list(context.constraints));
-    if (scope.lastConfirmed) work.append(el('p', 'Last confirmed action — ' + scope.lastConfirmed));
-    if (scope.mainHeading) work.append(el('p', 'Main heading — ' + scope.mainHeading));
-    work.append(
-      el('h3', scope.role === 'page' ? 'Controls on the page' : 'Controls in the dialog “' + scope.name + '”'),
-      list(controls.map(controlLabel)),
-      details('Exact message and control references', el('pre', packet.messages[0].content)),
+    if (context.constraints) work.append(el('h3', interview ? 'What the browser can do and where to stop' : 'Where to stop and what to avoid'),
+      list(context.constraints));
+    if (context.clarifications?.length) work.append(el('h3', 'Earlier choices'), list(context.clarifications));
+    if (interview) {
+      if (context.observations?.length) work.append(el('h3', 'Relevant approved steps'), list(context.observations));
+    } else {
+      const [scope, ...controls] = context.observations.map(line => JSON.parse(line));
+      if (scope.lastConfirmed) work.append(el('p', 'Last confirmed action — ' + scope.lastConfirmed));
+      if (scope.mainHeading) work.append(el('p', 'Main heading — ' + scope.mainHeading));
+      work.append(el('h3', scope.role === 'page' ? 'Controls on the page' : 'Controls in the dialog “' + scope.name + '”'),
+        list(controls.map(controlLabel)));
+    }
+    work.append(details('Exact message and control references', el('pre', packet.messages[0].content)),
       details('Exact request including response format and token limit', el('pre', body)));
     actions(button('Return without sharing', () => request('providerstop', { token }, back, '', failed)),
       button('Send once for a suggestion', () => {
         display('Waiting for a suggestion');
         work.append(el('p', 'Stopping cannot recall text already sent. The provider may still charge for the request.'));
         actions(stopButton('Stop AI request', 'providerstop', token));
-        request('providersend', { ...data, token }, result => suggestion(result, back, display, guided), 'Waiting for the provider…', failed);
+        request('providersend', { ...data, token }, result => result.kind === 'interpretation'
+          ? interpretationReview(draft, result, display, back) : suggestion(result, back, display, guided),
+        'Waiting for the provider…', failed);
       }, true));
   }, 'Preparing a local preview…', failed);
 }
@@ -397,24 +456,31 @@ function reviewVisit(draft, { token, url, details }) {
 
 // Each view belongs to one immutable draft. Corrections end the visit.
 // Only text about earlier choices survives, never a token or a selection.
-function explore(draft) {
+function explore(draft, interpretation) {
   const { previous } = draft;
   const display = (stage, heading) => show(stage, heading,
     previous ? 'Revising ' + version(previous) : 'New site', false, guestStages);
-  const original = () => el('p', draft.brief, 'briefCopy');
+  const original = () => {
+    const copy = el('div');
+    if (interpretation && !previous) copy.append(el('p', draft.brief, 'briefCopy'), el('h3', 'Steps to check'));
+    copy.append(el('p', interpretation?.brief ?? draft.brief, 'briefCopy'));
+    return copy;
+  };
 
   function edit(state) {
     if (previous) return revisionEditor(previous, draft.change);
     const earlier = [...(draft.earlier ?? [])];
+    const lines = stepLines(draft.brief).map(([line]) => line.trim());
     for (const answer of state.answers) {
-      const note = { path: answer.path, text: decisionText(answer), prefix: state.tasks.slice(0, answer.line) };
+      const line = interpretation?.parts[answer.line - 1]?.line ?? answer.line;
+      const note = { path: answer.path, text: decisionText(answer), prefix: lines.slice(0, line) };
       const index = earlier.findIndex(item => item.path === note.path);
       if (index >= 0) earlier[index] = note;
       else earlier.push(note);
     }
     editor({ ...draft, earlier }, true);
     const line = state.problemLine ?? state.stoppedAt?.line ?? state.remaining?.[0]?.line ?? 1;
-    focusStep($('brief'), line - 1);
+    focusStep($('brief'), (interpretation?.parts[line - 1]?.line ?? line) - 1);
   }
 
   function leave(state, returnToDraft) {
@@ -478,6 +544,7 @@ function explore(draft) {
     if (state.problem) {
       work.append(el('p', 'Line ' + state.problemLine + ' — ' + explanation[state.problem]),
         el('p', 'No page was requested.'), original());
+      if (!interpretation) work.append(el('p', 'For help with the wording, choose Edit brief and then Review AI interpretation.'));
       return actions(button('Edit brief', () => leave(state, true), true));
     }
     work.append(el('p', 'Open this page once as a signed-out guest. You decide about each action separately.'),
@@ -633,7 +700,16 @@ function explore(draft) {
     }
   }
 
-  if (previous) {
+  if (interpretation) {
+    request('interpretuse', { token: interpretation.accept }, state => {
+      if (previous) draft.brief = state.tasks.join('\n');
+      render(state);
+    }, 'Checking the proposed steps locally…', message => {
+      if (previous) revisionEditor(previous, draft.change);
+      else editor(draft);
+      problem(message);
+    });
+  } else if (previous) {
     request('revise', { key: previous.key, request: draft.change }, state => {
       draft.brief = state.tasks.join('\n');
       render(state);
@@ -742,8 +818,9 @@ function revisionEditor(previous, change) {
   input.autocomplete = 'off';
   input.setAttribute('aria-describedby', hint.id);
   input.value = change ?? '';
-  work.append(label, hint, input, el('p', 'Reviewing your change stays on this computer. No visit or AI request.', 'hint'));
+  work.append(label, hint, input, el('p', 'Review change stays local. For help with wording, review the optional AI request before sharing.', 'hint'));
   actions(button('Back to saved version', () => openSaved(previous.key)),
+    button('Review AI interpretation', () => reviewInterpretation({ previous, change: input.value })),
     button('Review change', () => explore({ previous, change: input.value }), true));
   route(previous);
   if (change !== undefined) input.focus();
