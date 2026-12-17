@@ -56,10 +56,22 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
     selected.push(matches[0]);
   }
 
-  const parent = previous?.draft.definition.journey;
+  const account = site.account;
+  const { definition, observations } = definitionFor(selected, {
+    url: site.url, conditions: [account ? 'Fresh test account session' : 'Fresh guest session'],
+  }, site.forbid, { parent: previous?.draft.definition.journey });
+  const draft = { environment: site.environment ?? 'Public', tasks, assumptions: [], questions: [], definition };
+  if (clarifications.length) draft.clarifications = clarifications;
+  if (site.project) draft.project = site.project;
+  if (account) draft.account = account;
+  return { draft, observations, name: site.name, key: preview(draft).key,
+    reader: strategy(site, selected) };
+}
+
+export function definitionFor(selected, start, forbid, { parent, discoveredId } = {}) {
   // A run of 13 digits resembles private data. Keep all 64 random bits,
   // separated by a non-hex letter that cannot extend a numeric pattern.
-  const id = parent?.id ?? 'j-' + randomBytes(8).toString('hex').replace(/^.{8}/, '$&x');
+  const id = parent?.id ?? discoveredId ?? 'j-' + randomBytes(8).toString('hex').replace(/^.{8}/, '$&x');
   const revision = (parent?.revision ?? 0) + 1;
   const variables = {};
   const steps = selected.map(({ id, action = 'Activate', control, value, outcome }) => {
@@ -70,16 +82,10 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
     }
     return step;
   });
-  const account = site.account;
   const definition = { format: 1, sequences: [], journey: {
     id, revision, ...(parent && { parent: { id, revision: parent.revision } }),
-    start: { url: site.url, conditions: [account ? 'Fresh test account session' : 'Fresh guest session'] },
-    variables, steps, stop: { after: steps.at(-1).id, forbid: site.forbid },
+    start, variables, steps, stop: { after: steps.at(-1).id, forbid },
   } };
-  const draft = { environment: site.environment ?? 'Public', tasks, assumptions: [], questions: [], definition };
-  if (clarifications.length) draft.clarifications = clarifications;
-  if (site.project) draft.project = site.project;
-  if (account) draft.account = account;
   const observations = selected.map(action => {
     const binding = { path: action.id, control: action.control };
     for (const field of ['within', 'shows', 'hides', 'url']) {
@@ -87,8 +93,7 @@ export function propose({ url, brief, clarifications = [] }, previous, prepared 
     }
     return binding;
   });
-  return { draft, observations, name: site.name, key: preview(draft).key,
-    reader: strategy(site, selected) };
+  return { definition, observations };
 }
 
 // Permit the pilot reader only for its exact, observed route. An operator's

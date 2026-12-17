@@ -32,7 +32,7 @@ export function transport(mock) {
       state.requests.push(options.path);
       state.onRequest?.();
       if (state.hold) return state.hold();
-      const res = Readable.from([Buffer.from(options.path === '/article' ? '<h1>Article</h1>' : state.body)]);
+      const res = Readable.from([Buffer.from(options.path === '/article' ? state.article ?? '<h1>Article</h1>' : state.body)]);
       res.complete = true;
       res.statusCode = state.status;
       res.headers = { 'content-type': 'text/html', ...state.headers };

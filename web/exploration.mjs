@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -14,7 +14,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 // The trusted host supplies the browser and environment. The public server
 // always supplies the pinned, offline guest browser. No caller supplies a
 // selector, result, permission scope or browser options.
-export function exploration(root, { address, open, environment, onObservation }) {
+export function exploration(root, { address, open, environment, onObservation, onComplete }) {
   let session, last;
 
   async function handle(action, data, disconnect) {
@@ -48,7 +48,13 @@ export function exploration(root, { address, open, environment, onObservation })
     const timer = setTimeout(() => stop('expired'), limits.sessionMs);
     timer.unref();
 
-    const record = (name, data) => write(join(folder, name + '.json'), JSON.stringify({ id, at: Date.now(), ...data }));
+    // Bind the bytes as they are written, before anything can be reopened for review.
+    const files = {};
+    function record(name, data) {
+      const bytes = JSON.stringify({ id, at: Date.now(), ...data });
+      write(join(folder, name + '.json'), bytes);
+      files[name] = hash('sha256', bytes);
+    }
     // A confirmed repeated result covers one line without another command.
     let cursor = 0;
     const current = () => route.actions[cursor];
@@ -95,6 +101,7 @@ export function exploration(root, { address, open, environment, onObservation })
       }
       last = result;
       session = undefined;
+      if (result.status === 'complete') onComplete?.({ type: 'discovered', version: 1, visit: id, limits, files });
       return structuredClone(result);
     }
 

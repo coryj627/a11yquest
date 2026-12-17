@@ -6,7 +6,7 @@
 
 The person who set up a11yQuest is called the operator. Open the private link they gave you in a browser on the prepared computer. **Help** explains what leaves the computer. **Saved journeys** lists every approved version. Both dialogs close with Escape.
 
-For a new public URL, [explore a new site](#explore-a-new-site) in four stages. For a prepared site, follow the five stages below.
+For a new public URL, [explore a new site](#explore-a-new-site). For a prepared site, follow the five stages below.
 
 1. **Describe.** The address and steps start empty. Choose **Use Story pitch example** to fill both fields, or enter your own steps for a prepared site. Use public test data and press Enter between actions. For a guided choice, change the second line to “Change Topic” and choose **Review plan**. Select the intended topic and choose **Apply choice**. If none matches, go back and edit the brief. Nothing has visited the site.
 2. **Review plan.** Check the starting point, each control, the result to observe, where to stop and what to avoid. Approval saves the version locally. You can leave now and return later.
@@ -18,12 +18,16 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 ## Explore a new site
 
-Use a public site you have permission to visit. You can review a plan for following links on that site. Saving, replay and export are available for prepared journeys only.
+Use a public site you have permission to visit. You can save a plan that follows links on that site and run it again later. Revision, download and reader options are currently limited to prepared journeys.
 
 1. **Describe.** Enter the full public HTTPS address. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site**. Everything stays local so far.
 2. **Review visit.** Check the starting address, your request, the limits and what will be recorded. **Return without visiting** takes you back to your text. **Allow starting visit** opens just the first page in a fresh guest session. The site can record your network address and the page you request. Scripts, forms and extra files are blocked. Some pages may appear incomplete.
 3. **Explore.** Compare your words with the page and control names. If both a picture and a title open the same page, choose the one you meant. **Apply choice** keeps your answer. The browser waits for **Allow this action** before following the displayed link. Check the destination and expected result each time. Use **Stop exploring** to end the visit. A request already sent cannot be recalled.
-4. **Review plan.** Compare your original wording with the actions, values, verified results, instructions to avoid and stopping point. A successful visit leaves a plan for review. It does not start a test or a screen reader.
+4. **Review plan.** Compare your original wording with the actions, values, verified results, instructions to avoid and stopping point. **Approve and save plan** keeps this version and its evidence privately on this computer. Saving makes no visit.
+5. **Allow run.** Check the plan and addresses. Choose **View results without running** to stop here. **Allow one run** opens a fresh guest session to try the entire saved route once in Playwright. The site may record the visit. Replay uses no AI.
+6. **Results.** Check which steps were confirmed, where the browser stopped and what remains untested. Open **Saved journeys** to return after a restart. **Review Playwright run** lets you check the steps before allowing another attempt. Each attempt keeps its own result.
+
+If the app cannot verify the saved plan, **Start a separate review** leaves the original files in place. Check the address and wording again. If the plan itself is unreadable, enter them again or ask the person who set up a11yQuest to restore the original files. See [how approval and replay work](specs/discovered-replay.md).
 
 If “The News heading appears” repeats a check the browser already verified, you can explicitly keep that check and count the line as the same result. Your original line stays in the review. If you meant something else, choose **Edit brief**. Keep any requirement that has not been verified.
 

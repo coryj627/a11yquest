@@ -241,11 +241,14 @@ test('Reviewed journey', async ({ page, browser }, info) => {
         await expect(page).toHaveURL(expectedURL);
         const scope = step.within ? byRole(page, step.within) : page;
         if (step.within) await expect(scope).toBeVisible();
-        const target = byRole(scope, step.control);
-        if (await target.count() > 1) {
-          stage = 'identity';
-          throw new Error('Multiple matching controls. Check the intended named scope.');
-        }
+/* standard */        const target = byRole(scope, step.control);
+/* discovered */        stage = 'identity';
+/* discovered */        const target = discoveredTarget(page, scope, step, byRole);
+/* discovered */        if (await target.count() !== 1) throw new Error();
+/* standard */        if (await target.count() > 1) {
+/* standard */          stage = 'identity';
+/* standard */          throw new Error('Multiple matching controls. Check the intended named scope.');
+/* standard */        }
         await expect(target).toBeVisible();
         await expect(target).toBeEnabled();
         let act, effect;
@@ -268,7 +271,10 @@ test('Reviewed journey', async ({ page, browser }, info) => {
         } else {
           if (step.control.role === 'button') await expect(target).toHaveJSProperty('type', 'button');
           if (step.control.role === 'link') await expect(target).toHaveJSProperty('href', step.url);
-          const result = byRole(page, step.shows ?? step.hides);
+/* standard */          const result = byRole(page, step.shows ?? step.hides);
+/* discovered */          const result = step.shows?.role === 'heading'
+/* discovered */            ? page.getByRole('heading', { level: 1, name: step.shows.name, exact: true })
+/* discovered */            : byRole(page, step.shows ?? step.hides);
           if (step.shows) expect(await result.isVisible()).toBe(false);
           else await expect(result).toBeVisible();
           act = step.input === 'press' ? () => target.press('Enter') : () => target.click();
@@ -286,12 +292,22 @@ test('Reviewed journey', async ({ page, browser }, info) => {
         await verifyAccount();
         await expect(page).toHaveURL(expectedURL);
         expectedURL = step.url ?? expectedURL;
+/* discovered */        stage = 'identity';
+/* discovered */        const prepared = await prepareAction(page, target, step);
+/* discovered */        act = prepared.act;
+/* discovered */        try {
         await dispatch(step.input, act, async () => {
           await effect();
+/* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
           await verifyAccount();
           await expect(page).toHaveURL(expectedURL);
         });
-        lastValue = step.value !== undefined ? effect : undefined;
+/* discovered */        } finally { await prepared.dispose(); }
+/* standard */        lastValue = step.value !== undefined ? effect : undefined;
+/* discovered */        lastValue = step.value !== undefined ? async () => {
+/* discovered */          await effect();
+/* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
+/* discovered */        } : undefined;
         confirmed.push(step.path);
       });
     }
@@ -300,6 +316,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     throw new Error('Journey interrupted. Check the private result for the step and phase.');
   } finally {
     clearTimeout(deadline);
+/* public */    if (page.isClosed() && run.blockedRequests && !timedOut) stage = 'network policy';
 /* public */    guard?.stop();
     const complete = confirmed.length === plan.steps.length;
     run.elapsedMs = elapsed();

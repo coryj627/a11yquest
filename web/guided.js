@@ -12,6 +12,12 @@ export function actionText(step) {
   return 'Activate the button ' + target;
 }
 
+export function decisionText(answer) {
+  return answer.repeated
+    ? 'Kept “' + answer.wording + '” as a check on the preceding action.'
+    : 'Your choice for “' + answer.wording + '” — ' + actionText(answer.step) + '.';
+}
+
 export function checkText(step) {
   if (step.shows?.role === 'heading') return 'The page opens with the heading “' + step.shows.name + '”.';
   switch (step.check) {

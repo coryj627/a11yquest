@@ -1,4 +1,4 @@
-import { actionText, checkText, requirement, explanation } from './guided.js';
+import { actionText, checkText, decisionText, requirement, explanation } from './guided.js';
 
 const $ = id => document.getElementById(id);
 const work = $('work');
@@ -147,7 +147,7 @@ async function request(action, data, next, wait = '', fail = problem, signal) {
 }
 
 const preparedStages = [...$('progress').children].map(li => li.textContent);
-const guestStages = ['Describe', 'Review visit', 'Explore', 'Review plan'];
+const guestStages = ['Describe', 'Review visit', 'Explore', 'Review plan', 'Allow run', 'Results'];
 
 function progress(step, stages) {
   $('position').textContent = 'Step ' + step + ' of ' + stages.length + ' · ' + stages[step - 1];
@@ -394,9 +394,6 @@ function reviewVisit(draft, { token, url, details }) {
 function explore(draft) {
   const display = (stage, heading) => show(stage, heading, 'New site', false, guestStages);
   const original = () => el('p', draft.brief, 'briefCopy');
-  const decisionText = answer => answer.repeated
-    ? 'Kept “' + answer.wording + '” as a check on the preceding action.'
-    : 'Your choice for “' + answer.wording + '” — ' + actionText(answer.step) + '.';
 
   function edit(state) {
     const earlier = [...(draft.earlier ?? [])];
@@ -562,7 +559,9 @@ function explore(draft) {
     display(complete ? 4 : 3, complete ? 'Review your new plan' : 'Exploration stopped');
     $('saved').hidden = false;
     if (complete) {
-      work.append(el('p', 'The browser verified these actions during the visit. This plan is for review only. It has not been saved or replayed.', 'lead'));
+      work.append(el('p', state.approve
+        ? 'Check the actions and results from this visit. Approval saves this plan and its evidence privately on this computer. Running it is a separate choice.'
+        : 'This review is unavailable. Start a new review to verify the plan before saving.', 'lead'));
     } else {
       work.append(el('p', explanation[state.reason] || 'We could not verify this visit.'),
         el('p', 'This plan is incomplete. No journey was saved.'));
@@ -592,7 +591,12 @@ function explore(draft) {
     }
     boundaries(state);
     work.append(el('p', 'No separate test or screen reader run has taken place.', 'hint'));
-    actions(button('Edit brief', () => edit(state)), button('Start a new journey', () => editor()));
+    const leaveReview = next => state.approve ? request('explorestop', { id: state.id }, next) : next();
+    const choices = [button('Edit brief', () => leaveReview(() => edit(state))),
+      button('Start a new journey', () => leaveReview(() => editor()))];
+    if (state.approve) choices.push(button('Approve and save plan',
+      () => request('approve', { token: state.approve }, s => permit(s)), true));
+    actions(...choices);
   }
 
   function render(state) {
@@ -703,20 +707,38 @@ const exportButton = s => button('Review export', () => request('export', { key:
 
 function permit(s, reader = false) {
   const target = reader ? 'Guidepup Virtual' : 'Playwright';
-  show(3, 'Allow one ' + target + ' run?', version(s));
+  show(s.discovered ? 5 : 3, 'Allow one ' + target + ' run?', version(s), false, s.discovered ? guestStages : preparedStages);
   work.append(el('p', 'Your plan is saved. This will open the site once on this computer and try only the steps below. The site may record the visit.', 'lead'));
+  if (s.discovered) {
+    work.append(el('p', 'This fresh guest run uses no AI. The browser has ' + s.limits.timeoutMs / 1000 +
+      ' seconds and up to ' + s.limits.maxCommands + ' actions including the visit. Results stay on this computer.'));
+    if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
+  }
   if (s.account) work.append(el('p', 'This includes sending the prepared test credentials to the site and checking the signed-in account.'));
   route(s);
   work.append(el('p', 'Purchases, submissions and other consequential actions need separate approval. This app stops before them.'));
   const run = button('Allow one run', () => request('run', { token: reader ? s.virtual : s.run }, results,
     target + ' is running. You can reopen this attempt in Saved journeys.'), true);
-  actions(button('View results without running', () => results(s)), edit(s), run);
+  actions(button('View results without running', () => results(s)), ...(s.discovered ? [] : [edit(s)]), run);
 }
 
+const stopReasons = {
+  permission: 'The rules for this run do not allow the next action. The browser stopped before acting.',
+  'network policy': 'The browser could not verify a page request within the allowed site and addresses.',
+  identity: 'The browser could not match the reviewed control. It stopped before using it.',
+  precondition: 'The starting state for this action could not be verified.',
+  outcome: 'The browser tried this action but could not confirm the expected result.',
+  timeout: 'The run reached its time limit.',
+  'command limit': 'The run reached its action limit.',
+  'loop limit': 'The run reached its limit for repeating an action.',
+};
+
 function results(s) {
-  show(4, 'Journey results', version(s));
+  show(s.discovered ? 6 : 4, 'Journey results', version(s), false, s.discovered ? guestStages : preparedStages);
   work.append(el('p', s.url, 'lead'));
-  if (!s.attempts.length) work.append(el('p', 'No attempts yet. Your plan is saved and can be exported without running.'));
+  if (s.blocked) work.append(el('p', s.blocked));
+  else if (!s.attempts.length) work.append(el('p', s.discovered ? 'No attempts yet. Your plan is saved.' :
+    'No attempts yet. Your plan is saved and can be exported without running.'));
   if (s.attempts.length) work.append(el('h2', 'Attempt history'));
   for (const [index, a] of s.attempts.entries()) {
     const complete = a.outcome === 'completed';
@@ -724,12 +746,13 @@ function results(s) {
     const outcome = { completed: 'Completed', running: 'In progress', unknown: 'Evidence unavailable' }[a.outcome] || 'Interrupted';
     const section = el('article', '', complete ? 'complete' : 'interrupt');
     section.append(el('h3', 'Attempt ' + (index + 1) + ' · ' + target + ' · ' + outcome));
-    if (a.confirmed !== undefined) {
+    if (s.blocked) section.append(el('p', 'This earlier result is kept with the original plan.'));
+    else if (a.confirmed !== undefined) {
       section.append(el('p', a.confirmed + ' of ' + s.steps.length + ' steps confirmed · ' +
         a.commands + ' commands · ' + a.elapsedMs + ' ms'));
       if (!complete) {
         if (a.reason === 'selection') section.append(el('p', 'The reader reached the option but could not confirm the new selection.'));
-        else section.append(el('p', 'The test could not verify progress. Check the site and setup before retrying.'));
+        else section.append(el('p', stopReasons[a.reason] ?? 'The test could not verify progress. Check the site and setup before retrying.'));
         if (a.unreached === s.steps.length) section.append(el('p', 'Stopped during setup. All steps remain untested.'));
         else if (s.steps[a.confirmed]) {
           section.append(el('p', 'First unconfirmed action — ' + s.steps[a.confirmed].instruction));
@@ -743,13 +766,16 @@ function results(s) {
   work.append(el('p', s.reader ? 'Each Guidepup Virtual attempt needs a separate visit.' :
     'No virtual reader strategy is available for this route.', 'muted'),
   el('p', 'VoiceOver and NVDA have not run here.', 'muted'));
+  if (s.blocked) return actions(button('Start a separate review',
+    () => editor({ url: s.url, brief: s.tasks?.join('\n') }), true));
   const routeBox = details('Review the saved plan', el('div'));
   work.append(routeBox);
   route(s, routeBox.lastChild);
   if (s.busy) return actions(button('Refresh results', () => openSaved(s.key)));
   const buttons = [button('Review Playwright run', () => permit(s))];
   if (s.virtual) buttons.push(button('Review virtual reader run', () => permit(s, true)));
-  actions(...buttons, edit(s), exportButton(s));
+  if (!s.discovered) buttons.push(edit(s), exportButton(s));
+  actions(...buttons);
   work.append(button('Start a new journey', () => editor()));
 }
 

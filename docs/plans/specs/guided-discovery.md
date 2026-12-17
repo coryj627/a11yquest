@@ -4,9 +4,9 @@
 
 ## Scope
 
-An author can describe a journey, review a starting visit, explore one interaction at a time and compare the resulting plan with the request. The [local app](../../../web/app.js) uses the existing editor and authenticated host. It shows the four stages for a new address. A prepared example or saved revision keeps its own five stages. The [one-page guest check](guest-permissions.md) remains independent. A typo, failed prepared action or unrecognized instruction never starts a visit.
+An author can describe a journey, review a starting visit, explore one interaction at a time and compare the resulting plan with the request. The [local app](../../../web/app.js) uses the existing editor and authenticated host. Four stages lead to review. Two more cover run permission and results. Prepared journeys keep their own five stages. The [one-page guest check](guest-permissions.md) remains independent. A typo, failed prepared action or unrecognized instruction never starts a visit.
 
-The public workflow accepts simple English goals or numbered steps for document links under the [guest network policy](guest-permissions.md#network-boundary). The controlled test host can also exercise search and a dialog. The public URL field cannot enable the test host. A verified candidate ends at review. No discovery response issues an approval, replay or export ticket. [Saving and reopening](https://github.com/coryj627/a11yquest/issues/53) follows separately.
+The public workflow accepts simple English goals or numbered steps for document links under the [guest network policy](guest-permissions.md#network-boundary). The controlled test host can also exercise search and a dialog. The public URL field cannot enable the test host. A verified candidate offers a separate decision to [save, reopen and replay](discovered-replay.md).
 
 ## Author decisions
 
@@ -15,7 +15,7 @@ The public workflow accepts simple English goals or numbered steps for document 
 | Describe | Starting URL, public test data and the difference between prepared sites, exploration and the optional one-page check | A local error links back to its input. Preserve all lines and the source of a revision. |
 | Review visit | Address, fresh guest session, network and recording limits, original request, restrictions and endpoint | Refusal leaves the draft intact. Invalid stopping points and restrictions link the correction to the affected line before a visit. |
 | Explore | Current page or dialog, requested line, distinct alternatives, proposed action, destination or value and expected result | Ask one question at a time. Support refusal, cancellation, inspection of previous actions and editing. Each action needs separate permission. |
-| Review plan | Original wording, answers, starting conditions, exact ordered methods and values, verified results, restrictions and endpoint | Return to the draft or start again. On interruption show the first unresolved requirement, the remainder, the last verified view if known and any uncertainty. |
+| Review plan | Original wording, answers, starting conditions, exact ordered methods and values, verified results, restrictions and endpoint | Approve a complete plan, return to the draft or start again. On interruption show the first unresolved requirement, the remainder, the last verified view if known and any uncertainty. |
 
 The [plain-language descriptions](../../../web/guided.js) use text nodes for site labels, addresses and sample values. The [existing controls](web-authoring.md#interface-contract) provide keyboard operation, visible progress and native focus. A new heading receives focus. A missing selection moves focus to a linked error. Editing selects the relevant nonblank line, including when an earlier instruction produced several interactions.
 
