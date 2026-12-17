@@ -32,7 +32,7 @@ If the app cannot verify the saved plan, **Start a separate review** leaves the 
 
 If “The News heading appears” repeats a check the browser already verified, you can explicitly keep that check and count the line as the same result. Your original line stays in the review. If you meant something else, choose **Edit brief**. Keep any requirement that has not been verified.
 
-During a question, **Review AI request** is optional. Inspect the [recipient, limits and exact text](#request-a-first-step-suggestion). **Return without sharing** keeps your choice. Sending the request cannot choose a control for you.
+During a question, **Review AI request** is optional. Check the last confirmed action, page heading, where to stop and what to avoid when shown. Inspect the [recipient, limits and exact text](#request-a-first-step-suggestion). **Return without sharing** keeps your choice. Sending the request cannot choose a control for you.
 
 If exploration stops, read the first unconfirmed instruction and anything still to do. **Edit brief** returns to the relevant line. Correct the wording and review a fresh visit. Earlier choices may appear as reminders. You decide again. A missing control or uncertain result alone does not establish a website defect. See [how the guided review was checked](specs/guided-discovery.md#verification).
 
@@ -63,7 +63,7 @@ Scripts and extra files are blocked. Some sites need those files or redirect to 
 After a guest check, you can ask for help matching the first action in your brief. This is optional. A suggestion alone cannot save a journey.
 
 1. Choose **Review AI request** after the page opens or on your draft for the same address. If you have no steps yet, return to your draft and enter them first.
-2. Check who will receive the text, the purpose, model, effort, time and cost limits. Read the instructions and the proposed text, including page labels. A label can contain private details or misleading instructions. Expand **Exact request including response format and token limit** to inspect the full message.
+2. Check who will receive the text, the purpose, model, effort, time and cost limits. Read the instructions and the proposed text, including the heading, control labels and any checked, pressed or expanded states. A label can contain private details or misleading instructions. Expand **Exact request including response format and token limit** to inspect the full message.
 3. Choose **Return without sharing** if anything is sensitive or unclear. You can keep editing. **Send once for a suggestion** shares only the reviewed request. **Stop AI request** stops waiting. It cannot recall a message or prevent a charge for one already sent.
 4. Check the suggestion or choices against your intent. No action runs. Return to edit your steps or leave them unchanged. If setup or verification fails, your draft remains available. Ask the person who set up a11yQuest to check the [provider settings](specs/provider-requests.md#operator-setup). Keep keys out of the form.
 

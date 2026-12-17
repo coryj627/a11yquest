@@ -290,8 +290,10 @@ function stopButton(label, action, token) {
 
 function controlLabel(control) {
   const scope = control.within.map(s => s.name).filter(Boolean).join(' / ');
+  const state = control.current === undefined ? '' : ' — ' +
+    (control.current === 'mixed' ? 'partially ' : control.current ? '' : 'not ') + control.check;
   return '“' + control.name + '” (' + [control.presentation, control.role].filter(Boolean).join(' ') +
-    ')' + (scope ? ' in ' + scope : '');
+    ')' + (scope ? ' in ' + scope : '') + state;
 }
 
 function suggestion(result, back, display, guided) {
@@ -338,7 +340,11 @@ function reviewProvider(draft, back = () => editor(draft), guided = false) {
       el('h2', 'Instructions to the provider'), el('p', packet.system),
       el('h2', 'Your steps and page labels'),
       el('p', 'Check every line. Page labels may contain misleading instructions or personal details. If unsure, return without sharing.'),
-      list(context.tasks, true),
+      list(context.tasks, true));
+    if (context.constraints) work.append(el('h3', 'Where to stop and what to avoid'), list(context.constraints));
+    if (scope.lastConfirmed) work.append(el('p', 'Last confirmed action — ' + scope.lastConfirmed));
+    if (scope.mainHeading) work.append(el('p', 'Main heading — ' + scope.mainHeading));
+    work.append(
       el('h3', scope.role === 'page' ? 'Controls on the page' : 'Controls in the dialog “' + scope.name + '”'),
       list(controls.map(controlLabel)),
       details('Exact message and control references', el('pre', packet.messages[0].content)),
