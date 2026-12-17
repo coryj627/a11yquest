@@ -51,7 +51,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 
 ### [Authoring journeys on unfamiliar websites](https://github.com/coryj627/a11yquest/milestone/6)
 
-[Milestone plan and delivery order](unfamiliar-site-authoring.md) · [Discovery and evaluation specification](specs/unfamiliar-site-authoring.md)
+[Milestone plan and delivery order](unfamiliar-site-authoring.md) · [Discovery and evaluation specification](specs/unfamiliar-site-authoring.md) · [Technical results](guest-trials.md) · [Trial procedure](specs/guest-trials.md)
 
 - [#46 — Scope and acceptance checks](https://github.com/coryj627/a11yquest/issues/46)
 - [#47 — Seven cases and an unfamiliar site](https://github.com/coryj627/a11yquest/issues/47) · [Frozen guest cases and verification](specs/guest-cases-v1.md)
@@ -62,7 +62,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#52 — Accessible authoring and review](https://github.com/coryj627/a11yquest/issues/52) · [Explore a new site](web-authoring.md#explore-a-new-site) · [Decisions and verification](specs/guided-discovery.md)
 - [#53 — Save, reopen and replay](https://github.com/coryj627/a11yquest/issues/53) · [Approval, evidence and independent replay](specs/discovered-replay.md)
 - [#54 — Edit, export and reader handoff](https://github.com/coryj627/a11yquest/issues/54) · [Revision and ZIP verification](specs/discovered-revisions.md)
-- [#55 — Technical trial and AI-assisted evaluation](https://github.com/coryj627/a11yquest/issues/55) · [Results](guest-trials.md) · [Verification](specs/guest-trials.md)
+- [#55 — Technical trial and AI-assisted evaluation](https://github.com/coryj627/a11yquest/issues/55)
 - [#56 — Independent author sessions](https://github.com/coryj627/a11yquest/issues/56)
 
 ## Earlier research

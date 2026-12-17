@@ -129,10 +129,12 @@ Verify a screened local handoff for [reader planning](../ilts-04-reader-plan.md)
 
 [#55 — Seven-case evaluation](https://github.com/coryj627/a11yquest/issues/55) · [Results](../guest-trials.md) · [Trial procedure](guest-trials.md) · [Prior matched protocol](cross-site-evaluation.md)
 
+The [AI-assisted trial procedure](guest-trials.md#ai-assisted-authoring) supersedes the proposed two-model comparison. Preserve the original first attempts.
+
 1. Freeze inputs, evaluator-only checks, technical setup, allowed activity and budgets. Identify the build, browser, provider, actual model, effort, site type and tool versions. Retain the two existing examples as regression controls outside the unfamiliar-site count.
 2. Record every first proposal and the reason for any clarification, intervention or stop. Check the real route, prohibition, exact control, data and stop before counting success. Reject a cover when a title is requested even if the URL matches. Keep results from development fixtures, the unfamiliar site and assisted runs separate.
 3. For each admitted original and edit, record one initial validation and three independently authorized replays from fresh starting conditions, without changes between runs. Verify at least one replay from the selected clean ZIP per required revision. Record each outcome, confirmed steps, first interruption and unreached steps. A repair starts a linked series. A blocked case gets an explicit row, never a smaller denominator.
-4. Evaluate Sonnet 5.5 at medium effort on the frozen requests and edits. Preserve the initial rule-based measurements and report the [AI-assisted series](guest-trials.md#ai-assisted-authoring) separately. Score intent, execution, clarifications and corrections. Record context gaps, drift, usage, time and estimated cost. Mark missing access or consent unmeasured. Keep controlled prompts separate from end-to-end results.
+4. Compare Sonnet 4.6 and 5.5 at medium effort through the same operator-configured provider API on identical frozen, screened observations and edit requests, separately from live discovery. Keep each response tool-free, isolated and independently scored. Record usage, time, estimated cost, corrections and drift. Never give one model another's answer. Mark unavailable arms unmeasured. Do not infer the better default from a few successes.
 5. Publish a screened table for all seven cases and the independent site. Separate setup, active author time, waits, requests, model calls, cost, clarifications, edits, assistance and execution results. Include the effect of any testing restrictions and missing data. Reconcile the [closure criteria](../unfamiliar-site-authoring.md#when-to-close-the-milestone) with these records.
 
 ## Author trial
