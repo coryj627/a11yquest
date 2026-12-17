@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
-import { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -33,7 +34,17 @@ function setup(t) {
     assert.ok(result.approve);
     return result;
   }
-  return { net, app, review, root };
+  async function change(host, key, name) {
+    net.body = home + '<a href="/article">' + name + '</a><a href="/extra">PRIVATE-CANARY</a>';
+    net.article = '<h1>' + name + '</h1>';
+    const start = await host('revise', { key, request: 'Open ' + name + ' instead.' });
+    const step = await host('exploreallow', { token: start.token });
+    assert.equal(step.step.control.name, name);
+    const repeat = await host('exploreallow', { token: step.token });
+    assert.equal(repeat.repeated, true);
+    return host('exploreanswer', { token: repeat.token, choice: repeat.choices[0].choice });
+  }
+  return { net, app, review, change, root };
 }
 
 test('saving the exact current review is independent of visit, run and provider permissions', async t => {
@@ -142,23 +153,47 @@ test('recomputing the outer file hash cannot change the approved observations, e
   assert.equal(net.lookups.length, count);
 });
 
+test('an interrupted save leaves the original editable across restart and a retry can be revised again', async t => {
+  const { app, review, change, root } = setup(t);
+  const original = await approve(app, await review());
+  const edit = await change(app, original.key, 'News');
+  const publish = t.mock.method(fs, 'renameSync', (from, to) => {
+    assert.equal(to, join(root, 'next-' + original.key));
+    assert.equal(fs.existsSync(to), false);
+    assert.match(readdirSync(from)[0], /^d-/);
+    // Leave the same unpublished files a terminated process would leave.
+    fs.cpSync(from, join(root, '.revision-interrupted', 'ready'), { recursive: true });
+    throw new Error('Interrupted before publication');
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(approve(app, edit), /Interrupted before publication/);
+  } finally {
+    publish.mock.restore();
+    syncBuiltinESMExports();
+  }
+  const retry = workspace(root, { allowDiscovery: true });
+  t.after(retry.close);
+  assert.deepEqual((await retry('home')).saved.map(item => item.key), [original.key]);
+  assert.equal((await retry('open', original)).canRevise, true);
+  const second = await approve(retry, await change(retry, original.key, 'News'));
+  const third = await approve(retry, await change(retry, second.key, 'Updates'));
+  const reopened = workspace(root);
+  assert.equal((await reopened('home')).saved.length, 3);
+  for (const [i, item] of [original, second, third].entries()) {
+    const current = await reopened('open', item);
+    assert.equal(current.revision, i + 1);
+    assert.ok(current.run);
+  }
+});
+
 test('competing edits to one public review cannot both save or borrow a prepared reader', async t => {
-  const { app, net, review, root } = setup(t);
+  const { app, net, review, change, root } = setup(t);
   const original = await approve(app, await review());
   const second = workspace(root, { allowDiscovery: true });
   t.after(second.close);
-  async function change(host, name) {
-    net.body = home + '<a href="/article">' + name + '</a><a href="/extra">PRIVATE-CANARY</a>';
-    net.article = '<h1>' + name + '</h1>';
-    const start = await host('revise', { key: original.key, request: 'Open ' + name + ' instead.' });
-    const step = await host('exploreallow', { token: start.token });
-    assert.equal(step.step.control.name, name);
-    const repeat = await host('exploreallow', { token: step.token });
-    assert.equal(repeat.repeated, true);
-    return host('exploreanswer', { token: repeat.token, choice: repeat.choices[0].choice });
-  }
-  const a = await change(app, 'News');
-  const b = await change(second, 'Updates');
+  const a = await change(app, original.key, 'News');
+  const b = await change(second, original.key, 'Updates');
   const saved = await approve(app, a);
   await assert.rejects(approve(second, b), /newer revision/);
   const count = net.lookups.length;

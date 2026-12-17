@@ -11,9 +11,9 @@ import { proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep } from './interaction.mjs';
 import { revise } from './revision.mjs';
 
-function revisionFrom(root, { key, digest, request }) {
-  assert([key, digest].every(id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)));
-  const bytes = readFileSync(join(root, 'd-' + key + '-' + digest + '.json'));
+function revisionFrom(file, { key, digest, request }) {
+  assert(file && file.digest === digest);
+  const bytes = readFileSync(file.path);
   assert.equal(hash('sha256', bytes), digest);
   const parent = JSON.parse(bytes);
   verify(parent.reviewed);
@@ -25,7 +25,7 @@ function revisionFrom(root, { key, digest, request }) {
 // Read only receipts from the completed visit. Never accept a path, a mapping
 // or a proposed check from the client. Rebuild against the screened observations
 // so a well-formed definition alone cannot substitute a different interaction.
-export function discovered(root, source, fixtureURL, collect) {
+export function discovered(root, source, fixtureURL, collect, parentFile) {
   const { type, version, visit, files, limits } = source;
   assert(type === 'discovered' && version === 1 && /^[a-f0-9-]{36}$/.test(visit));
   const dir = join(root, 'exploration-' + visit);
@@ -45,7 +45,7 @@ export function discovered(root, source, fixtureURL, collect) {
   assert.deepEqual(start.limits, limits);
   const { tasks, actions, forbid } = route;
   assert.deepEqual(start.edit, source.edit);
-  const revision = source.edit && revisionFrom(root, source.edit);
+  const revision = source.edit && revisionFrom(parentFile, source.edit);
   if (revision) {
     const prior = revision.parent.plan;
     assert(prior.start === url && prior.environment === environment);

@@ -1,6 +1,6 @@
 import { hash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, renameSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { finalize, verify } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { compile } from '../skills/a11yquest-playwright/scripts/generate.mjs';
@@ -28,14 +28,20 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   }
   const saved = new Map();
   const discoveredFiles = new Map();
+  const conflicts = new Set();
   const tickets = new Map();
   const running = new Map();
   const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root));
-  const successor = key => join(root, key, 'next.json');
+  const successor = key => join(root, 'next-' + key);
+  function rebuild(source, collect) {
+    if (source.edit && conflicts.has(source.edit.key)) throw new Problem(changed);
+    const parent = source.edit && discoveredFiles.get(source.edit.key);
+    return discovered(root, source, fixture?.url, collect, parent);
+  }
   let pending;
   function complete(source) {
     try {
-      const next = discovered(root, source, fixture?.url);
+      const next = rebuild(source);
       pending = { visit: source.visit, token: ticket('approve', next),
         changes: source.edit && changes(lookup(source.edit.key), next) };
     } catch { pending = undefined; }
@@ -51,44 +57,67 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       } });
     return Object.assign(local.handle, { close: local.close });
   }
-  for (const entry of readdirSync(root)) {
+  // Index all published files first. A child may sort before its parent.
+  // An interrupted staging folder never enters the library.
+  const paths = readdirSync(root, { withFileTypes: true }).flatMap(entry => {
+    const path = join(root, entry.name);
+    if (entry.isDirectory() && /^next-[a-f0-9]{64}$/.test(entry.name)) {
+      return readdirSync(path).map(file => join(path, file));
+    }
+    return [path];
+  });
+  for (const path of paths) {
+    const entry = basename(path);
     const match = /^d-([a-f0-9]{64})-([a-f0-9]{64})\.json$/.exec(entry);
     if (match) {
       const [, key, digest] = match;
-      const path = join(root, entry);
-      const unreadable = { key, name: 'Unverified journey', savedAt: lstatSync(path).mtimeMs };
-      if (discoveredFiles.has(key)) {
-        // Conflicting copies cannot establish which bytes were approved.
-        saved.set(key, unreadable);
-        continue;
-      }
+      if (discoveredFiles.has(key)) conflicts.add(key);
       discoveredFiles.set(key, { path, digest });
-      try {
-        const bytes = readFileSync(path);
-        if (hash('sha256', bytes) !== digest) throw new Error();
-        const record = JSON.parse(bytes);
-        verify(record.reviewed);
-        if (record.key !== key || record.reviewed.review.key !== key ||
-            !isDeepStrictEqual(record.draft, record.reviewed.draft)) throw new Error();
-        // Keep the verified brief available for a separate review if the
-        // original evidence or the exact runner is no longer available.
-        saved.set(key, { ...unreadable, reviewed: record.reviewed, draft: record.draft });
-        check(record);
-        saved.set(key, record);
-      } catch {
-        // An unreadable revision cannot disable unrelated journeys.
-        if (!saved.has(key)) saved.set(key, unreadable);
-      }
       continue;
     }
-    if (!/^j-[a-f0-9]{8}x?[a-f0-9]{8}-\d+\.json$/.test(entry)) continue;
-    const record = read(join(root, entry));
+    if (path !== join(root, entry) || !/^j-[a-f0-9]{8}x?[a-f0-9]{8}-\d+\.json$/.test(entry)) continue;
+    const record = read(path);
     verify(record.reviewed);
     const { id, revision } = record.reviewed.draft.definition.journey;
     if ('source' in record || 'guestPolicy' in (record.plan ?? {}) || 'discovered' in (record.plan ?? {}) ||
         record.key !== record.reviewed.review.key || !isDeepStrictEqual(record.draft, record.reviewed.draft) ||
         entry !== id + '-' + revision + '.json') throw new Error('Restore the original local review.');
     saved.set(record.key, record);
+  }
+  for (const [key, { path, digest }] of discoveredFiles) {
+    const unreadable = { key, name: 'Unverified journey', savedAt: lstatSync(path).mtimeMs };
+    saved.set(key, unreadable);
+    if (conflicts.has(key)) continue;
+    try {
+      const bytes = readFileSync(path);
+      if (hash('sha256', bytes) !== digest) continue;
+      const record = JSON.parse(bytes);
+      verify(record.reviewed);
+      if (record.key !== key || record.reviewed.review.key !== key ||
+          !isDeepStrictEqual(record.draft, record.reviewed.draft)) continue;
+      // Keep the verified brief for a separate review if the runner changed.
+      saved.set(key, { ...unreadable, reviewed: record.reviewed, draft: record.draft });
+      check(record);
+      saved.set(key, record);
+    } catch {
+      // An unreadable revision cannot disable unrelated journeys.
+    }
+  }
+
+  // The complete, nonempty directory is the successor marker. One native
+  // rename publishes it. A competing rename cannot replace a nonempty folder.
+  function publish(folder, key, name, bytes) {
+    const staging = mkdtempDisposableSync(join(root, '.revision-'));
+    try {
+      const ready = join(staging.path, 'ready');
+      mkdirSync(ready, { mode: 0o700 });
+      write(join(ready, name), bytes);
+      // An interrupted save may have created the empty history directory.
+      const history = join(root, key);
+      mkdirSync(history, { mode: 0o700, recursive: true });
+      if (!lstatSync(history).isDirectory() || readdirSync(history).length) throw new Problem(expired);
+      renameSync(ready, folder);
+    } finally { staging.remove(); }
   }
 
   function ticket(action, data) {
@@ -122,7 +151,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
 
   function verifiedPlan(next, reviewed, collect) {
     try {
-      const current = discovered(root, next.source, fixture?.url, collect);
+      const current = rebuild(next.source, collect);
       if (!isDeepStrictEqual(current, next) || !isDeepStrictEqual(finalize(current.draft, false, current.key), reviewed)) {
         throw new Error();
       }
@@ -139,8 +168,8 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         const { plan, digest, savedAt, reviewed: approval, ...next } = record;
         const expected = verifiedPlan(next, approval, collect);
         if (JSON.stringify(plan) !== JSON.stringify(expected) || digest !== fingerprint(record)) throw new Error();
-        if (next.source.edit && !isDeepStrictEqual(read(successor(next.source.edit.key)),
-          { key, digest: file.digest })) throw new Error();
+        const folder = next.source.edit ? successor(next.source.edit.key) : root;
+        if (file.path !== join(folder, basename(file.path))) throw new Error();
         return;
       } catch { throw new Problem(changed); }
     }
@@ -254,20 +283,20 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
           const bytes = JSON.stringify(record);
           if (next.source) {
             const digest = hash('sha256', bytes);
-            const path = join(root, 'd-' + key + '-' + digest + '.json');
-            const marker = next.source.edit && successor(next.source.edit.key);
-            if (marker) write(marker, JSON.stringify({ key, digest }));
-            try {
+            const name = 'd-' + key + '-' + digest + '.json';
+            const folder = next.source.edit ? successor(next.source.edit.key) : root;
+            const path = join(folder, name);
+            if (next.source.edit) publish(folder, key, name, bytes);
+            else {
               mkdirSync(join(root, key), { mode: 0o700 });
               write(path, bytes);
-            } catch (error) {
-              if (marker) unlinkSync(marker);
-              throw error;
             }
             discoveredFiles.set(key, { path, digest });
           } else write(join(root, id + '-' + revision + '.json'), bytes);
         } catch (error) {
-          if (error.code === 'EEXIST') throw new Problem('A newer revision is saved. Open it in Saved journeys before editing.');
+          if (['EEXIST', 'ENOTEMPTY'].includes(error.code)) {
+            throw new Problem('A newer revision is saved. Open it in Saved journeys before editing.');
+          }
           throw error;
         }
         if (!next.source) mkdirSync(join(root, key), { mode: 0o700 });

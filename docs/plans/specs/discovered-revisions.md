@@ -14,7 +14,8 @@ A new guest session must reach the changed control. Check its prerequisites in o
 
 - [Approval](discovered-replay.md) binds the new review to private receipts. The starting receipt identifies the parent review and file digest and records the edit. On reopen, verify the exact parent, derive the requested change again and compare the reviewed mapping and evidence. Any mismatch blocks execution and export.
 - Keep the journey ID, ordered step IDs, original restrictions and stop path. Increment the revision and name its parent. Discovered definitions currently have no shared sequences. Reject a sequence-bearing edit that the editor cannot preserve. Never expand, replace or update a pin silently. Existing prepared paths keep their own pinned sequences.
-- Reserve the parent's next revision using an exclusive private `next.json` containing the new key and file digest. A competing save cannot replace it. Keep the earlier record, receipts, attempts and outstanding permissions with that version. Only the latest verified revision can be edited. A new review grants no execution or download rights.
+- Write the complete record in private staging. Publish its nonempty folder as `next-<parent review key>` in one rename on the same filesystem. A competing save cannot replace that folder. If the process stops before publication, the library ignores staged files and a retry can reuse the empty attempt folder.
+- Keep the earlier record, receipts, attempts and outstanding permissions with that version. Only the latest verified revision can be edited. A new review grants no execution or download rights.
 
 ## One ZIP
 
@@ -41,7 +42,7 @@ A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern="reviewed ZIP" web/ex
 ```
 
 - [Revision checks](../../../web/exploration.test.mjs) exercise the three controlled routes, local rejection of unrelated instructions, pre-dispatch drift, comparison, preserved permissions and history, and changed or missing reader evidence. Keyboard checks at 320 CSS pixels with forced colors cover correction, return, review and download.
-- [Public guest checks](../../../web/discovered.test.mjs) use synthetic DNS and HTTPS. Two workspaces compete to save a revision. The winner reopens with an unrelated prepared entry at the same address. An altered receipt blocks a pending release.
+- [Public guest checks](../../../web/discovered.test.mjs) use synthetic DNS and HTTPS. Simulate an interruption before publication, reopen and retry the edit. Verify that two competing saves produce one winner. The winner reopens with an unrelated prepared entry at the same address. An altered receipt blocks a pending release.
 - [ZIP checks](../../../references/playwright/zip.mjs) compare the inventory and checksum, inspect privacy exclusions, reject a run without permission and run the edited search in a clean directory. Routine tests copy the pinned Playwright packages. The additional check installs from the extracted lock file using offline npm.
 
 These are development checks. [Matched technical trials](https://github.com/coryj627/a11yquest/issues/55) and [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) have separate protocols.
