@@ -59,7 +59,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#49 — Rendered observations and change detection](https://github.com/coryj627/a11yquest/issues/49) · [Evidence, comparison and verification](specs/guest-observations.md)
 - [#50 — Screened requests to the operator-configured provider API](https://github.com/coryj627/a11yquest/issues/50) · [Operator setup and trial](specs/provider-requests.md) · [Author review](web-authoring.md#request-a-first-step-suggestion)
 - [#51 — Discovery one interaction at a time](https://github.com/coryj627/a11yquest/issues/51) · [Decisions, transitions and verification](specs/observed-interactions.md)
-- [#52 — Accessible authoring and review](https://github.com/coryj627/a11yquest/issues/52)
+- [#52 — Accessible authoring and review](https://github.com/coryj627/a11yquest/issues/52) · [Explore a new site](web-authoring.md#explore-a-new-site) · [Decisions and verification](specs/guided-discovery.md)
 - [#53 — Save, reopen and replay](https://github.com/coryj627/a11yquest/issues/53)
 - [#54 — Edit, export and reader handoff](https://github.com/coryj627/a11yquest/issues/54)
 - [#55 — Technical trial and matched comparison](https://github.com/coryj627/a11yquest/issues/55)

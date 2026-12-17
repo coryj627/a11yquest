@@ -1,3 +1,5 @@
+import { actionText, checkText, requirement, explanation } from './guided.js';
+
 const $ = id => document.getElementById(id);
 const work = $('work');
 const status = $('status');
@@ -53,6 +55,22 @@ function actions(...buttons) {
   work.append(group);
 }
 
+function radioGroup(question, choices, context) {
+  const group = el('fieldset');
+  group.setAttribute('aria-describedby', context.id);
+  group.append(el('legend', question));
+  for (const [i, option] of choices.entries()) {
+    const label = el('label', option.label);
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'option';
+    radio.value = i;
+    label.prepend(radio);
+    group.append(label);
+  }
+  return group;
+}
+
 function clearInvalid() {
   for (const input of work.querySelectorAll('[aria-invalid]')) {
     input.removeAttribute('aria-invalid');
@@ -77,7 +95,7 @@ function problem(message, field, step) {
   if (input) {
     input.setAttribute('aria-invalid', 'true');
     input.setAttribute('aria-describedby', field + 'Hint error');
-    const link = el('a', 'Go to ' + input.labels[0].textContent);
+    const link = el('a', field === 'choice' ? 'Go to choices' : 'Go to ' + input.labels[0].textContent);
     link.href = '#' + field;
     if (step) {
       link.textContent = 'Go to step ' + step + ' in ' + input.labels[0].textContent;
@@ -93,12 +111,12 @@ function problem(message, field, step) {
   err.focus();
 }
 
-function post(action, data) {
-  return fetch('/api/' + action, { method: 'POST',
+function post(action, data, signal) {
+  return fetch('/api/' + action, { method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', 'X-Workspace': access }, body: JSON.stringify(data) });
 }
 
-async function request(action, data, next, wait = '', fail = problem) {
+async function request(action, data, next, wait = '', fail = problem, signal) {
   if (busy) return;
   busy = true;
   $('error').hidden = true;
@@ -108,7 +126,7 @@ async function request(action, data, next, wait = '', fail = problem) {
   if (action !== 'home') controls.push($('saved'));
   for (const control of controls) control.disabled = true;
   try {
-    const res = await post(action, data);
+    const res = await post(action, data, signal);
     if (res.status === 403) return fail('Open the private link your operator provided for this session.');
     const result = res.ok && action === 'download' ? await res.blob() : await res.json();
     if (!res.ok) {
@@ -117,7 +135,8 @@ async function request(action, data, next, wait = '', fail = problem) {
     }
     next(result);
   } catch {
-    fail(action.startsWith('provider') ? 'Connection interrupted. Check with the person who set up a11yQuest before sending another request.'
+    fail(action.startsWith('explore') ? 'The connection was interrupted. Check what happened before you try again.'
+      : action.startsWith('provider') ? 'Connection interrupted. Check with the person who set up a11yQuest before sending another request.'
       : action.startsWith('visit') ? 'Connection interrupted. Ask the person who set up a11yQuest to check the visit before trying again.'
       : 'Connection interrupted. Check Saved journeys before allowing another run.');
   } finally {
@@ -127,20 +146,28 @@ async function request(action, data, next, wait = '', fail = problem) {
   }
 }
 
-function show(step, heading, name = 'New journey', initial = false) {
-  $('journeyName').textContent = name;
-  $('position').textContent = 'Step ' + step + ' of 5';
-  [...$('progress').children].forEach((li, index) => {
+const preparedStages = [...$('progress').children].map(li => li.textContent);
+const guestStages = ['Describe', 'Review visit', 'Explore', 'Review plan'];
+
+function progress(step, stages) {
+  $('position').textContent = 'Step ' + step + ' of ' + stages.length + ' · ' + stages[step - 1];
+  $('progress').replaceChildren(...stages.map((label, index) => {
     const num = index + 1;
-    const label = li.lastChild.textContent;
+    const li = el('li');
     const mark = el('span');
     mark.setAttribute('aria-hidden', 'true');
     mark.append(num < step ? icon('check') : String(num));
     li.replaceChildren(mark, label);
     li.classList.toggle('past', num < step);
     if (num === step) li.setAttribute('aria-current', 'step');
-    else li.removeAttribute('aria-current');
-  });
+    return li;
+  }));
+}
+
+function show(step, heading, name = 'New journey', initial = false, stages = preparedStages) {
+  $('journeyName').textContent = name;
+  progress(step, stages);
+  $('saved').hidden = stages === guestStages && step > 1 && step < 4;
   document.title = heading + ' · a11yQuest';
   $('title').textContent = heading;
   $('error').hidden = true;
@@ -159,14 +186,25 @@ function editor(input = {}, initial = false) {
   // Native focus can leave the instruction just outside a magnified viewport.
   brief.onfocus = () => brief.scrollIntoView({ block: 'nearest' });
   let replacements = input.replacements ?? [];
+  let exploring = false;
   function draft() {
     const lines = stepLines(brief.value);
     return { url: url.value, brief: brief.value, source: input.source,
+      earlier: input.earlier?.filter(answer => url.value === input.url &&
+        answer.prefix.every((line, i) => lines[i]?.[0].trim() === line)),
       replacements: replacements.filter(({ index, value }) =>
         url.value === input.url && lines[index]?.[0].trim() === value) };
   }
   if (discovery && !input.source) {
     const hint = $('urlHint');
+    const examples = work.querySelector('.examples');
+    const preparedOption = el('details');
+    preparedOption.append(el('summary', 'Choose a prepared site instead'));
+    const submit = work.querySelector('[type=submit]');
+    const instructions = $('briefHint').querySelector('strong');
+    const privacy = work.querySelector('.privacy');
+    const tools = el('section', '', 'guestTools');
+    tools.append(el('h2', 'Check just the page'), el('p', 'Optional. Open one page without building a plan.', 'hint'));
     const check = button('Review a guest visit', () => {
       const current = draft();
       observedUrl = undefined;
@@ -177,16 +215,32 @@ function editor(input = {}, initial = false) {
     function updateAddressActions() {
       const address = URL.parse(url.value);
       suggest.hidden = !observedUrl || address?.href !== observedUrl;
-      check.hidden = !url.value || prepared.some(site => site.url === address?.href);
-      hint.textContent = check.hidden
-        ? 'Use a prepared site to make a plan. Enter a new public HTTPS address to check one page.'
-        : 'You can check this page as a guest. No visit until you allow it. Only prepared sites support journey plans.';
+      const next = Boolean(url.value) && !prepared.some(site => site.url === address?.href);
+      if (next !== exploring) {
+        progress(1, next ? guestStages : preparedStages);
+        if (next) {
+          examples.replaceWith(preparedOption);
+          preparedOption.append(examples);
+          preparedOption.open = false;
+        } else preparedOption.replaceWith(examples);
+      }
+      exploring = next;
+      tools.hidden = !exploring;
+      hint.textContent = exploring
+        ? 'Choose Review new site to explore links here as a guest. You decide before any visit.'
+        : 'Use a prepared site or enter a new public HTTPS address. No visit until you allow it.';
+      instructions.textContent = exploring ? 'Give a goal or write one action per line.' : 'Write one action per line.';
+      submit.firstChild.textContent = exploring ? 'Review new site ' : 'Review plan ';
+      privacy.lastChild.textContent = exploring ? 'Review stays local. No visit or AI sharing.' : 'Review plan stays local. No AI sharing.';
     }
     url.oninput = updateAddressActions;
     updateAddressActions();
-    brief.after(suggest);
-    check.setAttribute('aria-describedby', hint.id);
-    hint.after(check);
+    tools.querySelector('p').id = 'guestHint';
+    check.setAttribute('aria-describedby', 'guestHint');
+    const row = el('div', '', 'row');
+    row.append(check, suggest);
+    tools.append(row);
+    work.querySelector('.actions').before(tools);
   }
   for (const site of prepared) {
     const option = button('Use ' + site.name + ' example', () => {
@@ -209,7 +263,11 @@ function editor(input = {}, initial = false) {
   if (input.source) work.querySelector('.actions').prepend(button('Back to saved version', () => openSaved(input.source)));
   work.querySelector('form').onsubmit = e => {
     e.preventDefault();
-    preview(draft());
+    if (exploring) {
+      observedUrl = undefined;
+      url.oninput();
+      explore(draft());
+    } else preview(draft());
   };
 }
 
@@ -236,10 +294,10 @@ function controlLabel(control) {
     ')' + (scope ? ' in ' + scope : '');
 }
 
-function suggestion(result, back) {
-  const titles = { cancelled: 'Request stopped', action: 'Suggested first step',
+function suggestion(result, back, display, guided) {
+  const titles = { cancelled: 'Request stopped', action: guided ? 'Suggested action' : 'Suggested first step',
     question: 'Which control did you mean?', stop: 'No clear match' };
-  show(1, titles[result.kind]);
+  display(titles[result.kind]);
   if (result.controls) {
     const method = { click: 'Activate', fill: 'Fill in', selectOption: 'Select an option in', check: 'Check' };
     work.append(el('p', 'These labels came from the page. Check that they match your intent.'),
@@ -251,12 +309,13 @@ function suggestion(result, back) {
     work.append(el('p', 'The test would check ' + checks[result.controls[0].check] + '.'));
   }
   if (result.kind === 'cancelled') work.append(el('p', 'The provider may already have received the text.'));
-  work.append(el('p', 'No action ran. Return to edit your steps or keep them as they are.'));
-  actions(button('Return to your draft', back, true));
+  work.append(el('p', guided ? 'This request did not change your choice or activate a control. Return to the question to decide.'
+    : 'No action ran. Return to edit your steps or keep them as they are.'));
+  actions(button(guided ? 'Return to the question' : 'Return to your draft', back, true));
 }
 
-function reviewProvider(draft) {
-  const back = () => editor(draft);
+function reviewProvider(draft, back = () => editor(draft), guided = false) {
+  const display = heading => guided ? show(3, heading, 'New site', false, guestStages) : show(1, heading);
   const failed = (...error) => { back(); problem(...error); };
   const data = { url: draft.url, brief: draft.brief };
   request('providerpreview', data, review => {
@@ -264,8 +323,9 @@ function reviewProvider(draft) {
     const packet = JSON.parse(body);
     const context = JSON.parse(packet.messages[0].content);
     const [scope, ...controls] = context.observations.map(line => JSON.parse(line));
-    show(1, 'Share this text for one suggestion?');
-    work.append(el('p', 'The provider will try to match your first action to an observed control. It cannot visit the page, act or save a journey.', 'lead'),
+    display('Share this text for one suggestion?');
+    work.append(el('p', 'The provider will try to match ' + (guided ? 'this instruction' : 'your first action') +
+      ' to an observed control. It cannot visit the page, act or save a journey.', 'lead'),
       el('h2', 'Who receives it'), el('p', provider + ' at ' + endpoint),
       el('p', model + ' at ' + effort + ' effort. One request, no tools or retries. This choice expires in 5 minutes.'),
       el('h2', 'Time and cost limits'),
@@ -285,10 +345,10 @@ function reviewProvider(draft) {
       details('Exact request including response format and token limit', el('pre', body)));
     actions(button('Return without sharing', () => request('providerstop', { token }, back, '', failed)),
       button('Send once for a suggestion', () => {
-        show(1, 'Waiting for a suggestion');
+        display('Waiting for a suggestion');
         work.append(el('p', 'Stopping cannot recall text already sent. The provider may still charge for the request.'));
         actions(stopButton('Stop AI request', 'providerstop', token));
-        request('providersend', { ...data, token }, result => suggestion(result, back), 'Waiting for the provider…', failed);
+        request('providersend', { ...data, token }, result => suggestion(result, back, display, guided), 'Waiting for the provider…', failed);
       }, true));
   }, 'Preparing a local preview…', failed);
 }
@@ -329,8 +389,234 @@ function reviewVisit(draft, { token, url, details }) {
     }, true));
 }
 
+// Each view belongs to one immutable draft. Corrections end the visit.
+// Only text about earlier choices survives, never a token or a selection.
+function explore(draft) {
+  const display = (stage, heading) => show(stage, heading, 'New site', false, guestStages);
+  const original = () => el('p', draft.brief, 'briefCopy');
+  const decisionText = answer => answer.repeated
+    ? 'Kept “' + answer.wording + '” as a check on the preceding action.'
+    : 'Your choice for “' + answer.wording + '” — ' + actionText(answer.step) + '.';
+
+  function edit(state) {
+    const earlier = [...(draft.earlier ?? [])];
+    for (const answer of state.answers) {
+      const note = { path: answer.path, text: decisionText(answer), prefix: state.tasks.slice(0, answer.line) };
+      const index = earlier.findIndex(item => item.path === note.path);
+      if (index >= 0) earlier[index] = note;
+      else earlier.push(note);
+    }
+    editor({ ...draft, earlier }, true);
+    const line = state.problemLine ?? state.stoppedAt?.line ?? state.remaining?.[0]?.line ?? 1;
+    focusStep($('brief'), line - 1);
+  }
+
+  function leave(state, returnToDraft) {
+    request('explorestop', { id: state.id }, result => {
+      if (returnToDraft) edit(state);
+      else render(result);
+    }, 'Ending this visit…', message => problem(message + ' Try ending the visit again.'));
+  }
+
+  // A Stop can cross a response in transit. Cancel by session, not by the
+  // previous decision token, and never advance a late review after Stop.
+  async function advance(state, choice) {
+    const { id, token } = state;
+    const controller = new AbortController();
+    let stopping, result, error;
+    const stop = button('Stop exploring', () => {
+      stop.disabled = true;
+      status.textContent = 'Stopping…';
+      stopping = post('explorestop', { id }).then(async response => {
+        if (!response.ok) throw new Error();
+        const ended = await response.json();
+        if (ended.status !== 'stopping') {
+          controller.abort();
+          return ended;
+        }
+      }).catch(() => {
+        status.textContent = 'Could not confirm the stop. The time limit still applies.';
+      });
+    });
+    stop.classList.add('stop');
+    display(3, choice ? 'Checking your choice' : state.status === 'start' ? 'Opening the starting page' : 'Checking the result');
+    work.append(el('p', 'Stopping prevents further actions. A request already sent cannot be recalled.'));
+    actions(stop);
+    await request(choice ? 'exploreanswer' : 'exploreallow', { token, choice },
+      response => { result = response; }, 'Waiting for the browser…', message => { error = message; }, controller.signal);
+    if (stopping) result = await stopping ?? result;
+    if (result && !(stopping && result.token)) return render(result);
+
+    // Read the existing receipt after a lost response. Never repeat the action.
+    const failed = () => {
+      edit(state);
+      problem('We could not confirm the last request. Ask the person who set up a11yQuest to check the visit before trying again.');
+    };
+    await request('explorestatus', { id }, current => {
+      if (stopping && current.token) return failed();
+      render(current);
+      if (error && current.token) problem(error);
+    }, 'Checking the visit record…', failed);
+  }
+
+  function boundaries(state) {
+    if (state.forbid.length) work.append(el('h2', 'Never do these actions'), list(state.forbid));
+    work.append(el('h2', 'Stopping point'), el('p', state.stop || 'Stop after the last requested action is verified.'));
+  }
+
+  function start(state) {
+    display(2, state.problem ? 'Check your instructions' : 'Allow the starting visit?');
+    work.append(el('p', state.url, 'lead'));
+    if (state.problem) {
+      work.append(el('p', 'Line ' + state.problemLine + ' — ' + explanation[state.problem]),
+        el('p', 'No page was requested.'), original());
+      return actions(button('Edit brief', () => leave(state, true), true));
+    }
+    work.append(el('p', 'Open this page once as a signed-out guest. You decide about each action separately.'),
+      list(['The site receives the page request and your network address. Your brief and saved accounts stay here. No AI request is sent.',
+        state.environment === 'Local' ? 'This controlled test site allows sample values and dialogs.'
+          : 'Only links on this site are available. Scripts, forms and extra files are blocked. Some pages may look incomplete.',
+        'A private record on this computer keeps your brief, addresses, page labels, choices and results.']),
+      el('h2', 'Your request'), original());
+    if (draft.earlier?.length) work.append(el('h2', 'Earlier choices to check again'), list(draft.earlier.map(a => a.text)));
+    boundaries(state);
+    const { sessionMs, browserMs, commands, repeats } = state.limits;
+    work.append(el('p', 'You have ' + sessionMs / 60000 + ' minutes including decisions. The browser can work for ' +
+      browserMs / 1000 + ' seconds, with up to ' + commands + ' actions including the visit and at most ' +
+      repeats + ' uses of any action.', 'hint'));
+    actions(button('Return without visiting', () => leave(state, true)),
+      button('Allow starting visit', () => advance(state), true));
+  }
+
+  function context(state) {
+    const current = state.remaining[0];
+    const box = el('div');
+    box.id = 'choiceHint';
+    box.append(el('p', 'Line ' + current.line + ' of your request', 'muted'), el('p', current.wording, 'briefCopy'));
+    const place = state.scope.role === 'page'
+      ? state.pageName ? 'Page “' + state.pageName + '”' : 'Current page'
+      : 'Dialog “' + state.scope.name + '”';
+    box.append(el('p', place), el('p', state.page, 'hint'));
+    work.append(box);
+    return box;
+  }
+
+  function history(state) {
+    if (state.confirmed.length) work.append(details('Confirmed actions (' + state.confirmed.length + ')',
+      list(state.confirmed.map(step => actionText(step) + '. ' + checkText(step)), true)));
+    if (state.remaining.length > 1) work.append(details('Still to check', list(state.remaining.slice(1).map(requirement))));
+    work.append(details('Your full request', original()));
+  }
+
+  function question(state, selection) {
+    display(3, state.question);
+    const box = context(state);
+    const previous = draft.earlier?.find(a => a.path === state.remaining[0].path);
+    if (previous) box.append(el('p', 'Earlier choice to verify again. ' + previous.text));
+    if (state.repeated) {
+      const last = state.confirmed.at(-1);
+      box.append(el('p', 'Last action — ' + actionText(last)), el('p', 'Verified result — ' + checkText(last)),
+        el('p', 'If you need a different check, keep your line and edit the brief.'));
+    } else box.append(el('p', 'These labels came from the page. Your choice does not allow an action.'));
+    const choices = state.choices.map(({ step }) => ({
+      label: state.repeated ? 'Keep the last check and count this line as the same result' : actionText(step),
+    }));
+    const group = radioGroup(state.repeated ? 'How should we handle this line?' : 'Choose one action', choices, box);
+    const radios = group.querySelectorAll('input');
+    radios[0].id = 'choice';
+    if (selection !== undefined) radios[selection].checked = true;
+    const selected = () => group.querySelector(':checked')?.value;
+    work.append(group);
+    if (choices.length > 1) {
+      work.append(el('p', 'Optional. Review the text before asking for a suggestion. You can continue without AI.', 'hint'),
+        button('Review AI request', () => {
+          const value = selected();
+          reviewProvider({ url: state.page, brief: state.wording }, () => question(state, value), true);
+        }));
+    }
+    history(state);
+    actions(button('Edit brief', () => leave(state, true)), button('Stop exploring', () => leave(state)),
+      button('Apply choice', () => {
+        const index = selected();
+        if (index === undefined) return problem('Select an option or edit your brief.', 'choice');
+        advance(state, state.choices[index].choice);
+      }, true));
+  }
+
+  function review(state) {
+    const { step } = state;
+    display(3, 'Allow action ' + (state.confirmed.length + 1) + '?');
+    context(state);
+    const action = el('section', '', 'nextAction');
+    action.append(el('h2', actionText(step)));
+    if (step.url) action.append(el('p', step.url));
+    action.append(el('p', 'Expected result — ' + checkText(step)));
+    work.append(action, el('p', 'Allow only this action once. The site may record it. Edit brief ends the visit.'));
+    history(state);
+    actions(button('Edit brief', () => leave(state, true)), button('Stop exploring', () => leave(state)),
+      button('Allow this action', () => advance(state), true));
+  }
+
+  function finish(state) {
+    const complete = state.status === 'complete' && state.candidate;
+    display(complete ? 4 : 3, complete ? 'Review your new plan' : 'Exploration stopped');
+    $('saved').hidden = false;
+    if (complete) {
+      work.append(el('p', 'The browser verified these actions during the visit. This plan is for review only. It has not been saved or replayed.', 'lead'));
+    } else {
+      work.append(el('p', explanation[state.reason] || 'We could not verify this visit.'),
+        el('p', 'This plan is incomplete. No journey was saved.'));
+      if (state.uncertain) work.append(el('p', 'A request may have been sent. Its effect is uncertain. Check before trying again.'));
+      if (state.lastView) {
+        const { name, count, role } = state.lastView;
+        work.append(el('p', 'Last verified view — ' + (role === 'page' ? 'page' : 'dialog') +
+          (name ? ' “' + name + '”' : '') + ' with ' + count + (count === 1 ? ' control.' : ' controls.')));
+      }
+      if (state.stoppedAt) work.append(el('h2', 'First unconfirmed instruction'), el('p', requirement(state.stoppedAt)));
+      if (state.unreached?.length) work.append(el('h2', 'Not reached'), list(state.unreached.map(requirement)));
+    }
+    work.append(el('h2', 'Your request'), original());
+    if (state.answers.length) work.append(el('h2', 'Your clarifications'), list(state.answers.map(decisionText)));
+    work.append(el('h2', 'Starting point'), el('p', state.url),
+      el('p', state.environment + ' site · Fresh guest session · No sign-in', 'muted'));
+    if (state.confirmed.length) {
+      const steps = el('ol', '', 'route');
+      for (const step of state.confirmed) {
+        const row = el('li');
+        row.append(el('strong', actionText(step)), el('p', 'Requested — ' + state.tasks[step.line - 1], 'hint'),
+          el('p', checkText(step)));
+        if (step.url) row.append(el('p', step.url, 'hint'));
+        steps.append(row);
+      }
+      work.append(el('h2', 'Confirmed actions'), steps);
+    }
+    boundaries(state);
+    work.append(el('p', 'No separate test or screen reader run has taken place.', 'hint'));
+    actions(button('Edit brief', () => edit(state)), button('Start a new journey', () => editor()));
+  }
+
+  function render(state) {
+    // Earlier choices are reminders, with no authority. A different answer
+    // invalidates all later reminders even when the wording hasn't changed.
+    for (const answer of state.answers) {
+      const prior = draft.earlier?.find(note => note.path === answer.path);
+      if (prior && prior.text !== decisionText(answer)) {
+        draft.earlier = draft.earlier.filter(note => note.prefix.length < answer.line);
+      }
+    }
+    switch (state.status) {
+      case 'start': return start(state);
+      case 'question': return question(state);
+      case 'review': return review(state);
+      default: return finish(state);
+    }
+  }
+
+  request('explorepreview', { url: draft.url, brief: draft.brief }, render, 'Checking your instructions locally…');
+}
+
 function preview(input) {
-  const { replacements, ...draft } = input;
+  const { replacements, earlier, ...draft } = input;
   draft.clarifications = replacements.map(({ index, task, value, repeated }) => repeated
     ? 'Removed “' + task + '” because it repeats the result of step ' + (index + 1) + '.'
     : 'Step ' + (index + 1) + ' changed from “' + task + '” to “' + value + '”.');
@@ -362,20 +648,9 @@ function clarify(input, { task, index, options, previous }) {
   }
   context.append(el('p', 'Choose Edit brief to change your wording. If an action or check you need is missing, keep your line. ' +
     'Ask the person who set up a11yQuest to add it before you continue.'));
-  const group = el('fieldset');
-  group.setAttribute('aria-describedby', context.id);
-  group.append(el('legend', previous ? 'What should happen to this line?' : 'Which action did you mean?'));
   const choices = options.map(label => ({ label }));
   if (previous) choices.push({ label: 'Keep the result of step ' + index + ' and remove this repeated line', repeated: true });
-  for (const [i, option] of choices.entries()) {
-    const label = el('label', option.label);
-    const radio = el('input');
-    radio.type = 'radio';
-    radio.name = 'option';
-    radio.value = i;
-    label.prepend(radio);
-    group.append(label);
-  }
+  const group = radioGroup(previous ? 'What should happen to this line?' : 'Which action did you mean?', choices, context);
   work.append(context, group);
   actions(button('Edit brief', () => {
     editor(input, true);

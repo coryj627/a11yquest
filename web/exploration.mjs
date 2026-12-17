@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { observe } from './observations.mjs';
-import { proposal, requirements, resolve } from './intent.mjs';
+import { proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep, dispatch, verifyTransition } from './interaction.mjs';
 
 const expired = 'This decision is no longer available. Review the current step.';
@@ -19,15 +19,18 @@ export function exploration(root, { address, open, environment, onObservation })
 
   async function handle(action, data, disconnect) {
     if (action === 'explorepreview') {
-      if (session) throw new Problem('Stop this exploration before starting another.');
       if (Object.keys(data).length !== 2) throw new Problem(expired);
       const url = address(data.url);
       const route = requirements(data.brief);
+      // A lost preview response must not strand the draft for five minutes.
+      // Only a local, unused preview may be replaced without an explicit stop.
+      if (session?.unused()) await session.stop('cancelled');
+      if (session) throw new Problem('Stop this exploration before starting another.');
       onObservation();
       session = start(url, route);
       return session.view();
     }
-    if (action === 'explorestatus' && last && data.id === last.id) return structuredClone(last);
+    if (['explorestatus', 'explorestop'].includes(action) && last && data.id === last.id) return structuredClone(last);
     if (!session) throw new Problem(expired);
     return session.handle(action, data, disconnect);
   }
@@ -46,10 +49,12 @@ export function exploration(root, { address, open, environment, onObservation })
     timer.unref();
 
     const record = (name, data) => write(join(folder, name + '.json'), JSON.stringify({ id, at: Date.now(), ...data }));
-    const current = () => route.actions[steps.length];
+    // A confirmed repeated result covers one line without another command.
+    let cursor = 0;
+    const current = () => route.actions[cursor];
     const view = () => structuredClone({ id, environment, url, until, limits, browserMs, commands,
       tasks: route.tasks, forbid: route.forbid, stop: route.stop, confirmed: steps, answers,
-      remaining: route.actions.slice(steps.length), ...pending.display });
+      remaining: route.actions.slice(cursor), ...pending.display });
     function offer(display, decision) {
       pending = { display: { token: randomUUID(), ...display }, decision };
       return view();
@@ -68,7 +73,14 @@ export function exploration(root, { address, open, environment, onObservation })
       if (interrupted) {
         result.reason = reason;
         result.stoppedAt = current();
-        result.unreached = route.actions.slice(steps.length + 1);
+        result.unreached = route.actions.slice(cursor + 1);
+        if (evidence?.status === 'observed') {
+          const { scope, headings, controls } = evidence.browserState.value;
+          const main = headings.filter(h => h.level === 1);
+          const pageName = main.length === 1 ? main[0].name : undefined;
+          result.lastView = { name: scope.role === 'page' ? pageName : scope.name,
+            role: scope.role, count: controls.length };
+        }
       } else {
         result.candidate = { start: url, environment, conditions: ['Fresh guest session'], steps,
           stop: { after: steps.at(-1).path, forbid: route.forbid } };
@@ -96,11 +108,19 @@ export function exploration(root, { address, open, environment, onObservation })
 
     function next(answer) {
       if (!current()) return finish();
-      if (commands >= limits.commands) return finish('limit');
       const intent = current();
-      const decision = resolve(intent, evidence, route, environment);
+      const previous = steps.at(-1);
+      const result = repeatedResult(intent, previous, evidence);
+      if (result) {
+        return offer({ status: 'question', question: 'Does this line repeat the last result?', repeated: true,
+          page: result.url, scope: result.scope, wording: intent.wording,
+          choices: [{ choice: randomUUID(), step: previous }] }, result);
+      }
+      if (commands >= limits.commands) return finish('limit');
+      const decision = resolve(intent, evidence, route, environment, previous);
       if (decision.reason) return finish(decision.reason);
       const { options, scope } = decision;
+      const pageName = decision.headings.length === 1 ? decision.headings[0].name : undefined;
       const choices = options.map((_, index) => proposal(intent, decision, index));
       const step = choices[answer?.index ?? 0];
       if (answer || choices.length === 1) {
@@ -108,7 +128,7 @@ export function exploration(root, { address, open, environment, onObservation })
           isDeepStrictEqual(prior.within, step.within) && prior.input === step.input && prior.value === step.value);
         if (repeats.length >= limits.repeats) return finish('limit');
       }
-      const repeat = route.actions.slice(0, steps.length).some(a =>
+      const repeat = route.actions.slice(0, cursor).some(a =>
         a.wording.toLowerCase() === intent.wording.toLowerCase() && (a.kind === intent.kind || a.line !== intent.line));
       if (!answer && (choices.length > 1 || repeat)) {
         const question = repeat && choices.length === 1 ? 'Repeat this action?' : 'Which control did you mean?';
@@ -116,14 +136,17 @@ export function exploration(root, { address, open, environment, onObservation })
         onObservation({ status: 'observed', browserState: {
           value: { url: decision.url, scope, controls: options },
         } }, intent.wording);
-        return offer({ status: 'question', question, page: decision.url, scope, wording: intent.wording,
+        return offer({ status: 'question', question, page: decision.url, pageName, scope, wording: intent.wording,
           choices: choices.map(step => ({ choice: randomUUID(), step })) }, decision);
       }
-      return offer({ status: 'review', step, scope, page: decision.url }, decision);
+      return offer({ status: 'review', step, scope, page: decision.url, pageName }, decision);
     }
 
     async function handle(action, data, disconnect) {
       if (action === 'explorestatus' && data.id === id && !busy) return view();
+      // A response may still be in transit after the next token has been
+      // issued. The session ID can stop work but never authorize an action.
+      if (action === 'explorestop' && data.id === id) return stop('cancelled');
       if (!pending || data.token !== pending.display.token) throw new Problem(expired);
       if (action === 'explorestop') return stop('cancelled');
       if (busy) throw new Problem(expired);
@@ -170,12 +193,14 @@ export function exploration(root, { address, open, environment, onObservation })
           browser.guard.confirm();
           before = await observe(browser.page, options);
           signal.throwIfAborted();
-          const live = resolve(intent, before, route, environment);
+          const live = display.repeated ? repeatedResult(intent, steps.at(-1), before)
+            : resolve(intent, before, route, environment, steps.at(-1));
           if (!isDeepStrictEqual(live, decision)) {
             reason = 'changed';
             record(intent.path + '-changed', { observation: before });
           } else if (question) {
-            const answer = { path: intent.path, wording: intent.wording, step: display.choices[index].step };
+            const answer = { path: intent.path, line: intent.line, wording: intent.wording, step: display.choices[index].step };
+            if (display.repeated) answer.repeated = true;
             record(intent.path + '-answer', { answer, observation: before });
             answers.push(answer);
             evidence = before;
@@ -204,12 +229,13 @@ export function exploration(root, { address, open, environment, onObservation })
         evidence = after;
         steps.push(checked);
       }
+      if (checked || display.repeated) cursor++;
       busy = false;
-      return next(question ? { index } : undefined);
+      return next(question && !display.repeated ? { index } : undefined);
     }
 
-    offer({ status: 'start', step: { input: 'goto', url }, problem: route.problem });
-    return { handle, view, stop };
+    offer({ status: 'start', step: { input: 'goto', url }, problem: route.problem, problemLine: route.problemLine });
+    return { handle, view, stop, unused: () => !busy && !commands };
   }
   return { handle, active: () => Boolean(session), close: () => session?.stop('cancelled') };
 }

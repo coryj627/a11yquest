@@ -312,6 +312,54 @@ test('reopen, replay and package a prepared journey with provider access disable
   }
 });
 
+test('provider review during clarification keeps the choice through refusal, error and a different suggestion', async t => {
+  const { root, provider, api, net } = await setup(t, { visit: false, html:
+    '<a href="/article"><svg role="img" aria-label="Picture of Read article"></svg></a><a href="/other">Unrelated</a>' });
+  const { url, server } = await serve(root, { provider });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 540 }, forcedColors: 'active' });
+  const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+  const heading = name => expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
+  await page.goto(url);
+  await page.getByLabel('Starting URL').fill(start);
+  await page.getByLabel('Steps to follow').fill('Open Read article\nOpen Another item');
+  await press('Review new site');
+  await press('Allow starting visit');
+  await heading('Which control did you mean?');
+  const image = page.getByRole('radio', { name: /image link/ });
+  await image.press('Space');
+  await press('Review AI request');
+  await heading('Share this text for one suggestion?');
+  await expect(page.locator('#progress [aria-current]')).toContainText('Explore');
+  await expect(page.locator('#work')).toContainText(endpoint);
+  await expect(page.locator('#work')).not.toContainText(/Unrelated|Another item/);
+  await press('Return without sharing');
+  await heading('Which control did you mean?');
+  await expect(image).toBeChecked();
+  assert.equal(api.requests.length, 0);
+  api.status = 401;
+  await press('Review AI request');
+  await press('Send once for a suggestion');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(image).toBeChecked();
+  api.status = 200;
+  await press('Review AI request');
+  await press('Send once for a suggestion');
+  await heading('Suggested action');
+  await expect(page.locator('#work')).toContainText('text link');
+  await press('Return to the question');
+  await expect(image).toBeChecked();
+  await press('Apply choice');
+  await heading('Allow action 1?');
+  await expect(page.locator('.nextAction')).toContainText('image link');
+  await press('Edit brief');
+  await expect(page.getByLabel('Steps to follow')).toHaveValue('Open Read article\nOpen Another item');
+  assert.equal(api.requests.length, 2);
+  assert.deepEqual(net.requests, ['/']);
+});
+
 test('keyboard review, refusal, failure, success and cancellation preserve the draft at 320px', async t => {
   const { root, provider, api, net } = await setup(t, { visit: false });
   const { url, server } = await serve(root, { provider });
