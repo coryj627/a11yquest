@@ -281,3 +281,16 @@ test('a count quoted with an item must match the entire approved noun phrase bef
     assert.equal(revise(value).request, undefined);
   }
 });
+
+test('a cart count cannot be offered by dropping another requested change', () => {
+  const quantity = part('quantity', 'Use 4 boxes instead', 'boxes', '4');
+  const extra = part('enter', 'Type Navy for Shade', 'Shade', 'Navy');
+  for (const parts of [[quantity, extra], [extra, quantity], [quantity, part('quantity', 'Use 5 boxes', 'boxes', '5')]]) {
+    const result = interpret(parts.map(p => p.source), { parts }, 'Local', boxes, true);
+    assert.equal(result.request, undefined);
+    assert.equal(result.revised, undefined);
+    assert.equal(result.local, undefined);
+    assert.equal(result.parts.length, 2);
+    assert.match(result.question.text, /single quantity change/);
+  }
+});

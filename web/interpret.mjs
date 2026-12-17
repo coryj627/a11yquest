@@ -290,7 +290,7 @@ function checkPart(part, parent, environment, simulateCart) {
 function approvedCount(part, steps) {
   const item = steps.at(-1);
   const quantities = steps.filter(s => s.input === 'selectOption' && same(s.control.name, 'Quantity'));
-  if (item.check !== 'cart' || !item.within?.name || quantities.length !== 1 ||
+  if (!item.within?.name || quantities.length !== 1 ||
       quantities[0] !== steps.at(-2) || quantities[0].within?.name !== item.within.name) return;
   const phrase = part.source.replace(/ instead$/i, '');
   const words = /^(?:make (?:it|that)|use|choose) (\d+)(?: (.+))?$/i.exec(phrase);
@@ -307,7 +307,11 @@ function approvedCount(part, steps) {
 
 function editRequest(changed, parent) {
   const [first, second] = changed;
-  if (parent.plan.steps.at(-1).check === 'cart' && first?.kind !== 'quantity') return;
+  if (parent.plan.steps.at(-1).check === 'cart') {
+    if (changed.length !== 1 || first.kind !== 'quantity') return;
+    const count = approvedCount(first, parent.plan.steps);
+    return count && 'Change Quantity to ' + count;
+  }
   if (changed.length === 2 && first.kind === 'query' && second.kind === 'textLink') {
     return 'Search for ' + first.value + ' instead and use the title of ' + second.target;
   }
@@ -321,10 +325,6 @@ function editRequest(changed, parent) {
       if (first.kind === 'textLink' && presentation !== 'text' ||
           first.kind === 'imageLink' && presentation !== 'image') return;
       return 'Open ' + first.target + ' instead';
-    }
-    case 'quantity': {
-      const count = approvedCount(first, parent.plan.steps);
-      return count && 'Change Quantity to ' + count;
     }
     case 'enter': case 'select':
       if (!first.target) return 'Choose ' + first.value + ' instead';
@@ -372,8 +372,10 @@ function reviewEdit(result, parent, environment, simulateCart) {
   const focus = parts.find(p => p.reason) ?? changed.at(-1) ?? parts[0];
   const last = parent.plan.steps.at(-1);
   let question = 'Which field should change, and what value should it use?';
-  if (last.check === 'cart') question = 'Which approved item should use this quantity? Give its full name and count.';
-  else if (parent.plan.steps.at(-2)?.check === 'results' || ['query', 'search'].includes(changed[0]?.kind)) {
+  if (last.check === 'cart') {
+    question = changed.length > 1 ? 'Which single quantity change do you want? The other steps must stay the same.'
+      : 'Which approved item should use this quantity? Give its full name and count.';
+  } else if (parent.plan.steps.at(-2)?.check === 'results' || ['query', 'search'].includes(changed[0]?.kind)) {
     question = 'Which search term and full result title should the journey use?';
   } else if (last.check === 'reveal') question = 'Which section and result should the journey show?';
   else if (last.check === 'destination') {
