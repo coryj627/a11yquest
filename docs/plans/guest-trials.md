@@ -49,17 +49,14 @@ Each row represents one unchanged saved version. Times are milliseconds. Explora
 
 The [earlier availability and control checks](specs/guest-cases-v1.md#verification-and-later-reporting) do not count toward this build. H1 remains private and outside the fixture denominator.
 
-## Matched provider comparison
+## How to interpret the AI results
 
-The [controlled comparison](specs/guest-trials.md#controlled-provider-comparison) evaluates the optional first-action suggestion. It cannot establish whether a model can generate a complete route or rescue an unsupported stop. Five original briefs share the same first menu action. The results will need to account for this repetition.
+This build used local rules for these seven briefs. The optional provider could suggest a first control or help with a choice on an observed page. It never saw the four briefs that stopped before a visit. **The trial did not measure how well a model could interpret those briefs.** Counting model calls describes cost and involvement. It does not measure authoring quality.
 
-Twelve pairs of screened request bodies are frozen. They cover seven original requests, three eligible edits and two title choices. Only synthetic evidence is eligible. No live provider request has been made for this comparison.
+The proposed comparison of Sonnet 4.6 and 5.5 was retired before any requests were sent. Both scores remain unmeasured. The [current model decision](https://github.com/coryj627/a11yquest/issues/67) selects Sonnet 5.5 at medium effort. It does not rely on a result from this trial.
 
-| Requested model | Effort | Live calls | Score, usage, wait and cost |
-|---|---|---:|---|
-| Sonnet 4.6 | Medium | 0 | Unmeasured |
-| Sonnet 5.5 | Medium | 0 | Unmeasured |
+Use the [follow-up procedure](specs/guest-trials.md#ai-assisted-authoring) to measure how well the model uses relevant context. Preserve these first attempts beside the new results.
 
 ## Milestone decision
 
-**Keep Milestone 6 open.** The three required local routes meet the technical threshold using L4a-modal for cancellation. L4b-cancel remains incomplete. The independent public run, prepared control results and matched comparison are pending. The [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) are also outstanding. Keep the current model baseline.
+**Keep Milestone 6 open.** The three required local routes meet the technical threshold using L4a-modal for cancellation. L4b-cancel remains incomplete. The independent public run, prepared controls, AI-assisted evaluation and [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) remain outstanding.

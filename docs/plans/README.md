@@ -62,7 +62,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#52 — Accessible authoring and review](https://github.com/coryj627/a11yquest/issues/52) · [Explore a new site](web-authoring.md#explore-a-new-site) · [Decisions and verification](specs/guided-discovery.md)
 - [#53 — Save, reopen and replay](https://github.com/coryj627/a11yquest/issues/53) · [Approval, evidence and independent replay](specs/discovered-replay.md)
 - [#54 — Edit, export and reader handoff](https://github.com/coryj627/a11yquest/issues/54) · [Revision and ZIP verification](specs/discovered-revisions.md)
-- [#55 — Technical trial and matched comparison](https://github.com/coryj627/a11yquest/issues/55) · [Results](guest-trials.md) · [Verification](specs/guest-trials.md)
+- [#55 — Technical trial and AI-assisted evaluation](https://github.com/coryj627/a11yquest/issues/55) · [Results](guest-trials.md) · [Verification](specs/guest-trials.md)
 - [#56 — Independent author sessions](https://github.com/coryj627/a11yquest/issues/56)
 
 ## Earlier research
