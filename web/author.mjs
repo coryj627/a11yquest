@@ -4,6 +4,7 @@ import { preview } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { route } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { pitch, sites } from './sites.mjs';
+import { actionText } from './guided.js';
 
 export class Problem extends Error {
   constructor(message, field, step) {
@@ -104,10 +105,14 @@ function strategy(site, selected) {
   if (selected.length === 3) return 'pitch';
 }
 
-export function describe({ draft, name, observations, reader }) {
+export function describe({ draft, name, observations, reader, checks }) {
   const { start, stop, revision } = draft.definition.journey;
-  const steps = route(draft.definition).map(({ instruction, outcome }, i) => {
+  const steps = route(draft.definition).map(({ instruction, outcome, variable }, i) => {
     const { control, within, url } = observations[i];
+    if (checks) {
+      const input = variable ? control.role === 'combobox' ? 'selectOption' : 'fill' : 'click';
+      instruction = actionText({ ...observations[i], ...checks[i], input, value: variable?.value }) + '.';
+    }
     return { instruction, outcome, role: control.role, within: within?.name, url };
   });
   return { name, revision, url: start.url, account: draft.account, environment: draft.environment,
@@ -125,8 +130,15 @@ export function changes(before, after) {
   if (a.url !== b.url) result.push('Start changed from ' + a.url + ' to ' + b.url + '.');
   for (let i = 0; i < Math.max(a.steps.length, b.steps.length); i++) {
     if (!isDeepStrictEqual(a.steps[i], b.steps[i])) {
-      result.push('Step ' + (i + 1) + ' was “' + (a.steps[i]?.instruction ?? 'absent') +
-        '” and is now “' + (b.steps[i]?.instruction ?? 'removed') + '”.');
+      const from = a.steps[i], to = b.steps[i];
+      const step = 'Step ' + (i + 1);
+      if (from?.instruction !== to?.instruction) result.push(step + ' was “' + (from?.instruction ?? 'absent') +
+        '” and is now “' + (to?.instruction ?? 'removed') + '”.');
+      if (after.checks && from && to) {
+        if (from.url !== to.url) result.push(step + ' destination changed from ' + from.url + ' to ' + to.url + '.');
+        if (from.outcome !== to.outcome) result.push(step + (i === b.steps.length - 1 ? ' stopping point' : ' result') +
+          ' changed from “' + from.outcome + '” to “' + to.outcome + '”');
+      }
     }
   }
   return result.length ? result : ['The wording changed. The actions and stop are the same.'];

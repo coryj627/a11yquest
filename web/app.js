@@ -147,7 +147,7 @@ async function request(action, data, next, wait = '', fail = problem, signal) {
 }
 
 const preparedStages = [...$('progress').children].map(li => li.textContent);
-const guestStages = ['Describe', 'Review visit', 'Explore', 'Review plan', 'Allow run', 'Results'];
+const guestStages = ['Describe', 'Review visit', 'Explore', 'Review plan', 'Allow run', 'Results', 'Export'];
 
 function progress(step, stages) {
   $('position').textContent = 'Step ' + step + ' of ' + stages.length + ' · ' + stages[step - 1];
@@ -392,10 +392,13 @@ function reviewVisit(draft, { token, url, details }) {
 // Each view belongs to one immutable draft. Corrections end the visit.
 // Only text about earlier choices survives, never a token or a selection.
 function explore(draft) {
-  const display = (stage, heading) => show(stage, heading, 'New site', false, guestStages);
+  const { previous } = draft;
+  const display = (stage, heading) => show(stage, heading,
+    previous ? 'Revising ' + version(previous) : 'New site', false, guestStages);
   const original = () => el('p', draft.brief, 'briefCopy');
 
   function edit(state) {
+    if (previous) return revisionEditor(previous, draft.change);
     const earlier = [...(draft.earlier ?? [])];
     for (const answer of state.answers) {
       const note = { path: answer.path, text: decisionText(answer), prefix: state.tasks.slice(0, answer.line) };
@@ -464,6 +467,8 @@ function explore(draft) {
   function start(state) {
     display(2, state.problem ? 'Check your instructions' : 'Allow the starting visit?');
     work.append(el('p', state.url, 'lead'));
+    if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change),
+      el('p', 'The browser needs a fresh visit to reach and check the changed steps. You decide before each action. The original stays saved.'));
     if (state.problem) {
       work.append(el('p', 'Line ' + state.problemLine + ' — ' + explanation[state.problem]),
         el('p', 'No page was requested.'), original());
@@ -474,7 +479,7 @@ function explore(draft) {
         state.environment === 'Local' ? 'This controlled test site allows sample values and dialogs.'
           : 'Only links on this site are available. Scripts, forms and extra files are blocked. Some pages may look incomplete.',
         'A private record on this computer keeps your brief, addresses, page labels, choices and results.']),
-      el('h2', 'Your request'), original());
+      el('h2', previous ? 'Revised steps to check' : 'Your request'), original());
     if (draft.earlier?.length) work.append(el('h2', 'Earlier choices to check again'), list(draft.earlier.map(a => a.text)));
     boundaries(state);
     const { sessionMs, browserMs, commands, repeats } = state.limits;
@@ -574,7 +579,13 @@ function explore(draft) {
       if (state.stoppedAt) work.append(el('h2', 'First unconfirmed instruction'), el('p', requirement(state.stoppedAt)));
       if (state.unreached?.length) work.append(el('h2', 'Not reached'), list(state.unreached.map(requirement)));
     }
-    work.append(el('h2', 'Your request'), original());
+    if (previous) {
+      work.append(el('h2', 'Your requested change'), el('p', draft.change));
+      if (state.changes) work.append(el('h2', 'Changes from revision ' + previous.revision +
+        ' to revision ' + (previous.revision + 1)), list(state.changes),
+      el('p', 'The other steps and restrictions stay the same. Your original and its results are kept.'));
+    }
+    work.append(el('h2', previous ? 'Revised steps' : 'Your request'), original());
     if (state.answers.length) work.append(el('h2', 'Your clarifications'), list(state.answers.map(decisionText)));
     work.append(el('h2', 'Starting point'), el('p', state.url),
       el('p', state.environment + ' site · Fresh guest session · No sign-in', 'muted'));
@@ -616,7 +627,12 @@ function explore(draft) {
     }
   }
 
-  request('explorepreview', { url: draft.url, brief: draft.brief }, render, 'Checking your instructions locally…');
+  if (previous) {
+    request('revise', { key: previous.key, request: draft.change }, state => {
+      draft.brief = state.tasks.join('\n');
+      render(state);
+    }, 'Checking your change locally…');
+  } else request('explorepreview', { url: draft.url, brief: draft.brief }, render, 'Checking your instructions locally…');
 }
 
 function preview(input) {
@@ -701,7 +717,34 @@ function route(data, container = work) {
 }
 
 const version = s => s.name + ' · Revision ' + s.revision;
-const edit = s => button('Revise journey', () => editor({ source: s.key, url: s.url, brief: s.tasks.join('\n') }));
+function revisionEditor(previous, change) {
+  show(1, 'Revise your journey', version(previous), false, guestStages);
+  work.append(el('p', 'Describe one change. The original journey and its results stay saved.', 'lead'));
+  const label = el('label', 'What should change?');
+  label.htmlFor = 'change';
+  const example = previous.steps.some(s => s.role === 'searchbox')
+    ? 'For a search, give the new term and title. For example, “Search for mugs instead and use the title of Blue mug.”'
+    : previous.steps.some(s => s.role === 'combobox')
+      ? 'For a selection, try “Change Topic to Events.”'
+      : 'For a different final link, try “Open News instead.”';
+  const hint = el('p', example + ' Use public test data only.', 'hint');
+  hint.id = 'changeHint';
+  const input = el('textarea');
+  input.id = 'change';
+  input.rows = 3;
+  input.maxLength = 4000;
+  input.autocomplete = 'off';
+  input.setAttribute('aria-describedby', hint.id);
+  input.value = change ?? '';
+  work.append(label, hint, input, el('p', 'Reviewing your change stays on this computer. No visit or AI request.', 'hint'));
+  actions(button('Back to saved version', () => openSaved(previous.key)),
+    button('Review change', () => explore({ previous, change: input.value }), true));
+  route(previous);
+  if (change !== undefined) input.focus();
+}
+
+const edit = s => button('Revise journey', () => s.discovered ? revisionEditor(s) :
+  editor({ source: s.key, url: s.url, brief: s.tasks.join('\n') }));
 const exportButton = s => button('Review export', () => request('export', { key: s.key }, e => reviewExport(s, e),
   'Preparing a private preview…'), true);
 
@@ -719,7 +762,7 @@ function permit(s, reader = false) {
   work.append(el('p', 'Purchases, submissions and other consequential actions need separate approval. This app stops before them.'));
   const run = button('Allow one run', () => request('run', { token: reader ? s.virtual : s.run }, results,
     target + ' is running. You can reopen this attempt in Saved journeys.'), true);
-  actions(button('View results without running', () => results(s)), ...(s.discovered ? [] : [edit(s)]), run);
+  actions(button('View results without running', () => results(s)), ...(s.discovered && !s.canRevise ? [] : [edit(s)]), run);
 }
 
 const stopReasons = {
@@ -774,13 +817,14 @@ function results(s) {
   if (s.busy) return actions(button('Refresh results', () => openSaved(s.key)));
   const buttons = [button('Review Playwright run', () => permit(s))];
   if (s.virtual) buttons.push(button('Review virtual reader run', () => permit(s, true)));
-  if (!s.discovered) buttons.push(edit(s), exportButton(s));
+  if (!s.discovered || s.canRevise) buttons.push(edit(s));
+  buttons.push(exportButton(s));
   actions(...buttons);
   work.append(button('Start a new journey', () => editor()));
 }
 
 function reviewExport(s, data) {
-  show(5, 'Review your export', version(s));
+  show(s.discovered ? 7 : 5, 'Review your export', version(s), false, s.discovered ? guestStages : preparedStages);
   work.append(el('p', 'Download one revision for your team. No files are sent to anyone.', 'lead'));
   const filename = el('strong', data.filename);
   filename.id = 'downloadName';
@@ -791,11 +835,12 @@ function reviewExport(s, data) {
     el('p', 'The definition, site addresses, visible control names, sample values, review fingerprint, Playwright test, setup instructions and progress counts for ' + data.attempts.length + ' attempts.'));
   if (data.account) work.append(el('p', 'Includes the account alias, sign-in path and names of required settings.'));
   if (data.reader) work.append(el('p', 'Includes a Guidepup Virtual script for this route.'));
+  if (data.discovered) work.append(el('p', 'Only Playwright can run this journey. The checked evidence for future screen reader planning stays on this computer.'));
   work.append(el('p', data.reference ? 'The native-reference folder includes VoiceOver and NVDA scripts and historical pilot results. Those results belong to the reference journey.' :
     'No matching native scripts are available for this route.'));
   work.append(details('Review all files', list(data.inventory)), details('ZIP checksum (SHA-256)', el('code', data.sha256)),
     el('h2', 'Kept out'),
-    el('p', 'Your original brief, other revisions, credentials, session data, run permissions, raw observations and reader transcripts.'));
+    el('p', 'Your original brief, edit requests, AI exchanges, other revisions, credentials, session data, run permissions, raw observations and reader transcripts.'));
   const download = button('Download journey ZIP', () =>
     request('download', { token: data.download }, blob => {
       const link = el('a');

@@ -4,7 +4,7 @@
 
 ## Scope
 
-An author can describe a journey, review a starting visit, explore one interaction at a time and compare the resulting plan with the request. The [local app](../../../web/app.js) uses the existing editor and authenticated host. Four stages lead to review. Two more cover run permission and results. Prepared journeys keep their own five stages. The [one-page guest check](guest-permissions.md) remains independent. A typo, failed prepared action or unrecognized instruction never starts a visit.
+An author can describe a journey, review a starting visit, explore one interaction at a time and compare the resulting plan with the request. The [local app](../../../web/app.js) uses the existing editor and authenticated host. Four stages lead to review. The remaining stages cover run permission, results and [export of the selected revision](discovered-revisions.md). Prepared journeys keep their own five stages. The [one-page guest check](guest-permissions.md) remains independent. A typo, failed prepared action or unrecognized instruction never starts a visit.
 
 The public workflow accepts simple English goals or numbered steps for document links under the [guest network policy](guest-permissions.md#network-boundary). The controlled test host can also exercise search and a dialog. The public URL field cannot enable the test host. A verified candidate offers a separate decision to [save, reopen and replay](discovered-replay.md).
 

@@ -117,7 +117,7 @@ Reopen and verify locally after restarting with no provider. Require fresh execu
 
 ## Revision and export
 
-[#54 — Edit and hand off one journey](https://github.com/coryj627/a11yquest/issues/54)
+[#54 — Edit and hand off one journey](https://github.com/coryj627/a11yquest/issues/54) · [Selected revision, ZIP and planning evidence](discovered-revisions.md)
 
 An edit names the parent and proposed changes. Preserve unchanged step identities and exact sequence pins. Compare the intended delta with the resulting values, controls, route, effects and stop. A new search term can change the resulting items. Show that dependency and verify the new target before saving. Prevent stale saves and preserve the earlier run history.
 

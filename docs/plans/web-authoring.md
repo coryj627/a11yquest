@@ -18,7 +18,7 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 ## Explore a new site
 
-Use a public site you have permission to visit. You can save a plan that follows links on that site and run it again later. Revision, download and reader options are currently limited to prepared journeys.
+Use a public site you have permission to visit. You can save a plan that follows links on that site, revise it and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
 1. **Describe.** Enter the full public HTTPS address. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site**. Everything stays local so far.
 2. **Review visit.** Check the starting address, your request, the limits and what will be recorded. **Return without visiting** takes you back to your text. **Allow starting visit** opens just the first page in a fresh guest session. The site can record your network address and the page you request. Scripts, forms and extra files are blocked. Some pages may appear incomplete.
@@ -26,6 +26,7 @@ Use a public site you have permission to visit. You can save a plan that follows
 4. **Review plan.** Compare your original wording with the actions, values, verified results, instructions to avoid and stopping point. **Approve and save plan** keeps this version and its evidence privately on this computer. Saving makes no visit.
 5. **Allow run.** Check the plan and addresses. Choose **View results without running** to stop here. **Allow one run** opens a fresh guest session to try the entire saved route once in Playwright. The site may record the visit. Replay uses no AI.
 6. **Results.** Check which steps were confirmed, where the browser stopped and what remains untested. Open **Saved journeys** to return after a restart. **Review Playwright run** lets you check the steps before allowing another attempt. Each attempt keeps its own result.
+7. **Export.** Choose **Review export** for the version you want to share. Check the actions, sample values, ZIP name, files and omissions. **Download journey ZIP** saves that version. It sends nothing to your team.
 
 If the app cannot verify the saved plan, **Start a separate review** leaves the original files in place. Check the address and wording again. If the plan itself is unreadable, enter them again or ask the person who set up a11yQuest to restore the original files. See [how approval and replay work](specs/discovered-replay.md).
 
@@ -34,6 +35,15 @@ If “The News heading appears” repeats a check the browser already verified, 
 During a question, **Review AI request** is optional. Inspect the [recipient, limits and exact text](#request-a-first-step-suggestion). **Return without sharing** keeps your choice. Sending the request cannot choose a control for you.
 
 If exploration stops, read the first unconfirmed instruction and anything still to do. **Edit brief** returns to the relevant line. Correct the wording and review a fresh visit. Earlier choices may appear as reminders. You decide again. A missing control or uncertain result alone does not establish a website defect. See [how the guided review was checked](specs/guided-discovery.md#verification).
+
+## Revise a journey on a new site
+
+1. Open the latest version in **Saved journeys**. Choose **Revise journey**. Check the saved steps below the field and describe one change, such as “Open News instead.” Keep the starting address, other actions and restrictions.
+2. Choose **Review change**. This first check stays local. Compare the proposed steps with your request. **Return without visiting** keeps your wording.
+3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. You decide before each action. A change to an unrelated control can stop the edit.
+4. Review the differences and stopping point. **Approve and save plan** creates the next revision. The original version keeps its results. Each version needs separate permission to run.
+
+On a controlled test site, you can also ask for one value change, such as “Change Topic to Events.” For a search, include the term and the title to open, such as “Search for mugs instead and use the title of Blue mug.” Public sites support same-site links only. Start a separate journey to change the route or restrictions.
 
 ## Check a new address
 
@@ -50,7 +60,7 @@ Scripts and extra files are blocked. Some sites need those files or redirect to 
 
 ## Request a first-step suggestion
 
-After a guest check, you can ask for help matching the first action in your brief. This is optional. Only prepared sites support saving a journey at this stage.
+After a guest check, you can ask for help matching the first action in your brief. This is optional. A suggestion alone cannot save a journey.
 
 1. Choose **Review AI request** after the page opens or on your draft for the same address. If you have no steps yet, return to your draft and enter them first.
 2. Check who will receive the text, the purpose, model, effort, time and cost limits. Read the instructions and the proposed text, including page labels. A label can contain private details or misleading instructions. Expand **Exact request including response format and token limit** to inspect the full message.
@@ -58,6 +68,8 @@ After a guest check, you can ask for help matching the first action in your brie
 4. Check the suggestion or choices against your intent. No action runs. Return to edit your steps or leave them unchanged. If setup or verification fails, your draft remains available. Ask the person who set up a11yQuest to check the [provider settings](specs/provider-requests.md#operator-setup). Keep keys out of the form.
 
 ## Share one revision
+
+For a new site, a name such as `journey-revision-2-a1b2c3d4e5.zip` keeps the site and your wording out of the filename. Check the version and short code against the preview. The [reader planning evidence](specs/discovered-revisions.md#local-reader-handoff) stays on the original computer.
 
 For example, `story-pitch-revision-2-a1b2c3d4e5.zip` is the second version of a story pitch. A book journey starts with `book-search`. The short code at the end stays the same when you revise a journey. Use it to distinguish two journeys with the same name and revision number.
 

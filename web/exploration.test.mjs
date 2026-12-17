@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempDisposableSync, readFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { before, after } from 'node:test';
 import { chromium, expect } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
@@ -9,6 +8,7 @@ import { card } from '../references/evaluation/guest-v1/card.mjs';
 import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
 import { start, transport } from '../references/playwright/document-transport.mjs';
 import { site } from '../references/playwright/site.mjs';
+import { extract, replayExtraction, temporary as folder } from '../references/playwright/zip.mjs';
 import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
 import { workspace } from './workspace.mjs';
 import { listen } from './server.mjs';
@@ -16,12 +16,6 @@ import { listen } from './server.mjs';
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(() => browser?.close());
-
-function folder(t) {
-  const dir = mkdtempDisposableSync(join(tmpdir(), 'explore-'));
-  t.after(() => dir.remove());
-  return dir.path;
-}
 
 const allow = (app, { token }) => app('exploreallow', { token });
 const answer = (app, { token }, { choice }) => app('exploreanswer', { token, choice });
@@ -64,6 +58,231 @@ async function local(t, id, edit = brief => brief) {
   const first = await allow(app, preview);
   return { ...host, first };
 }
+
+async function complete(app, step) {
+  while (step.status === 'start' || step.status === 'review') step = await allow(app, step);
+  assert.equal(step.status, 'complete', step.reason);
+  assert.ok(step.approve);
+  return step;
+}
+
+for (const id of ['L1-link', 'L2-search', 'L4a-modal']) {
+  test(id + ' verifies an ordinary edit and preserves the approved original', async t => {
+    const { app, url, root, first, requests } = await local(t, id);
+    const review = await complete(app, first);
+    const original = await app('approve', { token: review.approve });
+    const request = card(url, id, 'edit').brief;
+    const visits = requests.slice();
+    const edit = { key: original.key, request };
+    const preview = await app('revise', edit);
+    assert.deepEqual(requests, visits);
+    const revised = await complete(app, preview);
+    checkRoute(url, id, 'edit', revised.candidate);
+    assert.deepEqual(revised.confirmed.map(s => s.path), review.confirmed.map(s => s.path));
+    assert.ok(revised.changes.length >= 2);
+    if (id === 'L2-search') {
+      for (const name of ['Step 1', 'Step 2', 'Step 3', 'stopping point', 'Coastal birds', 'Results for birds']) {
+        assert.ok(revised.changes.join(' ').includes(name), revised.changes.join(' '));
+      }
+    }
+    const saved = await app('approve', { token: revised.approve });
+    assert.equal(saved.revision, 2);
+    assert.equal(saved.blocked, undefined);
+    assert.deepEqual(saved.attempts, []);
+    assert.equal(saved.virtual, undefined);
+    await assert.rejects(app('revise', edit), /latest revision/);
+    const offline = workspace(root, { prepared: [], fixture: { url } });
+    const packet = offline.handoff(saved.key);
+    assert.deepEqual(packet.journey, { ...offline.handoff(original.key).journey, revision: 2 });
+    assert.equal(packet.readerScript, 'unavailable');
+    assert.equal(packet.readerPosition, 'unmeasured');
+    assert.equal(packet.readerOutput, 'unmeasured');
+    assert.deepEqual(packet.steps.map(s => s.path), revised.confirmed.map(s => s.path));
+    for (const [i, step] of packet.steps.entries()) {
+      assert.deepEqual(step.control, revised.confirmed[i].control);
+      assert.equal(step.transition.check, revised.confirmed[i].check);
+      assert.equal(step.observed.path, step.path);
+      assert.equal(step.observed.before.domFocus.state, 'observed');
+      assert.equal(step.observed.after.domFocus.state, 'observed');
+      assert.ok(Array.isArray(step.gaps));
+    }
+    assert.deepEqual(offline.handoff(saved.key, JSON.parse(JSON.stringify(packet))), packet);
+    assert.throws(() => offline.handoff(original.key, packet), /mismatch/);
+    for (const change of [p => p.steps.pop(), p => p.steps[0].path = 'wrong',
+      p => p.steps[0].control.name = 'Other', p => p.steps[0].transition.check = 'other',
+      p => p.steps[0].observed.after.domFocus.tag = 'other-tag', p => p.steps[0].observed.before.mainHeading = 'Other',
+      p => p.steps[0].gaps.push('Missing'), p => p.stop.after = 'wrong', p => p.readerOutput = 'passed']) {
+      const wrong = structuredClone(packet);
+      change(wrong);
+      assert.throws(() => offline.handoff(saved.key, wrong), /mismatch/);
+    }
+    if (id === 'L4a-modal') {
+      assert.throws(() => offline.handoff(saved.key, { ...packet, steps: packet.steps.toReversed() }));
+      assert.equal(packet.steps.at(-1).observed.before.scope.role, 'dialog');
+      assert.equal(packet.steps.at(-1).observed.after.scope.role, 'page');
+      assert.equal(packet.steps.at(-2).value, 'Brisk');
+      assert.ok(!JSON.stringify(packet).includes('Gentle'));
+    }
+    for (const prior of [original, saved]) {
+      const restored = await offline('open', { key: prior.key });
+      assert.deepEqual(restored.steps, prior.steps);
+      assert.equal(restored.revision, prior.revision);
+    }
+    const firstRun = await app('run', { token: original.run });
+    assert.equal(firstRun.attempts[0].outcome, 'completed');
+    assert.deepEqual((await app('open', saved)).attempts, []);
+  });
+}
+
+test('the reviewed ZIP replays only the selected revision with no inherited grant or private evidence', async t => {
+  const { app, root, first, url, requests } = await local(t, 'L2-search');
+  const original = await app('approve', { token: (await complete(app, first)).approve });
+  const request = card(url, 'L2-search', 'edit').brief;
+  const proposal = await complete(app, await app('revise', { key: original.key, request }));
+  const saved = await app('approve', { token: proposal.approve });
+  const key = saved.key;
+  const stale = await app('export', { key });
+  const played = await app('run', { token: saved.run });
+  assert.equal(played.attempts[0].outcome, 'completed');
+  await assert.rejects(app('download', { token: stale.download }), /changed/);
+  const summary = join(root, key, '000001-browser', 'summary.json');
+  const data = JSON.parse(readFileSync(summary));
+  data.channels.extra = ['PRIVATE-CANARY'];
+  data.channels.domFocus.push('PRIVATE-CANARY');
+  writeFileSync(summary, JSON.stringify(data));
+  const other = await app('export', original);
+  const preview = await app('export', { key });
+  assert.match(preview.filename, /^journey-revision-2-[a-f0-9]{10}\.zip$/);
+  assert.equal(preview.filename, other.filename.replace('revision-1', 'revision-2'));
+  assert.deepEqual(preview.inventory, ['LICENSE', 'README.txt', 'definition.json', 'journey.spec.mjs',
+    'package-lock.json', 'package.json', 'progress.json', 'replay.json', 'replay.mjs']);
+  const { cwd, contents } = await extract(t, app, preview);
+  await assert.rejects(app('download', { token: preview.download }), /expired/);
+  for (const excluded of [request, saved.tasks[0], original.key, original.run, saved.run, proposal.approve,
+    proposal.id, 'PRIVATE-CANARY', 'crabs', 'Tide pools', 'A11YQUEST_PROVIDER']) {
+    assert.ok(!contents.includes(excluded));
+  }
+  const read = name => JSON.parse(readFileSync(join(cwd, name)));
+  assert.equal(read('progress.json')[0].confirmed, 3);
+  assert.deepEqual(read('progress.json')[0].channels.domFocus, ['missing']);
+  const { journey } = read('definition.json');
+  assert.deepEqual(journey.parent, { id: journey.id, revision: 1 });
+  assert.deepEqual(journey.steps.map(s => s.id), proposal.confirmed.map(s => s.path));
+  assert.equal(journey.revision, 2);
+  assert.equal(read('replay.json').plan.reviewKey, key);
+  assert.equal(read('package-lock.json').packages['node_modules/@playwright/test'].version, '1.66.0');
+  assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /text link “Coastal birds”/);
+  const count = requests.length;
+  await app.close();
+  const result = await replayExtraction(cwd);
+  assert.equal(result.reviewKey, key);
+  assert.equal(result.modelCalls, 0);
+  assert.equal(result.unassisted.outcome, 'completed');
+  assert.deepEqual(result.unassisted.confirmed, journey.steps.map(s => s.id));
+  assert.deepEqual(requests.slice(count), ['/', '/results?q=birds', '/guides/birds']);
+});
+
+test('keyboard changes keep the request through correction, comparison, saving and ZIP preview', async t => {
+  const { root, app, first, url: address, requests } = await local(t, 'L4a-modal');
+  const original = await app('approve', { token: (await complete(app, first)).approve });
+  const { server, url } = await listen(app);
+  t.after(() => server.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 500 }, forcedColors: 'active' });
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const press = async name => {
+    const target = button(name);
+    await expect(target).toBeEnabled();
+    for (let i = 0; i < 22 && !await target.evaluate(el => document.activeElement === el); i++) await page.keyboard.press('Tab');
+    await expect(target).toBeFocused();
+    await page.keyboard.press('Enter');
+  };
+  const heading = async name => {
+    await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeFocused();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await expect(page.locator('[aria-current=step]')).toHaveCount(1);
+  };
+  await page.goto(url);
+  await expect(page.locator('#brief')).toBeVisible();
+  await press('Saved journeys');
+  await page.getByRole('dialog').getByRole('button', { name: /Revision 1/ }).press('Enter');
+  await heading('Journey results');
+  await press('Revise journey');
+  await heading('Revise your journey');
+  await page.keyboard.press('Tab');
+  const field = page.getByLabel('What should change?');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('Change Pace to Brisk and submit');
+  await press('Review change');
+  await expect(page.locator('#error')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  const edit = card(address, 'L4a-modal', 'edit').brief;
+  await page.keyboard.type(edit);
+  await press('Review change');
+  await heading('Allow the starting visit?');
+  await expect(page.getByText(edit, { exact: true })).toBeVisible();
+  await press('Return without visiting');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(edit);
+  await press('Review change');
+  await heading('Allow the starting visit?');
+  assert.deepEqual(requests, ['/', '/walks']);
+  await press('Allow starting visit');
+  for (let i = 1; i <= 5; i++) {
+    await heading('Allow action ' + i + '?');
+    await press('Allow this action');
+  }
+  await heading('Review your new plan');
+  await expect(page.getByRole('heading', { name: 'Changes from revision 1 to revision 2' })).toBeVisible();
+  await expect(page.getByText(/Step 4 was .*Gentle.*Brisk/)).toBeVisible();
+  await press('Approve and save plan');
+  await heading('Allow one Playwright run?');
+  await press('View results without running');
+  await heading('Journey results');
+  await press('Review export');
+  await heading('Review your export');
+  await expect(page.locator('#downloadName')).toHaveText(/^journey-revision-2-[a-f0-9]{10}\.zip$/);
+  await expect(button('Download journey ZIP')).toHaveAccessibleDescription(/^journey-revision-2-/);
+  await expect(page.locator('#work')).toContainText('Only Playwright');
+  const download = page.waitForEvent('download');
+  await press('Download journey ZIP');
+  const file = await download;
+  assert.match(file.suggestedFilename(), /^journey-revision-2-/);
+  await heading('Journey results');
+  assert.equal((await app('open', original)).canRevise, false);
+  assert.deepEqual(requests, ['/', '/walks', '/', '/walks']);
+  assert.equal((await workspace(root)('home')).saved.length, 2);
+});
+
+test('a revision cannot act on an unrelated control or accept extra changes', async t => {
+  let label = 'Search guides';
+  const host = await localHost(t, await site(t, path => path === '/results'
+    ? '<h1>Results for crabs</h1><a href="/guide">Shore crabs</a>'
+    : path === '/guide' ? '<h1>Shore crabs field guide</h1>'
+    : '<label>' + label + '<input type="search"></label>' +
+      '<button type="button" onclick="location.assign(\'/results\')">Search</button>'));
+  const { app, requests, url } = host;
+  const first = await complete(app, await app('explorepreview', card(url, 'L2-search')));
+  const { key } = await app('approve', { token: first.approve });
+  const request = card(url, 'L2-search', 'edit').brief;
+  const baseline = requests.slice();
+  for (const invalid of [request + '\nOpen the basket', 'Search for birds instead and use the title of Foo and submit',
+    'Search for birds instead', 'Change Search guides to birds', 'Open Extras instead']) {
+    await assert.rejects(app('revise', { key, request: invalid }));
+  }
+  await assert.rejects(app('revise', { key, request, url: url + 'other' }));
+  assert.deepEqual(requests, baseline);
+  label = 'Find accounts';
+  const stopped = await allow(app, await app('revise', { key, request }));
+  assert.equal(stopped.reason, 'unrelated');
+  assert.equal(stopped.commands, 1);
+  assert.equal(stopped.approve, undefined);
+  assert.deepEqual((await app('home')).saved.map(s => s.key), [key]);
+});
 
 test('a new run stops before using a changed control and preserves the first result after a retry', async t => {
   const { app, first, root, requests, url, changeVariant } = await local(t, 'L1-link');
@@ -232,7 +451,9 @@ for (const [id, actions, checks, paths] of [
     await expect(title).toHaveText('Journey results');
     await expect(title).toBeFocused();
     await expect(page.getByText(/No attempts yet/)).toBeVisible();
-    await expect(page.getByRole('button', { name: /export|virtual reader|revise/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /virtual reader/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review export' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Revise journey' })).toBeVisible();
     await press('Saved journeys');
     await page.getByRole('dialog').getByRole('button', { name: /Revision 1/ }).press('Enter');
     await expect(title).toBeFocused();

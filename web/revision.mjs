@@ -1,0 +1,123 @@
+import { isDeepStrictEqual } from 'node:util';
+import { briefSteps, Problem } from './author.mjs';
+import { requirements } from './intent.mjs';
+
+const unclear = 'Ask for one change to a link or value. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const valid = condition => {
+  if (!condition) throw new Problem(unclear, 'change');
+};
+
+// Change a single clause, or a query and its dependent title together.
+// Parse the resulting brief again. The old step paths and restrictions
+// constrain the edit even when the new text looks like more instructions.
+export function revise(parent, request) {
+  const { plan, draft } = parent;
+  valid(plan.discovered === 1 && !draft.definition.sequences.length);
+  let lines;
+  try { lines = briefSteps(request); }
+  catch (error) { throw new Problem(error.message, 'change'); }
+  valid(lines.length === 1);
+  const phrase = lines[0].replace(/[.!]$/, '');
+  const original = requirements(draft.tasks.join('\n'));
+  const tasks = [...original.tasks];
+  const expected = structuredClone(original.actions);
+  const changes = new Map();
+
+  function only(matches) {
+    const steps = plan.steps.filter(matches);
+    valid(steps.length === 1);
+    return steps[0];
+  }
+  function replace(intent, wording) {
+    const index = intent.line - 1;
+    const prior = intent.wording;
+    valid(tasks[index].split(prior).length === 2);
+    tasks[index] = tasks[index].replace(prior, () => wording);
+    for (const action of expected) {
+      if (action.line === intent.line && action.wording === prior) action.wording = wording;
+    }
+  }
+  function value(text) {
+    valid(text.trim() === text && text.length && !/\b(?:then|also|never|instead|stop|do not|and)\b|[.!?;\n]/i.test(text));
+    return text;
+  }
+  const intentFor = step => expected.find(a => a.path === step.path);
+  function changeLink(step, title) {
+    const intent = intentFor(step);
+    valid(!same(title, intent.name) && ['open', 'link'].includes(intent.kind));
+    const name = value(title);
+    const wording = intent.wording;
+    const offset = wording.toLowerCase().lastIndexOf(intent.name.toLowerCase());
+    valid(offset >= 0);
+    replace(intent, wording.slice(0, offset) + name + wording.slice(offset + intent.name.length));
+    intent.name = name;
+    changes.set(step.path, 'target');
+    // A separate line repeating the old heading must be re-confirmed too.
+    const repeated = expected[expected.indexOf(intent) + 1];
+    if (repeated?.kind === 'unknown') {
+      valid(repeated.wording.toLowerCase().includes(step.shows.name.toLowerCase()));
+      replace(repeated, 'The ' + name + ' heading appears');
+    }
+  }
+
+  const search = /^search for (.+?) (?:instead )?and (?:use|open|follow) (?:the )?(?:text )?title (?:of|for) (.+)$/i.exec(phrase);
+  const link = /^(?:open|follow) (?:the )?(.+?) instead$/i.exec(phrase);
+  const select = /^(?:choose|select) (.+?) instead(\. Still cancel)?$/i.exec(phrase);
+  const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
+  if (search) {
+    const input = only(s => s.input === 'fill' && intentFor(s).kind === 'query');
+    const query = intentFor(input);
+    const button = expected[expected.indexOf(query) + 1];
+    const target = only(s => s.check === 'destination' && intentFor(s) === expected[expected.indexOf(button) + 1]);
+    valid(button.kind === 'search' && target.presentation === 'text' && query.value !== search[1]);
+    replace(query, 'Search for ' + value(search[1]) + ' using the ' + button.name + ' button');
+    query.value = button.query = search[1];
+    changes.set(query.path, 'value');
+    changes.set(button.path, 'results');
+    changeLink(target, search[2]);
+  } else if (link) {
+    const target = plan.steps.at(-1);
+    valid(target.check === 'destination' && !intentFor(target).results);
+    let name = link[1].replace(/ link$/i, '');
+    if (intentFor(target).endpoint === 'article') name = name.replace(/ article$/i, '');
+    changeLink(target, name);
+  } else {
+    valid(select || field);
+    if (select?.[2]) valid(plan.steps.at(-1).check === 'closure');
+    const step = only(s => select ? s.input === 'selectOption' :
+      s.value !== undefined && same(s.control.name, field[1]));
+    const intent = intentFor(step);
+    const next = value(select ? select[1] : field[2]);
+    valid(['select', 'enter'].includes(intent.kind) && next !== intent.value);
+    replace(intent, intent.kind === 'select' ? 'Change ' + intent.name + ' to ' + next :
+      'Enter ' + next + ' for ' + intent.name);
+    intent.value = next;
+    changes.set(step.path, 'value');
+  }
+  const brief = tasks.join('\n');
+  const route = requirements(brief);
+  valid(!route.problem && isDeepStrictEqual(route.actions, expected) &&
+    route.stop === original.stop && isDeepStrictEqual(route.forbid, original.forbid));
+
+  // Compare proposals before dispatch and confirmed effects before continuing.
+  // Only a changed destination or results page may introduce a new URL and heading.
+  function matches(step, finished, observed) {
+    const prior = plan.steps.find(s => s.path === step.path);
+    if (!prior) return false;
+    const change = changes.get(step.path);
+    if (change === 'target' && !same(step.control.name, intentFor(prior).name)) return false;
+    if (change === 'value' && step.value !== intentFor(prior).value) return false;
+    if (observed && prior.check === 'value' && prior.initial !== observed.value) return false;
+    const fields = ['input', 'check', 'within', 'presentation', 'hides', 'control', 'value', 'url', 'shows'];
+    return fields.every(field => {
+      if (change === 'value' && field === 'value') return true;
+      if (change === 'target' && field === 'control') return step.control.role === prior.control.role;
+      if (['target', 'results'].includes(change) && ['url', 'shows'].includes(field)) return true;
+      if (!finished && prior.check === 'destination' && field === 'shows') return true;
+      if (!finished && prior.check === 'results' && ['url', 'shows'].includes(field)) return true;
+      return isDeepStrictEqual(step[field], prior[field]);
+    });
+  }
+  return { brief, matches, parent, request: lines[0] };
+}

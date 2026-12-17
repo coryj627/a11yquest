@@ -3,17 +3,29 @@ import { hash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { preview } from '../skills/a11yquest-interview/scripts/review.mjs';
+import { preview, verify } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { compile, compileGuest } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitionFor } from './author.mjs';
 import { actionText, checkText, decisionText } from './guided.js';
 import { proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep } from './interaction.mjs';
+import { revise } from './revision.mjs';
+
+function revisionFrom(file, { key, digest, request }) {
+  assert(file && file.digest === digest);
+  const bytes = readFileSync(file.path);
+  assert.equal(hash('sha256', bytes), digest);
+  const parent = JSON.parse(bytes);
+  verify(parent.reviewed);
+  assert(parent.key === key && parent.reviewed.review.key === key && parent.source.type === 'discovered');
+  assert.deepEqual(parent.draft, parent.reviewed.draft);
+  return revise(parent, request);
+}
 
 // Read only receipts from the completed visit. Never accept a path, a mapping
 // or a proposed check from the client. Rebuild against the screened observations
 // so a well-formed definition alone cannot substitute a different interaction.
-export function discovered(root, source, fixtureURL) {
+export function discovered(root, source, fixtureURL, collect, parentFile) {
   const { type, version, visit, files, limits } = source;
   assert(type === 'discovered' && version === 1 && /^[a-f0-9-]{36}$/.test(visit));
   const dir = join(root, 'exploration-' + visit);
@@ -32,6 +44,14 @@ export function discovered(root, source, fixtureURL) {
     /^http:\/\/127\.0\.0\.1:\d+\/$/.test(url)));
   assert.deepEqual(start.limits, limits);
   const { tasks, actions, forbid } = route;
+  assert.deepEqual(start.edit, source.edit);
+  const revision = source.edit && revisionFrom(parentFile, source.edit);
+  if (revision) {
+    const prior = revision.parent.plan;
+    assert(prior.start === url && prior.environment === environment);
+    assert.equal(revision.brief, tasks.join('\n'));
+    assert.deepEqual(source.limits, revision.parent.source.limits);
+  }
   assert.deepEqual(route, JSON.parse(JSON.stringify(requirements(tasks.join('\n')))));
   assert(!route.problem);
   const finish = receipt('finished');
@@ -88,6 +108,12 @@ export function discovered(root, source, fixtureURL) {
     if (step.presentation) check.presentation = step.presentation;
     if (step.check === 'closure') check.parentHeading = parent.headings.find(h => h.level === 1).name;
     if (step.check === 'value') check.initial = decision.options[index].value;
+    if (revision) {
+      const prior = revision.parent.plan.steps[confirmed.length];
+      assert(prior?.path === step.path && revision.matches(step, true));
+      assert.deepEqual(check, revision.parent.checks[confirmed.length]);
+    }
+    collect?.(step, before.observation, after.observation);
     checks.push(check);
     confirmed.push(step);
     evidence = after.observation;
@@ -95,6 +121,7 @@ export function discovered(root, source, fixtureURL) {
   assert.equal(permissions.size, finish.commands);
   assert.deepEqual(answers, finish.answers);
   assert.deepEqual(confirmed, finish.confirmed);
+  if (revision) assert.equal(confirmed.length, revision.parent.plan.steps.length);
   assert.deepEqual(finish.candidate, { start: url, environment, conditions: ['Fresh guest session'],
     steps: confirmed, stop: { after: confirmed.at(-1).path, forbid } });
   assert.equal(used.size, Object.keys(files).length);
@@ -106,10 +133,16 @@ export function discovered(root, source, fixtureURL) {
   // Separate short groups so decimal runs cannot resemble private numbers.
   const discoveredId = 'd-' + hash('sha256', JSON.stringify(source)).slice(0, 32).match(/.{8}/g).join('x');
   const { definition, observations } = definitionFor(selected, { url, conditions: finish.candidate.conditions },
-    forbid, { discoveredId });
+    forbid, { discoveredId, parent: revision?.parent.draft.definition.journey });
   const draft = { environment, tasks, assumptions: [], questions: [], definition,
     constraints: confirmed.map(step => actionText(step) + (step.url ? ' — ' + step.url : '')) };
   if (answers.length) draft.clarifications = answers.map(decisionText);
+  if (revision) {
+    const prior = revision.parent.draft.definition;
+    assert.deepEqual(definition.sequences, prior.sequences);
+    assert.deepEqual(definition.journey.stop, prior.journey.stop);
+    draft.clarifications = ['Requested change — ' + revision.request, ...(draft.clarifications ?? [])];
+  }
   return { source, draft, observations, checks, name: new URL(url).hostname, key: preview(draft).key };
 }
 
