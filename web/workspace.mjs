@@ -11,6 +11,7 @@ import { discovery } from './discovery.mjs';
 import { exploration } from './exploration.mjs';
 import { compileDiscovered, discovered } from './discovered.mjs';
 import { revise } from './revision.mjs';
+import { interpretation } from './interpret.mjs';
 import { readerEvidence, readerHandoff } from './reader-handoff.mjs';
 import { proposals } from './proposals.mjs';
 import { anthropic } from './anthropic.mjs';
@@ -31,7 +32,11 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   const conflicts = new Set();
   const tickets = new Map();
   const running = new Map();
-  const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root));
+  const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root), (data, adapter) => {
+    const parent = 'key' in data ? editable(data.key) : undefined;
+    visits.address(parent ? parent.plan.start : data.url);
+    return interpretation(data, adapter, fixture?.open ? 'Local' : 'Public', parent);
+  });
   const successor = key => join(root, 'next-' + key);
   function rebuild(source, collect) {
     if (source.edit && conflicts.has(source.edit.key)) throw new Problem(changed);
@@ -50,12 +55,12 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   // web server always uses discovery's restricted public transport.
   const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete);
   function localVisits() {
-    const local = exploration(root, { environment: 'Local', onObservation() {}, onComplete: complete,
+    const local = exploration(root, { environment: 'Local', onObservation: suggestions.update || (() => {}), onComplete: complete,
       open: fixture.open, address(input) {
         if (input !== fixture.url || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(input)) throw new Problem(expired);
         return input;
       } });
-    return Object.assign(local.handle, { close: local.close });
+    return Object.assign(local.handle, { address: local.address, close: local.close });
   }
   // Index all published files first. A child may sort before its parent.
   // An interrupted staging folder never enters the library.
@@ -214,23 +219,40 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         ? ticket('run', { key, target: 'reader', count: history.length }) : undefined };
   }
 
+  function editable(key) {
+    if (!visits || !discoveredFiles.has(key)) throw new Problem(expired);
+    if (existsSync(successor(key))) throw new Problem('Open the latest revision in Saved journeys before editing.');
+    const parent = lookup(key);
+    check(parent);
+    return parent;
+  }
+
+  function previewEdit(key, request, disconnect, interpretation) {
+    const parent = editable(key);
+    const revision = revise(parent, request);
+    revision.digest = discoveredFiles.get(key).digest;
+    return visits('explorepreview', { url: parent.plan.start, brief: revision.brief }, disconnect, revision, interpretation);
+  }
+
   async function handle(action, data, disconnect) {
     switch (action) {
+      case 'interpretpreview':
       case 'providerpreview':
       case 'providersend':
       case 'providerstop':
         if (!suggestions) throw new Problem('AI requests are disabled in this workspace.');
         return suggestions.handle(action, data, disconnect);
+      case 'interpretuse': {
+        if (!suggestions) throw new Problem(expired);
+        const { input, result } = await suggestions.handle(action, data);
+        pending = undefined;
+        if (result.request) return previewEdit(input.key, result.request, disconnect, result);
+        return visits('explorepreview', { url: input.url, brief: result.brief }, disconnect, undefined, result);
+      }
       case 'revise': {
         pending = undefined;
-        const { key, request } = data;
-        if (!visits || !discoveredFiles.has(key) || Object.keys(data).length !== 2) throw new Problem(expired);
-        if (existsSync(successor(key))) throw new Problem('Open the latest revision in Saved journeys before editing.');
-        const parent = lookup(key);
-        check(parent);
-        const revision = revise(parent, request);
-        revision.digest = discoveredFiles.get(key).digest;
-        return visits('explorepreview', { url: parent.plan.start, brief: revision.brief }, disconnect, revision);
+        if (Object.keys(data).length !== 2) throw new Problem(expired);
+        return previewEdit(data.key, data.request, disconnect);
       }
       case 'explorepreview':
       case 'exploreallow':

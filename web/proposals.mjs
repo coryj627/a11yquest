@@ -54,7 +54,7 @@ function packet(observation, tasks, adapter) {
   const context = modelContext({ purpose: 'mapping', tasks, observations,
     ...(observation.constraints?.length && { constraints: observation.constraints }) }, provider + ' ' + model);
   const body = adapter.encode(instructions, context, schema);
-  return { choices, body, purpose: context.purpose };
+  return { body, purpose: context.purpose, check: result => validate(result, choices) };
 }
 
 // Never render model prose, accept code or pass a proposal to the runner.
@@ -75,20 +75,21 @@ function validate(proposal, choices) {
 
 // One workspace session owns the current evidence, pending approval and
 // cumulative budget. New previews cannot replenish an earlier reservation.
-export function proposals(root, loadProvider) {
-  let observation, allowedBrief, pending, active;
+export function proposals(root, loadProvider, interpret) {
+  let observation, allowedBrief, pending, active, candidate;
   let calls = 0, elapsedMs = 0, reservedCents = 0, overrun = false;
 
   function update(next, brief) {
     observation = next?.status === 'observed' ? next : undefined;
     allowedBrief = brief;
-    pending = undefined;
+    pending = candidate = undefined;
     active?.controller.abort();
   }
 
-  function prepare({ url, brief }) {
-    if (!observation || URL.parse(url)?.href !== observation.browserState.value.url ||
-        (allowedBrief !== undefined && brief !== allowedBrief)) throw new Problem(expired);
+  function prepare(data, interview) {
+    const { url, brief } = data;
+    if (!interview && (!observation || URL.parse(url)?.href !== observation.browserState.value.url ||
+        (allowedBrief !== undefined && brief !== allowedBrief))) throw new Problem(expired);
     let adapter;
     try { adapter = loadProvider(); } catch { throw new Problem(setup); }
     const { recipient, limits, identity } = adapter;
@@ -96,11 +97,10 @@ export function proposals(root, loadProvider) {
         limits.reserveCents > limits.maxCents || reservedCents + limits.reserveCents > limits.totalCents) {
       throw new Problem(budget);
     }
-    const tasks = briefSteps(brief);
     try {
-      const { choices, body, purpose } = packet(observation, tasks, adapter);
+      const { check, body, purpose } = interview ? interpret(data, adapter) : packet(observation, briefSteps(brief), adapter);
       const review = { ...recipient, purpose, body, limits, calls, elapsedMs, reservedCents };
-      return { review, choices, identity, adapter };
+      return { review, check, identity, adapter };
     } catch (error) {
       if (error instanceof Problem) throw error;
       throw new Problem('Some text is private, unsupported or too long. Shorten the brief or keep working locally.');
@@ -108,7 +108,7 @@ export function proposals(root, loadProvider) {
   }
 
   async function send(prepared, token, disconnect) {
-    const { adapter, review, choices } = prepared;
+    const { adapter, review, check } = prepared;
     const { limits, model, effort, body } = review;
     const controller = new AbortController();
     const deadline = AbortSignal.timeout(limits.timeoutMs);
@@ -121,14 +121,14 @@ export function proposals(root, loadProvider) {
     const metrics = { actualModel: null, usage: null, estimatedMicroUsd: null };
     active = { token, controller };
     try {
-      record('started', { model, effort, call: calls + 1, limits });
+      record('started', { purpose: review.purpose, model, effort, call: calls + 1, limits });
       calls++;
       reservedCents += limits.reserveCents;
       let result, failure;
       try {
         const response = await adapter.send(body, signal, metrics);
         failure = response.failure;
-        if (!failure) result = validate(response.proposal, choices);
+        if (!failure) result = check(response.proposal);
       } catch {
         failure = metrics.usage ? 'invalid' : 'connection';
       }
@@ -140,12 +140,28 @@ export function proposals(root, loadProvider) {
       record('finished', { ...metrics, elapsedMs: duration, call: calls, failure: failure ?? null });
       if (failure === 'cancelled') return { kind: 'cancelled' };
       if (failure) throw new Problem('No suggestion could be verified. The request may have been received. ' + setup);
+      if (review.purpose === 'interview') {
+        // Keep each screened proposal for local review, separate from the
+        // usage receipts. Never store raw model output, even on failure.
+        write(join(root, 'interpretation-' + id + '.json'), JSON.stringify(result));
+      }
       return result;
     } finally { active = undefined; }
   }
 
   async function handle(action, data, disconnect) {
+    if (action === 'interpretuse') {
+      if (!candidate || data.token !== candidate.token || Object.keys(data).length !== 1) throw new Problem(expired);
+      const decision = candidate;
+      candidate = undefined;
+      if (Date.now() >= decision.until) throw new Problem(expired);
+      return decision;
+    }
     if (action === 'providerstop') {
+      if (candidate && candidate.token === data.token) {
+        candidate = undefined;
+        return { kind: 'declined' };
+      }
       if (pending && pending.token === data.token) {
         pending = undefined;
         return { kind: 'declined' };
@@ -155,23 +171,30 @@ export function proposals(root, loadProvider) {
       return { kind: 'stopping' };
     }
     if (active) throw new Problem('Stop the current AI request first.');
-    if (action === 'providerpreview') {
-      pending = undefined;
-      fields(data, ['url', 'brief']);
-      const { review, identity } = prepare(data);
+    if (action === 'providerpreview' || action === 'interpretpreview') {
+      pending = candidate = undefined;
+      const interview = action === 'interpretpreview';
+      if (!interview) fields(data, ['url', 'brief']);
+      const { review, identity } = prepare(data, interview);
       const token = randomUUID();
-      pending = { review, token, identity, until: Date.now() + 300000 };
+      pending = { review, token, identity, interview, input: structuredClone(data), until: Date.now() + 300000 };
       return { token, ...review };
     }
     if (action !== 'providersend' || !pending || pending.token !== data.token) throw new Problem(expired);
     const decision = pending;
     pending = undefined;
-    if (Date.now() >= decision.until || Object.keys(data).length !== 3) throw new Problem(expired);
-    const prepared = prepare(data);
+    const { token, ...input } = data;
+    if (Date.now() >= decision.until || !isDeepStrictEqual(input, decision.input)) throw new Problem(expired);
+    const prepared = prepare(input, decision.interview);
     if (prepared.identity !== decision.identity || !isDeepStrictEqual(prepared.review, decision.review)) {
       throw new Problem(expired);
     }
-    return send(prepared, decision.token, disconnect);
+    const result = await send(prepared, decision.token, disconnect);
+    if (result.kind === 'interpretation' && (result.brief || result.request)) {
+      candidate = { token: randomUUID(), until: Date.now() + 300000, input, result: structuredClone(result) };
+      result.accept = candidate.token;
+    }
+    return result;
   }
   return { update, handle };
 }

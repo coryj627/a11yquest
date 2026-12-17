@@ -4,7 +4,7 @@
 
 ## Operator setup
 
-The [local server](../../../web/server.mjs) needs no model for a prepared journey, a guest visit, a saved revision, a ZIP or a replay. Only the optional first-step suggestion needs these settings. Do not use an author login or an existing assistant session.
+The [local server](../../../web/server.mjs) needs no model for a prepared journey, a guest visit, a saved revision, a ZIP or a replay. Optional interpretation and suggestions on observed pages share these settings and the same session budget. Do not use an author login or an existing assistant session.
 
 1. Choose an operator-only directory outside both this checkout and the app workspace. Protect it from sync, backups shared with others and request logging. Use directory mode 0700 and file mode 0600 on POSIX. On Windows restrict access to the operator using the filesystem permissions.
 2. Place a dedicated API key alone on one line in a private file. Never put it in the JSON, a command argument, an example, a journey, a screenshot or a support request. Set provider-side spending controls appropriate for the account. Disable HTTP tracing and debugging.
@@ -34,13 +34,15 @@ The [Anthropic Messages adapter](../../../web/anthropic.mjs) requires an explici
 
 ## Release and response
 
-The [workspace](../../../web/workspace.mjs) holds the last successful [guest inventory](guest-observations.md) in memory. A new guest review clears it. The [request handler](../../../web/proposals.mjs) uses the [existing screening procedure](../../../skills/a11yquest-interview/references/sharing.md) on the task, current scope and eligible controls. Each candidate gets a short reference. Address fields, link destinations, private IDs, input contents, cookies, source files, raw snapshots and full interaction histories stay local. Author text and labels may still contain sensitive details. Review them before release.
+Before a visit, **Review AI interpretation** uses the [interview procedure](ai-context.md#local-review-and-verification) for a new brief or change. Review the screened tasks, earlier choices, relevant approved actions, sample values and constraints. An interpretation has no observed control references. It may propose source-linked parts, identify an unsupported action or request one clarification. The host rechecks the unchanged input, including the local address or revision, at release.
+
+For matching observed controls, the [workspace](../../../web/workspace.mjs) holds the last successful [guest inventory](guest-observations.md) in memory. A new guest review clears it. The [request handler](../../../web/proposals.mjs) uses the [existing screening procedure](../../../skills/a11yquest-interview/references/sharing.md) on the task, current scope and eligible controls. Each candidate gets a short reference. Address fields, link destinations, private IDs, input contents, cookies, source files, raw snapshots and full interaction histories stay local. Author text and labels may still contain sensitive details. Review them before release.
 
 [Context for suggestions](ai-context.md#context-for-each-decision) comes from the host. A page check includes the submitted brief. A guided question includes only its active instruction and choices, the requested stopping rule and prohibitions, and the preceding confirmed click if available. Keep later steps and other controls out of a question. A unique level-one heading can orient the model. Where a check concerns expanded, pressed or checked state, supply the observed state, including false or mixed. Never send a field value as current state. State alone cannot distinguish otherwise identical controls.
 
 - The preview makes no API call. It discloses the endpoint, model, purpose, effort, limits, instructions, message and output format. Declining discards the decision. The single-use choice expires after five minutes. At release the host reloads settings and credentials and rebuilds the request. Any mismatch requires fresh review.
 - Only the server sends the reviewed JSON, using one HTTPS POST with certificate verification, a dedicated connection and the key in the authentication header. No redirects, tools, previous messages, automatic retries or alternate models. The provider may receive the text and bill the account even if the author stops the request or disconnects.
-- Require the selected model, a completed turn, usage and one final text block containing a [structured response](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). Ignore thinking blocks. Reject unrecognized fields in the proposal, tool calls and unknown or repeated references. A proposed action requires one distinguishable control and its observed check. A question needs multiple observed choices. A stop carries no choices or check. The host supplies the wording. A proposal is never proof of a result, permission or executable input.
+- Require the selected model, a completed turn, usage and one final text block containing a [structured response](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). Ignore thinking blocks. Reject unrecognized fields in the proposal, tool calls and unknown or repeated references. For an observed-page request, a proposed action requires one distinguishable control and its observed check. A question needs multiple observed choices. A stop carries no choices or check. The host supplies the wording. A proposal is never proof of a result, permission or executable input.
 - No account binding, credential, page visit or AI approval carries into another operation. During [exploration](observed-interactions.md), answering or stopping invalidates the pending request. A suggestion cannot select a control, classify a run as completed or replace a missing observation.
 
 ## Limits and private records
@@ -53,12 +55,14 @@ For local estimates the adapter uses US$2 per million input tokens and US$10 per
 
 The private `provider-<id>-started.json` and `provider-<id>-finished.json` receipts use exclusive creation. They record call number, requested model, effort, limits, actual model when recognized, elapsed milliseconds, token usage, estimated cost in millionths of a US dollar and a fixed failure category. Missing measurements remain unknown. A start without a finish is uncertain. Keep the reservation for failed and cancelled requests. The receipts contain no prompt, provider reply, key or raw error. Keep them out of messages, logs and exports.
 
+For an interview, a separate private \`interpretation-<id>.json\` keeps the screened wording, locally checked parts and any question or reason for stopping. The ID connects the proposal to its usage receipts. An invalid or interrupted response has only the request receipts. A correction gets a new record. Never put these files in a ZIP, public issue or log.
+
 ## Verification
 
 Run with the [pinned dependencies](../workflow-controls.md#verification) from the repository root.
 
 ```sh
-node --test web/provider.test.mjs web/discovery.test.mjs web/workspace.test.mjs
+node --test web/interpret.test.mjs web/provider.test.mjs web/discovery.test.mjs web/workspace.test.mjs
 ```
 
 The [provider tests](../../../web/provider.test.mjs) route the HTTP exchange to a controlled local test API only inside the test process. A synthetic key appears only in authentication. Test refusal, changed recipients and content, model mismatch, credentials, hostile labels, response validation, spending, cancellation, timeout, narrow keyboard review and replay without provider access. Do not use real credentials for these tests. The [#68](https://github.com/coryj627/a11yquest/issues/68) checks include a two-page transition, withheld field values and unrelated content, ambiguous headings and controls that differ only by temporary state.

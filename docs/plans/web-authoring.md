@@ -20,7 +20,7 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 Use a public site you have permission to visit. You can save a plan that follows links on that site, revise it and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
-1. **Describe.** Enter the full public HTTPS address. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site**. Everything stays local so far.
+1. **Describe.** Enter the full public HTTPS address. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site** for local review or [ask for help interpreting your wording](#review-an-ai-interpretation) before visiting. Both previews stay on this computer.
 2. **Review visit.** Check the starting address, your request, the limits and what will be recorded. **Return without visiting** takes you back to your text. **Allow starting visit** opens just the first page in a fresh guest session. The site can record your network address and the page you request. Scripts, forms and extra files are blocked. Some pages may appear incomplete.
 3. **Explore.** Compare your words with the page and control names. If both a picture and a title open the same page, choose the one you meant. **Apply choice** keeps your answer. The browser waits for **Allow this action** before following the displayed link. Check the destination and expected result each time. Use **Stop exploring** to end the visit. A request already sent cannot be recalled.
 4. **Review plan.** Compare your original wording with the actions, values, verified results, instructions to avoid and stopping point. **Approve and save plan** keeps this version and its evidence privately on this computer. Saving makes no visit.
@@ -36,10 +36,19 @@ During a question, **Review AI request** is optional. Check the last confirmed a
 
 If exploration stops, read the first unconfirmed instruction and anything still to do. **Edit brief** returns to the relevant line. Correct the wording and review a fresh visit. Earlier choices may appear as reminders. You decide again. A missing control or uncertain result alone does not establish a website defect. See [how the guided review was checked](specs/guided-discovery.md#verification).
 
+## Review an AI interpretation
+
+For a new site, you can write instructions in your own words. For a saved journey, describe what to change. Use only public or sample data. To continue without sharing, use **Review new site** or **Review change**.
+
+1. Choose **Review AI interpretation**. No page needs to be open. Read your wording, earlier choices, any relevant approved steps and the browser limits. Check who would receive this information, the cost and the exact text. The person who set up a11yQuest can help if the service is unavailable.
+2. Choose **Return without sharing** to keep editing. **Send once for a suggestion** shares the reviewed text with that provider. The app keeps a private copy of your wording and the checked suggestion on this computer. Stopping a request cannot recall text already sent.
+3. Compare each proposed part with the words beside it. For example, “Enter Blue for Team and North for Site” should show two entries. Check the order, method, values, anything forbidden and where to stop. If the app asks a question, choose **Edit brief** or **Edit change**. It selects the unclear words. Clarify them and review again. Each new request needs your permission.
+4. Choose **Use these steps and review visit** only if the suggestion matches. You still decide whether to visit and which actions to allow. If a required action or result is unavailable, keep it in your request. A public visit can follow links on the same site only. The AI cannot change that limit.
+
 ## Revise a journey on a new site
 
 1. Open the latest version in **Saved journeys**. Choose **Revise journey**. Check the saved steps below the field and describe one change, such as “Open News instead.” Keep the starting address, other actions and restrictions.
-2. Choose **Review change**. This first check stays local. Compare the proposed steps with your request. **Return without visiting** keeps your wording.
+2. Choose **Review change** for local review or [review an AI interpretation](#review-an-ai-interpretation). This first check stays local. Compare the proposed steps with your request. **Return without visiting** keeps your wording.
 3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. You decide before each action. A change to an unrelated control can stop the edit.
 4. Review the differences and stopping point. **Approve and save plan** creates the next revision. The original version keeps its results. Each version needs separate permission to run.
 

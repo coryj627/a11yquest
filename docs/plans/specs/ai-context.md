@@ -4,7 +4,7 @@
 
 **Decision.** Use Sonnet 5.5 at medium effort throughout a11yQuest. AI can help wherever interpretation improves the result. The host supplies the facts it can obtain directly. A useful model response makes a specific proposal, identifies a material ambiguity or explains what evidence is missing.
 
-The first provider feature matches a control on an observed page. Broader intent and outcome support below is planned. Do not report successful end-to-end AI authoring on the strength of a control match.
+The local app offers interpretation before a visit or edit and control matching on an observed page. Broader outcome checks remain planned. Do not report successful end-to-end AI authoring on the strength of a control match.
 
 ## Context for each decision
 
@@ -26,6 +26,17 @@ Use the existing [screened context helper](../../../skills/a11yquest-interview/s
 [#69](https://github.com/coryj627/a11yquest/issues/69) covers the point before a visit or revision. Preserve the source wording even when the local grammar cannot parse a clause. With approval, request a structured proposal grounded in that wording. Present it for local review before acting. A declined transfer must leave the draft editable. An absent runner capability must remain visible even when the model understands the task.
 
 For example, “Enter Pine for Group and West pier for Meeting point. Choose Cancel and stop when you return home. Never submit the form.” expresses two field assignments, one cancellation, a return condition and a prohibition. Show those separately. If the page offers two possible home destinations, ask which one the author means. Never ask the author to supply an assertion or selector.
+
+### Local review and verification
+
+[Author walkthrough](../web-authoring.md#review-an-ai-interpretation) · [Request controls](provider-requests.md#release-and-response) · [Interpretation code](../../../web/interpret.mjs) · [Revision rules](discovered-revisions.md)
+
+1. The host validates the address or reopens the latest approved revision. The optional interview accepts screened wording before applying local clause rules. It includes capabilities, earlier relevant choices and, for an edit, the potential change targets, dependent search steps, stopping rule and prohibitions. An approved sample value can appear in the preview. Current browser field contents, account data, addresses and record identifiers stay out. No model call or target visit occurs at preview.
+2. After release, the provider may label exact, ordered phrases and quote target names and values. The host accounts for every line and accepts only the declared fields and kinds. It keeps quantity separate from adding an item and expects separate field assignments. It asks about the first unresolved phrase using a local question. The author changes the selected wording and reviews again. No selector, model prose, grant or executable program is accepted as a browser instruction.
+3. The host builds candidate wording from those parts and checks for conflicting methods, missing values, forbidden actions and unsupported results. The normal parser must recover the intended steps from that candidate. For an edit, reapply the existing revision rules against the verified parent. If the original change already has an unambiguous local interpretation, the two revisions must agree. These checks cannot prove arbitrary wording is equivalent. The author compares the original and the suggestion before proceeding.
+4. Only a supported proposal offers a five-minute, one-use decision to review a visit. A new preview or observation invalidates it. The host checks the parent again, retains the original wording with the private visit record and uses the [usual observation, permission and dispatch checks](observed-interactions.md). Only the final reviewed definition and verified actions enter the script. A provider reply supplies no evidence of a transition.
+
+The [interpretation tests](../../../web/interpret.test.mjs) use scripted replies for the [seven frozen briefs and edits](guest-cases-v1.md), paraphrases, conflicting changes and hostile instructions. Where no parent can be saved, the edit is a wording check only. The [test API and keyboard checks](../../../web/provider.test.mjs) exercise release, refusal, interrupted requests, exact phrase selection, approval, revision, offline reopening and a generated script with synthetic DNS and HTTPS. Run these with the [documented suite](../web-authoring.md#verification-and-limits). These checks measure host behavior. Live model fidelity and the original trial outcomes remain separate under [#55](https://github.com/coryj627/a11yquest/issues/55).
 
 ## Checking the result
 

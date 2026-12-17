@@ -10,6 +10,7 @@ import { start, transport } from '../references/playwright/document-transport.mj
 import { site } from '../references/playwright/site.mjs';
 import { serve } from './server.mjs';
 import { workspace } from './workspace.mjs';
+import { run } from './artifacts.mjs';
 
 const secret = 'synthetic-key-for-tests';
 const endpoint = 'https://provider.example.org/v1/messages';
@@ -526,4 +527,201 @@ test('keyboard review, refusal, failure, success and cancellation preserve the d
   await expect(suggest).toBeHidden();
   assert.equal(api.requests.length, 3);
   assert.deepEqual(net.requests, ['/']);
+});
+
+const interpretDraft = { url: start, brief: 'Please take me to Read article. Never submit.' };
+const article = { kind: 'link', source: 'Please take me to Read article', target: 'Read article', value: '' };
+const prohibition = { kind: 'forbid', source: 'Never submit', target: '', value: '' };
+
+test('interpretation before visiting is screened, bound to the original, single use and shares the provider budget', async t => {
+  const { app, api, send, net, records, root } = await setup(t, { visit: false });
+  const input = { ...interpretDraft, answers: ['I chose the text link.'] };
+  const preview = () => app('interpretpreview', input);
+  const review = await preview();
+  const body = JSON.parse(review.body);
+  const context = JSON.parse(body.messages[0].content);
+  assert.equal(context.purpose, 'interview');
+  assert.deepEqual(context.tasks, [input.brief]);
+  assert.deepEqual(context.clarifications, input.answers);
+  assert.match(context.constraints[0], /Only same-site/);
+  assert.doesNotMatch(review.body, /field-station|https:|step-1|synthetic-key/);
+  assert.equal(body.model, model);
+  assert.equal(body.output_config.effort, 'medium');
+  await app('providerstop', { token: review.token });
+  await assert.rejects(send(review, input));
+  await assert.rejects(send(await preview(), { ...input, answers: [] }));
+  await assert.rejects(send(await preview(), { ...input, url: start + 'other' }));
+  await assert.rejects(send(await preview(), { ...input, brief: 'Take me to News' }));
+  for (const extra of [{ answers: ['token=secret'] }, { brief: 'Send to me@example.org' },
+    { url: 'http://localhost/' }, { environment: 'Local' }, { observations: ['secret'] }]) {
+    await assert.rejects(app('interpretpreview', { ...input, ...extra }));
+  }
+  assert.deepEqual(api.requests, []);
+  api.data = reply({ parts: [article] });
+  await assert.rejects(send(await preview(), input), /verified/);
+  api.data = reply({ parts: [article, prohibition] });
+  const second = await send(await preview(), input);
+  await assert.rejects(app('exploreallow', { token: second.accept }));
+  const latest = await preview();
+  await assert.rejects(app('interpretuse', { token: second.accept }));
+  const third = await send(latest, input);
+  assert.equal(api.requests[2].body, latest.body);
+  assert.deepEqual(net.requests, []);
+  assert.deepEqual(net.lookups, []);
+  assert.equal(records().length, 6);
+  assert.equal(records().filter(r => r.failure === 'invalid').length, 1);
+  const saved = readdirSync(root).filter(f => f.startsWith('interpretation-'));
+  assert.equal(saved.length, 2);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, saved[0]))).tasks, [input.brief]);
+  await assert.rejects(app('interpretuse', { token: third.accept, brief: 'Open something else' }));
+  const startVisit = await app('interpretuse', { token: third.accept });
+  assert.equal(startVisit.status, 'start');
+  assert.deepEqual(startVisit.forbid, ['Submit']);
+  assert.deepEqual(net.requests, []);
+  await assert.rejects(app('interpretuse', { token: third.accept }));
+  await app('explorestop', { id: startVisit.id });
+  await guest(app);
+  await assert.rejects(app('providerpreview', draft), /budget/);
+});
+
+test('keyboard author can decline, clarify one line, approve, change and reopen without a provider', async t => {
+  const { root, provider, api, net } = await setup(t, { visit: false, html: '<a href="/events">Events</a>' });
+  const { url, server } = await serve(root, { provider });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 540 }, forcedColors: 'active' });
+  page.setDefaultTimeout(4000);
+  const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+  const heading = name => expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
+  const brief = page.getByLabel('Steps to follow');
+  const unknown = '1. Open one of them\n2. Stop somewhere';
+  const send = async parts => {
+    api.data = reply({ parts });
+    await press('Review AI interpretation');
+    await heading('Share this text for one suggestion?');
+    await expect(page.locator('#work')).toContainText('Only same-site');
+    await press('Send once for a suggestion');
+  };
+  await page.goto(url);
+  await page.getByLabel('Starting URL').fill(start);
+  await brief.fill(unknown);
+  await press('Review AI interpretation');
+  await press('Return without sharing');
+  await expect(brief).toHaveValue(unknown);
+  assert.equal(api.requests.length, 0);
+  await send([{ kind: 'askTarget', source: 'Open one of them', target: '', value: '' },
+    { kind: 'askStop', source: 'Stop somewhere', target: '', value: '' }]);
+  await heading('Which item do you mean?');
+  await expect(page.locator('#work')).not.toContainText('Where should the journey end?');
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  assert.equal(await brief.evaluate(b => b.value.slice(b.selectionStart, b.selectionEnd)), 'Open one of them');
+  await brief.fill(interpretDraft.brief);
+  await send([article, prohibition]);
+  await heading('Does this match your request?');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await press('Use these steps and review visit');
+  await heading('Allow the starting visit?');
+  await expect(page.locator('#work')).toContainText(interpretDraft.brief);
+  assert.deepEqual(net.requests, []);
+  await press('Allow starting visit');
+  await press('Allow this action');
+  await heading('Review your new plan');
+  await press('Approve and save plan');
+  await press('View results without running');
+  await press('Revise journey');
+  const request = 'Take me to Events this time';
+  await page.getByLabel('What should change?').fill(request);
+  await send([{ kind: 'link', source: request, target: 'Events', value: '' }]);
+  await heading('Does this match your request?');
+  const packet = JSON.parse(api.requests[2].body);
+  const context = JSON.parse(packet.messages[0].content);
+  assert.deepEqual(context.tasks, [request]);
+  assert.match(context.constraints.join(' '), /Prohibited action — Submit/);
+  assert.match(context.observations[0], /Read article/);
+  assert.doesNotMatch(packet.messages[0].content, /Please take|field-station|\/article|step-1/);
+  await press('Use these steps and review visit');
+  await heading('Allow the starting visit?');
+  assert.deepEqual(net.requests, ['/', '/article']);
+  await expect(page.locator('#work')).toContainText(request);
+  net.onRequest = () => {
+    if (net.requests.at(-1) === '/events') net.body = '<h1>Events</h1>';
+  };
+  await press('Allow starting visit');
+  await press('Allow this action');
+  await heading('Review your new plan');
+  await expect(page.locator('#work')).toContainText('Changes from revision 1 to revision 2');
+  await press('Approve and save plan');
+  await press('View results without running');
+  const reopened = workspace(root);
+  const { saved } = await reopened('home');
+  assert.equal(saved.length, 2);
+  const edited = await reopened('open', { key: saved.find(s => s.revision === 2).key });
+  assert.ok(!edited.blocked);
+  assert.deepEqual(edited.forbid, ['Submit']);
+  assert.ok(edited.clarifications.includes('Original wording — ' + request));
+  const bundle = await reopened('export', { key: edited.key });
+  assert.ok(bundle.inventory.every(name => !/provider|interpretation/.test(name)));
+
+  // As in the standalone guest tests, replace DNS and HTTPS inside this
+  // disposable worker only. Run the actual script with no provider config.
+  const dir = mkdtempDisposableSync(join(tmpdir(), 'approved-script-'));
+  t.after(() => dir.remove());
+  const folder = join(root, 'next-' + saved.find(s => s.revision === 1).key);
+  const revision = JSON.parse(readFileSync(join(folder, readdirSync(folder)[0])));
+  assert.equal(revision.key, edited.key);
+  const module = new URL('../references/playwright/document-transport.mjs', import.meta.url);
+  writeFileSync(join(dir.path, 'playwright.config.mjs'), [
+    "import { mock } from 'node:test';",
+    'import { transport } from ' + JSON.stringify(module.href) + ';',
+    'const net = transport(mock);',
+    'net.body = \'<h1>Welcome</h1><a href="/events">Events</a>\';',
+    "net.onRequest = () => { if (net.requests.at(-1) === '/events') net.body = '<h1>Events</h1>'; };",
+    'export default {};',
+  ].join('\n'));
+  assert.equal((await run(revision, 'browser', dir.path)).outcome, 'completed');
+  for (const file of ['journey.spec.mjs', 'definition.json', 'replay.json']) {
+    assert.doesNotMatch(readFileSync(join(dir.path, file), 'utf8'), /this time|Please take me|synthetic-key|provider\.example/);
+  }
+  assert.equal(api.requests.length, 3);
+});
+
+test('a reviewed interpretation cannot establish an effect or rescue a stale destination', async t => {
+  const { app, net, api, send } = await setup(t, { visit: false });
+  api.data = reply({ parts: [article, prohibition] });
+  net.article = '<h1>Welcome</h1>';
+  const offer = await send(await app('interpretpreview', interpretDraft), interpretDraft);
+  const first = await app('interpretuse', { token: offer.accept });
+  const step = await app('exploreallow', { token: first.token });
+  const result = await app('exploreallow', { token: step.token });
+  assert.equal(result.reason, 'unconfirmed');
+  assert.equal(result.approve, undefined);
+  assert.deepEqual((await app('home')).saved, []);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.equal(api.requests.length, 1);
+});
+
+test('unsupported interpretations and interrupted transfers retain their own records without a visit or retry', async t => {
+  const { api, app, net, root, records, send } = await setup(t, { visit: false });
+  const input = { url: start, brief: 'Enter Oak for Team and Hill for Site. Never submit.' };
+  api.data = reply({ parts: [
+    { source: 'Enter Oak for Team', kind: 'enter', target: 'Team', value: 'Oak' },
+    { source: 'Hill for Site', kind: 'enter', target: 'Site', value: 'Hill' }, prohibition,
+  ] });
+  const blocked = await send(await app('interpretpreview', input), input);
+  assert.equal(blocked.accept, undefined);
+  assert.match(blocked.parts[1].reason, /unavailable/);
+  assert.equal(blocked.parts[1].wording, 'Enter Hill for Site');
+  const waiting = Promise.withResolvers();
+  api.hold = waiting.resolve;
+  const pending = send(await app('interpretpreview', input), input);
+  await Promise.race([waiting.promise, pending.then(() => assert.fail('Transfer already ended'))]);
+  const next = await app('explorepreview', draft);
+  assert.equal((await pending).kind, 'cancelled');
+  await app('explorestop', { id: next.id });
+  assert.equal(records().filter(r => r.failure === 'cancelled').length, 1);
+  assert.equal(readdirSync(root).filter(f => f.startsWith('interpretation-')).length, 1);
+  assert.equal(api.requests.length, 2);
+  assert.deepEqual(net.requests, []);
 });

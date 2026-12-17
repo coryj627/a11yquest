@@ -143,6 +143,14 @@ export function discovered(root, source, fixtureURL, collect, parentFile) {
     assert.deepEqual(definition.journey.stop, prior.journey.stop);
     draft.clarifications = ['Requested change — ' + revision.request, ...(draft.clarifications ?? [])];
   }
+  if (start.interpretation) {
+    const original = start.interpretation;
+    assert.equal(original.kind, 'interpretation');
+    assert.equal(original.brief ?? original.revised.join('\n'), tasks.join('\n'));
+    assert.equal(original.request, revision?.request);
+    draft.clarifications = [...(draft.clarifications ?? []),
+      ...original.tasks.map(line => 'Original wording — ' + line)];
+  }
   return { source, draft, observations, checks, name: new URL(url).hostname, key: preview(draft).key };
 }
 

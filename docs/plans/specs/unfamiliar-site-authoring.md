@@ -70,7 +70,7 @@ Keep raw captures and receipts separate from the screened projection. Do not sen
 
 [#50 — Screened provider access](https://github.com/coryj627/a11yquest/issues/50) · [Existing text release procedure](../../../skills/a11yquest-interview/references/sharing.md)
 
-The [first provider implementation and trial](provider-requests.md) cover one optional suggestion on a previously observed page. The [author reviews the exact transfer](../web-authoring.md#request-a-first-step-suggestion). No suggestion can dispatch a browser action or approve a plan.
+The [provider implementation](provider-requests.md) supports [interpretation before a visit or edit](ai-context.md#interpreting-a-request) and suggestions on a previously observed page. The [author reviews the exact transfer](../web-authoring.md#request-a-first-step-suggestion). No suggestion can dispatch a browser action or approve a plan.
 
 The operator configures the approved endpoint and limits on the local server. Keep credentials outside the project and use them only for that endpoint. Exclude secrets from the browser, model input, logs, errors, journeys and exports. Neither the visited page nor a model reply can select the recipient.
 

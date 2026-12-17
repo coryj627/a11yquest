@@ -114,6 +114,10 @@ export function requirements(brief) {
   return { tasks, actions, forbid, stop, ...issue };
 }
 
+export function forbidden({ name }, rules) {
+  return Boolean(name && rules.some(rule => lower(rule).includes(lower(name))));
+}
+
 export const identity = ({ role, name }) => ({ role, name });
 const container = (scope, item) => scope.role === 'page'
   ? item.within.findLast(part => part.name) : scope;
@@ -145,7 +149,7 @@ export function resolve(intent, observation, route, environment, previous) {
     if (environment === 'Public' && item.role !== 'link') return { reason: 'unsupported' };
     const effect = [item.name, item.destination?.replace(/[-_]/g, ' '), value].filter(Boolean).join(' ');
     if (consequential.some(pattern => pattern.test(effect)) ||
-        route.forbid.some(rule => lower(rule).includes(lower(item.name)) || (name && lower(rule).includes(lower(name)))) ||
+        forbidden(item, route.forbid) || forbidden(intent, route.forbid) ||
         /\b(?:apply|check ?out|sign in|log in|sign out|log out|add to cart)\b/i.test(effect)) return { reason: 'permission' };
     if (item.role === 'link') {
       if (!item.destination || item.destination === url || new URL(item.destination).origin !== new URL(url).origin) {

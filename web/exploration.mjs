@@ -18,7 +18,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 export function exploration(root, { address, open, environment, onObservation, onComplete }) {
   let session, last;
 
-  async function handle(action, data, disconnect, revision) {
+  async function handle(action, data, disconnect, revision, interpretation) {
     if (action === 'explorepreview') {
       if (Object.keys(data).length !== 2) throw new Problem(expired);
       const url = address(data.url);
@@ -28,7 +28,7 @@ export function exploration(root, { address, open, environment, onObservation, o
       if (session?.unused()) await session.stop('cancelled');
       if (session) throw new Problem('Stop this exploration before starting another.');
       onObservation();
-      session = start(url, route, revision);
+      session = start(url, route, revision, interpretation);
       return session.view();
     }
     if (['explorestatus', 'explorestop'].includes(action) && last && data.id === last.id) return structuredClone(last);
@@ -36,7 +36,7 @@ export function exploration(root, { address, open, environment, onObservation, o
     return session.handle(action, data, disconnect);
   }
 
-  function start(url, route, revision) {
+  function start(url, route, revision, interpretation) {
     const edit = revision && { key: revision.parent.key, request: revision.request, digest: revision.digest };
     const id = randomUUID();
     const folder = join(root, 'exploration-' + id);
@@ -198,7 +198,7 @@ export function exploration(root, { address, open, environment, onObservation, o
         signal.throwIfAborted();
         if (!browser) {
           mkdirSync(folder, { mode: 0o700 });
-          record('started', { permission, environment, url, route, limits, until, edit });
+          record('started', { permission, environment, url, route, limits, until, edit, interpretation });
           commands++;
           browser = await open(url, counts, signal);
           evidence = await observe(browser.page, options);
@@ -253,5 +253,5 @@ export function exploration(root, { address, open, environment, onObservation, o
     offer({ status: 'start', step: { input: 'goto', url }, problem: route.problem, problemLine: route.problemLine });
     return { handle, view, stop, unused: () => !busy && !commands };
   }
-  return { handle, active: () => Boolean(session), close: () => session?.stop('cancelled') };
+  return { handle, address, active: () => Boolean(session), close: () => session?.stop('cancelled') };
 }
