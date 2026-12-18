@@ -6,6 +6,12 @@ const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 const lower = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
 const title = name => lower(name).replace(/^(?:image|picture|cover|photo) of /, '').replace(/ cover$/, '');
 
+// Before checking the native presentation, keep every possible cover.
+// Only an observed image qualifies for this alternative during resolution.
+export function matchesName(candidate, requested, allowCover) {
+  return lower(candidate) === lower(requested) || (allowCover && title(candidate) === lower(requested));
+}
+
 // A line can restate a verified check. Keep the line until the author
 // explicitly agrees, even when its wording matches the heading exactly.
 const pageResult = /^(?:the )?(.+?) (?:heading appears|page opens|opens)$/i;
@@ -216,6 +222,10 @@ const container = (scope, item) => scope.role === 'page'
 // alternative, including those with a shared address or a disabled method.
 export function resolve(intent, observation, route, environment, previous, context) {
   if (observation.status !== 'observed') return { reason: 'evidence' };
+  const linkName = observation.question?.linkName;
+  if (linkName !== undefined && (environment !== 'Public' || intent.kind !== 'link' || intent.name !== linkName)) {
+    return { reason: 'evidence' };
+  }
   const { scope, controls, url, headings } = observation.browserState.value;
   const { kind, name, value, presentation } = intent;
   if (kind === 'unknown') return { reason: 'wording' };
@@ -224,8 +234,7 @@ export function resolve(intent, observation, route, environment, previous, conte
     query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
     open: ['button', 'link'], link: ['link'], button: ['button'], expand: ['button'], dialog: ['button'], cancel: ['button'] };
   const matches = controls.filter(item => item.name && roles[kind].includes(item.role) &&
-    (kind === 'query' || lower(item.name) === lower(name) ||
-      (item.role === 'link' && item.presentation === 'image' && title(item.name) === lower(name))) &&
+    (kind === 'query' || matchesName(item.name, name, item.role === 'link' && item.presentation === 'image')) &&
     (!presentation || presentation === item.presentation) &&
     (kind !== 'add' || item.within.some(s => s.role === 'region' && s.name && s.name === previous?.within?.name)) &&
     (kind !== 'quantity' || item.within.some(s => s.role === 'region' && s.name && lower(s.name) === lower(intent.item))) &&

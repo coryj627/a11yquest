@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { station } from '../references/evaluation/guest-v1/fixture.mjs';
 import { observe, recheck } from './observations.mjs';
+import { requirements, resolve } from './intent.mjs';
 
 let browser;
 before(async () => { browser = await chromium.launch(); });
@@ -131,6 +132,72 @@ test('recheck ignores unrelated churn, preserves the first record and stops reus
   }
 });
 
+test('link observation isolates unrelated churn but still checks the whole candidate set twice', async t => {
+  const { page } = await setup(t);
+  const html = '<h1>Library</h1><button>More</button><a href="/pools">Tide pools</a>';
+  const snapshot = page.ariaSnapshotJSON.bind(page);
+  let change, reads;
+  t.mock.method(page, 'ariaSnapshotJSON', async options => {
+    if (++reads === 2) await change('between');
+    const tree = await snapshot(options);
+    if (reads === 1) await change('during');
+    return tree;
+  });
+  async function sample(linkName, mutation, when = 'during') {
+    await page.setContent(html);
+    reads = 0;
+    change = async phase => { if (phase === when) await page.evaluate(mutation); };
+    return read(page, undefined, { linkName });
+  }
+  const unrelated = () => document.querySelector('button').remove();
+  const inventory = await sample(undefined, unrelated);
+  assert.equal(inventory.status, 'unstable');
+  const focused = await sample(article.name, unrelated);
+  assert.equal(focused.status, 'observed');
+  assert.deepEqual(focused.reasons, ['inspect', 'confirm']);
+  assert.deepEqual(state(focused).controls.map(c => c.name), [article.name]);
+  const removed = await sample(article.name, () => document.querySelector('a').remove());
+  assert.equal(removed.status, 'unstable');
+  assert.equal(removed.reads, 1);
+  for (const mutation of [
+    () => document.querySelector('a').href = '/other',
+    () => document.querySelector('a').setAttribute('aria-disabled', 'true'),
+    () => document.querySelector('a').outerHTML = '<nav aria-label="New"><a href="/pools">Tide pools</a></nav>',
+    () => document.body.insertAdjacentHTML('beforeend', '<a href="/more">TIDE POOLS</a>'),
+    () => document.body.insertAdjacentHTML('beforeend', '<a href="/cover"><img alt="Cover of Tide pools"></a>'),
+    () => document.querySelector('h1').textContent = 'Changed',
+    () => document.body.insertAdjacentHTML('beforeend', '<dialog open aria-label="New"></dialog>'),
+    () => history.replaceState(null, '', '/other'),
+  ]) {
+    const result = await sample(article.name, mutation, 'between');
+    assert.equal(result.status, 'unstable', String(mutation));
+  }
+  await assert.rejects(read(page, article, { linkName: article.name }));
+  await assert.rejects(read(page, undefined, { heading: 'Library', linkName: article.name }));
+});
+
+test('focused and full reads produce the same public choices across scopes and presentations', async t => {
+  const { page } = await setup(t);
+  const items = Array.from({ length: 40 }, (_, i) => '<a href="/other-' + i + '">Other ' + i + '</a>');
+  await page.setContent('<h1>Library</h1>' + items.join('') +
+    '<nav aria-label="Primary"><a href="/pools">Tide pools</a></nav>' +
+    '<a href="/second">Tide pools</a><a href="/cover"><img alt="Cover of Tide pools"></a>');
+  const full = await read(page);
+  const focused = await read(page, undefined, { linkName: article.name });
+  assert.equal(state(full).controls.length, 43);
+  assert.equal(state(focused).controls.length, 3);
+  for (const [suffix, count] of [['', 3], [' using its text title', 2], [' using its cover', 1]]) {
+    const route = requirements('Follow Tide pools' + suffix);
+    const decide = record => resolve(route.actions[0], record, route, 'Public');
+    const decision = decide(focused);
+    assert.deepEqual(decision, decide(full));
+    assert.equal(decision.options.length, count);
+  }
+  const other = requirements('Follow Other 1');
+  assert.equal(resolve(other.actions[0], focused, other, 'Public').reason, 'evidence');
+  t.diagnostic('43 links, two reads each. Full ' + full.elapsedMs + ' ms, focused ' + focused.elapsedMs + ' ms');
+});
+
 test('same-name duplicates are unresolved until a unique named container is supplied', async t => {
   const { page } = await setup(t);
   const one = '<a href="/pools">Tide pools</a>';
@@ -248,5 +315,6 @@ test('do not pick a dialog or truncate a large set to an apparently unique match
   assert.doesNotMatch(JSON.stringify(withheld), /visitor@/);
   await page.setContent('<button>More</button>'.repeat(129) + '<a href="/pools">Tide pools</a>');
   assert.equal((await read(page)).status, 'unsupported');
+  assert.equal((await read(page, undefined, { linkName: article.name })).status, 'unsupported');
   assert.equal((await read(page, article)).status, 'matched');
 });

@@ -45,6 +45,10 @@ export function exploration(root, { address, open, environment, simulateCart, on
     const controller = new AbortController();
     const { signal } = controller;
     const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
+    const [only] = route.actions;
+    if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link') {
+      options.linkName = only.name;
+    }
     const counts = { requests: 0, blockedRequests: 0 };
     const steps = [], answers = [];
     const context = { steps, simulateCart };
@@ -95,7 +99,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
           const main = headings.filter(h => h.level === 1);
           const pageName = main.length === 1 ? main[0].name : undefined;
           result.lastView = { name: scope.role === 'page' ? pageName : scope.name,
-            role: scope.role, count: controls.length };
+            role: scope.role, ...(!options.linkName && { count: controls.length }) };
         }
       } else {
         result.candidate = { start: url, environment, conditions: ['Fresh guest session'], steps,

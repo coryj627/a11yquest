@@ -260,8 +260,39 @@ test('standalone public script follows only the reviewed text link and checks th
   }
 });
 
-test('a destination-only original and edit end at the approved link through export and standalone replay', async t => {
+test('a focused public link retains ambiguity, unsupported methods and missing evidence', async t => {
   const { app, net } = setup(t);
+  const request = { url: start, brief: 'Follow Article' };
+  const link = '<a href="/article">Article</a>';
+  const other = '<button>Unrelated</button><a href="/other">Other</a>';
+  const choices = '<a href="/cover"><img alt="Cover of Article"></a><a href="/copy">ARTICLE</a>';
+  async function visit(content) {
+    net.body = '<h1>Library</h1>' + other + content;
+    const first = await app('explorepreview', request);
+    return app('exploreallow', { token: first.token });
+  }
+  const question = await visit(link + choices);
+  assert.equal(question.status, 'question');
+  assert.deepEqual(question.choices.map(c => c.step.control.name), ['Article', 'Cover of Article', 'ARTICLE']);
+  await app('explorestop', { id: question.id });
+  for (const [content, reason] of [
+    ['', 'missing'], [link + link, 'indistinguishable'],
+    [link + '<a href="/copy" download>ARTICLE</a>', 'unsupported'],
+    [link + '<a aria-disabled="true" href="/copy">ARTICLE</a>', 'unsupported'],
+    [link + '<a href="https://elsewhere.invalid/">ARTICLE</a>', 'unsupported'],
+  ]) {
+    const stop = await visit(content);
+    assert.equal(stop.reason, reason);
+    assert.equal(stop.lastView.name, 'Library');
+    assert.equal(stop.lastView.count, undefined);
+    assert.equal(stop.commands, 1);
+    assert.equal(stop.approve, undefined);
+  }
+  assert.deepEqual(net.requests, Array(6).fill('/'));
+});
+
+test('a destination-only original and edit end at the approved link through export and standalone replay', async t => {
+  const { app, net, root } = setup(t);
   const links = '<h1>Library</h1><a href="/winter">Winter catalog</a><a href="/article">Article</a>';
   const controls = '<button>Read</button><a href="/beyond">More</a>';
   net.onRequest = () => {
@@ -288,6 +319,17 @@ test('a destination-only original and edit end at the approved link through expo
     assert.equal(review.confirmed.length, 1);
     assert.equal(review.confirmed[0].shows.name, name);
     assert.equal(review.commands, 2);
+    for (const phase of ['initial', 'step-1-before', 'step-1-after']) {
+      const file = join(root, 'exploration-' + review.id, phase + '.json');
+      const { observation } = JSON.parse(readFileSync(file));
+      assert.equal(observation.question.linkName, name);
+      assert.deepEqual(observation.reasons, ['inspect', 'confirm']);
+      const state = observation.browserState.value;
+      const arrived = phase === 'step-1-after';
+      assert.deepEqual(state.controls.map(c => c.name), arrived ? [] : [name]);
+      assert.deepEqual(state.headings.map(h => h.name), [arrived ? name : 'Library']);
+      assert.equal(state.url, arrived ? start + path : start);
+    }
     await assert.rejects(app('exploreallow', { token: action.token }));
     saved = await approve(app, review);
     assert.deepEqual(saved.forbid, stop.forbid);
