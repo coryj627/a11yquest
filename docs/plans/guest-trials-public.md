@@ -2,6 +2,40 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 public trial with four original runs
+
+**On 18 December 2026 the original passed validation and all three independent replays, including the clean ZIP.** The edit stopped during local review before a visit. Both versions are required for [#55](https://github.com/coryj627/a11yquest/issues/55), so the public case remains incomplete.
+
+| Version | First attempt | Validation and replays |
+| --- | --- | --- |
+| Original | Confirmed one action, saved revision 1 and verified the reader handoff. | Four of four completed. |
+| Edit | Local review refused the change in 1 ms. No visit, command, save or new permission. | Ineligible. |
+
+### Original evidence
+
+The [previous attempt](#h1-public-trial-with-a-verified-arrival) reached the destination but stopped when saving the link’s named container. This attempt preserved the [exact scope](specs/discovered-replay.md#named-scope-of-a-public-link) in the saved plan, reader handoff and ZIP. The selected link, method, destination, sole visible level-three heading, prohibition and stopping point matched the private checks. The handoff supplies browser evidence for future reader work. No screen reader ran.
+
+Browser setup took 188 ms. Exploration took 547 ms, including 521 ms of browser work, followed by a 3 ms save. Two reads agreed at each of the three checkpoints. The first observation took 42 ms, the pre-click check 11 ms and the destination observation 6 ms. Exploration and each of the four runs used two commands and two document requests, with zero blocked. Active author time was unmeasured.
+
+| Fresh guest run | Runner time | Wall time | Confirmed actions |
+| --- | ---: | ---: | ---: |
+| First validation | 315 ms | 913 ms | 1 of 1 |
+| Workspace replay 1 | 254 ms | 845 ms | 1 of 1 |
+| Workspace replay 2 | 280 ms | 874 ms | 1 of 1 |
+| Clean ZIP replay | 291 ms | 1,365 ms | 1 of 1 |
+
+Each run used a separate permission and the same reviewed script. The [audit](specs/guest-trials.md#independent-runs) checked the receipt hashes, unchanged plan, script, ZIP checksum and inventory. The extracted project installed its locked dependencies offline. It refused execution without permission before the one authorized run.
+
+### Edit and limits
+
+The original remained intact. The [editor](../../web/revision.mjs) asked for one supported change and did not offer a visit. Two independent synthetic comparisons showed that the editor treated a choice verb as a field selection and a reminder about the stopping rule as a field name. [#110](https://github.com/coryj627/a11yquest/issues/110) tracks that review step. There is no evidence yet about the edited destination on this build.
+
+- [Merged build `258f7aa`](https://github.com/coryj627/a11yquest/tree/258f7aa6667837549c95eef5253f75e63e591137) matched the tree that passed 236 tests. The tracked checkout was clean. The frozen case tree and reservation digest matched. The environment was Node 24.19.0, Playwright 1.66.0 and Chromium 160.0.8195.19.
+- A fresh workspace without prepared entries continued the [previous interpretation](#h1-interpretation-with-the-unchanged-request). The original request bytes and locally checked interpretation matched. The frozen edit went directly to the local editor. No new AI call, transfer, clarification, correction or retry occurred.
+- Fresh permission covered one exploration per version and four independent runs per verified version. Only the index and each version’s reserved same-origin link were allowed. The guest policy excluded site scripts, forms, accounts and interaction with the example.
+
+Keep Milestone 6 open. A further public attempt requires fresh permission. Keep the separate live assisted direct link pair open and retain all first-attempt results.
+
 ## H1 public trial with a verified arrival
 
 **On 18 December 2026 the browser confirmed arrival for the original, then the app could not save the journey.** This was the first H1 trial to verify the requested result against the private checks. The [previous trial](#h1-public-trial-with-focused-link-checks) had no destination observation. Its cause remains unknown.

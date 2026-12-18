@@ -79,6 +79,8 @@ The [H1 repeat after #101](guest-trials-public.md#h1-public-trial-with-focused-l
 
 The [H1 repeat after #106](guest-trials-public.md#h1-public-trial-with-a-verified-arrival) independently confirmed arrival. Saving stopped when the compiler rejected the link’s named containing role. [#107](https://github.com/coryj627/a11yquest/issues/107) tracks that failure. The edit and replays remain ineligible and [#55](https://github.com/coryj627/a11yquest/issues/55) stays open.
 
+The [H1 repeat after #109](guest-trials-public.md#h1-public-trial-with-four-original-runs) saved the original and completed four independent runs, including the clean ZIP. Local review declined the edit before a visit. [#110](https://github.com/coryj627/a11yquest/issues/110) tracks that refusal. [#55](https://github.com/coryj627/a11yquest/issues/55) still needs the full pair.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.
