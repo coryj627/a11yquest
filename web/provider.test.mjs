@@ -65,7 +65,7 @@ async function setup(t, { visit = true, html = '' } = {}) {
     assert.equal(options.agent, false);
     return http.request({ ...options, host: '127.0.0.1', port: server.address().port, path: new URL(address).pathname }, receive);
   });
-  const app = workspace(root, { allowDiscovery: true, provider });
+  const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted', provider });
   t.after(app.close);
   if (visit) await guest(app);
   const preview = () => app('providerpreview', draft);
@@ -251,7 +251,7 @@ test('decline, changed approval, expiry, supersession and a new visit never send
 
 test('missing configuration, exposed credentials, private text or excessive input fail before release', async t => {
   const { app, root, configure, keyFile, api, preview } = await setup(t);
-  const offline = workspace(root, { allowDiscovery: true });
+  const offline = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
   await guest(offline);
   await assert.rejects(offline('providerpreview', draft), /unavailable/);
   await assert.rejects(workspace(root)('providerpreview', draft), /disabled/);
@@ -386,7 +386,7 @@ test('reopen, replay and package a prepared journey with provider access disable
   const prepared = [{ name: 'Station', url, example: ['Open guides'], forbid: ['Send mail'],
     actions: [{ id: 'guides', label: 'Open guides', control: { role: 'link', name: 'Guides' },
       shows: { role: 'heading', name: 'Field guides' }, url: url + 'guides', outcome: 'The field guides appear.' }] }];
-  const author = workspace(root, { allowDiscovery: true, prepared, provider });
+  const author = workspace(root, { allowDiscovery: true, guestMode: 'restricted', prepared, provider });
   const plan = await author('preview', { url, brief: 'Open guides' });
   const saved = await author('approve', { token: plan.approve });
   const offline = workspace(root, { prepared });
@@ -405,7 +405,7 @@ test('reopen, replay and package a prepared journey with provider access disable
 test('provider review during clarification keeps the choice through refusal, error and a different suggestion', async t => {
   const { root, provider, api, net } = await setup(t, { visit: false, html:
     '<a href="/article"><svg role="img" aria-label="Picture of Read article"></svg></a><a href="/other">Unrelated</a>' });
-  const { url, server } = await serve(root, { provider });
+  const { url, server } = await serve(root, { provider, guestMode: 'restricted' });
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -455,7 +455,7 @@ test('provider review during clarification keeps the choice through refusal, err
 
 test('keyboard review, refusal, failure, success and cancellation preserve the draft at 320px', async t => {
   const { root, provider, api, net } = await setup(t, { visit: false });
-  const { url, server } = await serve(root, { provider });
+  const { url, server } = await serve(root, { provider, guestMode: 'restricted' });
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -722,7 +722,7 @@ test('reopening preserves an older invalid receipt and a start without a finish 
 test('keyboard author can decline, clarify one line, approve, change and reopen without a provider', async t => {
   const { root, provider, api, net, configure } = await setup(t, { visit: false, html: '<a href="/events">Events</a>' });
   configure({ maxCalls: 5, totalCents: 25, totalMs: 150000 });
-  const { url, server } = await serve(root, { provider });
+  const { url, server } = await serve(root, { provider, guestMode: 'restricted' });
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());

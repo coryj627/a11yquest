@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { preview, verify } from '../skills/a11yquest-interview/scripts/review.mjs';
-import { compile, compileGuest } from '../skills/a11yquest-playwright/scripts/generate.mjs';
+import { wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { compile, compileGuest, compileInteractive } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitionFor } from './author.mjs';
 import { actionText, checkText, decisionText } from './guided.js';
 import { capability, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
@@ -40,6 +41,9 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   }
   const start = receipt('started');
   const { url, environment, route } = start;
+  const interactive = source.interactive === true;
+  assert.equal(start.interactive, source.interactive);
+  if (interactive) assert(environment === 'Public' && start.permission);
   assert(environment === 'Public' || (environment === 'Local' && url === fixtureURL &&
     /^http:\/\/127\.0\.0\.1:\d+\/$/.test(url)));
   assert.deepEqual(start.limits, limits);
@@ -48,21 +52,27 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const revision = source.edit && revisionFrom(parentFile, source.edit);
   if (revision) {
     const prior = revision.parent.plan;
+    assert.equal(prior.guestPolicy === 2, interactive);
     assert(prior.start === url && prior.environment === environment);
     assert.equal(revision.brief, tasks.join('\n'));
     assert.deepEqual(source.limits, revision.parent.source.limits);
   }
-  assert.deepEqual(route, JSON.parse(JSON.stringify(requirements(tasks.join('\n')))));
-  assert(!route.problem && !capability(route, environment, simulateCart));
+  assert.deepEqual(route, JSON.parse(JSON.stringify(requirements(tasks.join('\n'), interactive ? url : undefined))));
+  assert(!route.problem && !capability(route, environment, simulateCart, interactive));
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
   assert.deepEqual(finish.tasks, tasks);
   assert.deepEqual(finish.forbid, forbid);
   assert.equal(finish.stop, route.stop);
   let evidence = receipt('initial').observation;
-  assert.equal(evidence.browserState.value.url, url);
+  const landing = evidence.browserState.value.url;
+  assert(landing === url || (interactive && landing && landing === wwwStart(url)));
+  if (interactive) {
+    assert(finish.interactive && finish.landing === landing && !finish.blockedRequests && !finish.answers.length);
+    if (revision) assert.equal(landing, revision.parent.plan.landing);
+  }
   const confirmed = [], answers = [], checks = [];
-  const context = { initial: evidence.browserState.value, steps: confirmed, simulateCart };
+  const context = { initial: evidence.browserState.value, steps: confirmed, simulateCart, interactive };
   const permissions = new Set([start.permission]);
   let parent;
   for (const intent of actions) {
@@ -87,6 +97,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     }
     const before = receipt(path + '-before');
     assert(before.permission && !permissions.has(before.permission));
+    if (interactive) assert.equal(before.authority, start.permission);
     permissions.add(before.permission);
     const decision = resolve(intent, before.observation, route, environment, previous, context);
     assert.deepEqual(decision, resolve(intent, evidence, route, environment, previous, context));
@@ -107,6 +118,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       permitsSoleHeading(route, environment));
     if (step.check === 'dialog') parent = before.observation.browserState.value;
     const check = { check: step.check };
+    if (interactive) {
+      check.input = step.input;
+      check.scopePath = step.scopePath;
+      if (step.anchor) check.anchor = step.anchor;
+    }
     if (step.presentation) check.presentation = step.presentation;
     if (step.check === 'closure') check.parentHeading = parent.headings.find(h => h.level === 1).name;
     if (step.check === 'value') check.initial = decision.options[index].value;
@@ -115,6 +131,9 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       assert(prior?.path === step.path && revision.matches(step, true, decision.options[index]));
       const { effect, headingLevel, ...priorCheck } = revision.parent.checks[confirmed.length];
       if (prior.control.name === step.control.name) assert.equal(step.headingLevel, headingLevel);
+      // Revision matching above requires the same outer scope and a
+      // verified common list before the innermost item can change.
+      if (interactive && revision.listSource) priorCheck.scopePath = step.scopePath;
       assert.deepEqual(check, priorCheck);
     }
     collect?.(step, before.observation, after.observation);
@@ -134,7 +153,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.deepEqual(readdirSync(dir).sort(), [...used].map(name => name + '.json').sort());
 
   const selected = confirmed.map(step => ({ ...step, id: step.path, outcome: checkText(step),
-    action: { click: 'Activate', selectOption: 'Change selection', fill: 'Enter' }[step.input] }));
+    action: { focus: 'Focus', hover: 'Hover', check: 'Check', uncheck: 'Uncheck', click: 'Activate', selectOption: 'Change selection', fill: 'Enter' }[step.input] }));
   // Bind the interview key to the original receipts as well as the brief.
   // Separate short groups so decimal runs cannot resemble private numbers.
   const discoveredId = 'd-' + hash('sha256', JSON.stringify(source)).slice(0, 32).match(/.{8}/g).join('x');
@@ -157,15 +176,17 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     draft.clarifications = [...(draft.clarifications ?? []),
       ...original.tasks.map(line => 'Original wording — ' + line)];
   }
-  return { source, draft, observations, checks, name: new URL(url).hostname, key: preview(draft).key };
+  return { source, draft, observations, checks, ...(interactive && { landing }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
-  const plan = reviewed.draft.environment === 'Public'
+  const plan = source.interactive ? compileInteractive(reviewed, mapping, limits, landing)
+    : reviewed.draft.environment === 'Public'
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
+  if (source.interactive) plan.steps.forEach((step, i) => assert.equal(step.input, checks[i].input));
   return { ...plan, discovered: 1, steps: plan.steps.map((step, i) => ({ ...step, ...checks[i] })) };
 }

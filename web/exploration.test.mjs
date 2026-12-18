@@ -377,7 +377,7 @@ for (const moved of [false, true]) {
 
 test('a lost preview can be replaced but an active guest cannot be superseded', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const lost = await app('explorepreview', draft);
   const current = await app('explorepreview', draft);
   await assert.rejects(allow(app, lost));
@@ -593,7 +593,7 @@ test('the workspace separates guest visits, approvals and the first unknown rout
   const net = transport(t.mock);
   const root = folder(t);
   await assert.rejects(workspace(root)('explorepreview', draft), /disabled/);
-  const app = workspace(root, { allowDiscovery: true });
+  const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
   await assert.rejects(app('explorepreview', { ...draft, url: 'http://127.0.0.1/' }));
   const visit = await app('visitpreview', { url: start });
   const initial = await app('explorepreview', draft);
@@ -614,7 +614,7 @@ test('the workspace separates guest visits, approvals and the first unknown rout
 
 test('the review keeps ordered actions and rejects an unavailable method before any visit', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const clauses = ['Go to the library', 'focus on Topics in the main navigation', 'select Poems',
     'activate Read under Staff picks', 'activate Filters', 'check the box for Audio'];
   const brief = clauses.slice(0, -1).join(', ') + ', then ' + clauses.at(-1) + '. Never submit.';
@@ -644,7 +644,7 @@ test('the review keeps ordered actions and rejects an unavailable method before 
 
 test('a disconnected request stops exploration without repeating the guest request', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const initial = await app('explorepreview', draft);
   const cancel = new AbortController();
   net.onLookup = () => cancel.abort();
@@ -656,7 +656,7 @@ test('a disconnected request stops exploration without repeating the guest reque
 
 test('unrecognized restrictions and contradictory instructions withhold permission', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const preview = await app('explorepreview', { ...draft, brief: draft.brief + '. Never follow any links.' });
   assert.equal((await allow(app, preview)).reason, 'permission');
   await assert.rejects(app('explorepreview', { ...draft, brief: '1.' }), e => e.field === 'brief');
@@ -680,7 +680,7 @@ test('a missing option cannot cause a selection or fall through to Cancel', asyn
 test('title and image with identical names and addresses still require a real choice', async t => {
   const net = transport(t.mock);
   net.body += '<a href="/article"><svg role="img" aria-label="Read article"></svg></a>';
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const question = await allow(app, await app('explorepreview', draft));
   assert.equal(question.status, 'question');
   const title = question.choices.find(item => item.step.presentation === 'text');
@@ -717,7 +717,7 @@ test('Cancel must return to the original parent view as well as close the named 
 
 test('the reviewed step cannot be replaced or extended by client data', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const review = await allow(app, await app('explorepreview', draft));
   const result = await app('exploreallow', { token: review.token, url: start + 'article', input: 'goto' });
   assert.equal(result.reason, 'permission');
@@ -727,7 +727,7 @@ test('the reviewed step cannot be replaced or extended by client data', async t 
 
 test('expiration ends the original visit without a new request', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const review = await allow(app, await app('explorepreview', draft));
   t.mock.method(Date, 'now', () => review.until);
   const result = await allow(app, review);
@@ -739,7 +739,7 @@ test('expiration ends the original visit without a new request', async t => {
 
 test('cancelling an in-flight navigation keeps the first interruption and never retries', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const review = await allow(app, await app('explorepreview', { url: start, brief: 'Open Read article\nOpen More' }));
   const started = Promise.withResolvers();
   net.hold = started.resolve;
@@ -759,7 +759,7 @@ test('cancelling an in-flight navigation keeps the first interruption and never 
 test('private receipts distinguish heading wait, observation and confirmation without authorizing a retry', async t => {
   const net = transport(t.mock);
   const root = folder(t);
-  const app = workspace(root, { allowDiscovery: true });
+  const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
   t.after(app.close);
   for (const [html, diagnostic] of [
     ['<p>Private diagnostic canary</p>', { stage: 'heading', timedOut: true }],
@@ -805,7 +805,7 @@ test('a failed URL wait preserves the first send and keeps error details private
 test('the same destination with a contradictory heading cannot confirm an action', async t => {
   const net = transport(t.mock);
   net.body = '<h1>Home</h1><a href="/pools">Tide pools</a>';
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const review = await allow(app, await app('explorepreview', { url: start, brief: 'Open Tide pools' }));
   net.body = '<h1>Not Tide pools</h1>';
   const result = await allow(app, review);
@@ -818,7 +818,7 @@ test('the same destination with a contradictory heading cannot confirm an action
 
 test('unknown, missing, indistinguishable and unsafe controls never dispatch', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   for (const [brief, html, reason] of [
     ['Look around', '', 'wording'],
     ['Open Other', '', 'missing'],
@@ -840,7 +840,7 @@ test('unknown, missing, indistinguishable and unsafe controls never dispatch', a
 
 test('an unsupported stopping point or later action cannot become silent completion', async t => {
   const net = transport(t.mock);
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   for (const brief of ['Open Read article. Stop on the payment screen.',
     'Open Read article. Stop when the article opens. Open More.']) {
     const preview = await app('explorepreview', { url: start, brief });
@@ -856,7 +856,7 @@ test('repeated lines require an answer and cannot override the loop limit', asyn
     net.body = net.requests.at(-1) === '/' ? '<h1>Home</h1><a href="/other">Other</a>'
       : '<h1>Other</h1><a href="/">Home</a>';
   };
-  const app = workspace(folder(t), { allowDiscovery: true });
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   const brief = '1. Open Other\n2. Open Home\n3. Open Other\n4. Open Home\n5. Open Other';
   let current = await app('explorepreview', { url: start, brief });
   while (['start', 'review', 'question'].includes(current.status)) {
@@ -969,7 +969,7 @@ test('no interpretation or client input can enable a cart or public form', async
   assert.equal((await allow(app, disabled)).commands, 0);
   assert.deepEqual(requests, []);
   const net = transport(t.mock);
-  const guest = workspace(folder(t), { allowDiscovery: true });
+  const guest = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
   for (const brief of [cart, reviewForm, returnHome, reveal]) {
     const preview = await guest('explorepreview', { url: start, brief });
     assert.equal(preview.problem, 'unsupported');

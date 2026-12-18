@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 // Controlled DNS and TLS responses for tests only. No transport override
 // exists in the web API or in a generated script.
 import dns from 'node:dns/promises';
@@ -45,4 +47,19 @@ export function transport(mock) {
     return req;
   });
   return state;
+}
+
+// Supply synthetic DNS and HTTPS only in the isolated Playwright worker.
+// Leave the exported script, grant and launcher unchanged.
+export function simulateDocuments(dir, body, article, block = false) {
+  const transportURL = new URL(import.meta.url);
+  writeFileSync(join(dir, 'playwright.config.mjs'), [
+    "import { mock } from 'node:test';",
+    'import { transport } from ' + JSON.stringify(transportURL.href) + ';',
+    'const state = transport(mock);',
+    'state.body = ' + JSON.stringify(body) + ';',
+    'state.article = ' + JSON.stringify(article) + ';',
+    block ? "state.onRequest = () => { state.answers = ['127.0.0.1']; };" : '',
+    'export default {};',
+  ].join('\n'));
 }

@@ -79,7 +79,8 @@ function projectedTree(nodes) {
 }
 
 test.use({
-/* public */  javaScriptEnabled: false, offline: true,
+/* classic *//* public */  javaScriptEnabled: false, offline: true,
+/* interactive */  javaScriptEnabled: true, offline: true,
   browserName: 'chromium', locale: 'en-US', storageState: { cookies: [], origins: [] },
   trace: 'off', screenshot: 'off', video: 'off', extraHTTPHeaders: {}, ignoreHTTPSErrors: false,
   serviceWorkers: 'block', acceptDownloads: false, actionTimeout: 5000, navigationTimeout: 15000,
@@ -181,7 +182,9 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     const command = { id: ++run.commandCount, actor: 'Playwright', input, dispatch: 'uncertain' };
     stage = 'dispatch';
     try {
-/* public */      guard.arm(current ? current.url : plan.start);
+/* classic *//* public */      guard.arm(current ? current.url : plan.start);
+/* interactive */      if (current) guard.confirm();
+/* interactive */      if (current?.url) guard.arm(current.url);
       await action();
       command.dispatch = 'sent';
       stage = 'outcome';
@@ -197,7 +200,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
   try {
     const origin = new URL(plan.start).origin;
 /* prepared */    await restrictRequests(page, origin, run);
-/* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
+/* classic *//* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
+/* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
     stage = 'starting state';
     const context = page.context();
     if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();
@@ -220,10 +224,13 @@ test('Reviewed journey', async ({ page, browser }, info) => {
       });
     }
     await dispatch('goto', async () => {
-      const response = await page.goto(plan.start);
+/* classic */      const response = await page.goto(plan.start);
+/* interactive */      expectedURL = await guard.begin();
+/* interactive */      const response = await page.goto(expectedURL);
       expect(response?.ok()).toBe(true);
     }, async () => {
-      await expect(page).toHaveURL(plan.start);
+/* classic */      await expect(page).toHaveURL(plan.start);
+/* interactive */      await expect(page).toHaveURL(expectedURL);
 /* outcomes */      const last = plan.steps.at(-1);
 /* outcomes */      if (last.check === 'home') await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(last.effect.heading);
       await verifyAccount();
@@ -241,11 +248,12 @@ test('Reviewed journey', async ({ page, browser }, info) => {
         stage = 'observation';
         await checkpoint('before');
         await expect(page).toHaveURL(expectedURL);
-        const scope = step.within ? byRole(page, step.within) : page;
-        if (step.within) await expect(scope).toBeVisible();
+/* classic */        const scope = step.within ? byRole(page, step.within) : page;
+/* classic */        if (step.within) await expect(scope).toBeVisible();
 /* standard */        const target = byRole(scope, step.control);
 /* discovered */        stage = 'identity';
-/* discovered */        const target = discoveredTarget(page, scope, step, byRole);
+/* classic *//* discovered */        const target = discoveredTarget(page, scope, step, byRole);
+/* interactive */        const target = await interactiveTarget(page, step, byRole, observedContainers);
 /* discovered */        if (await target.count() !== 1) throw new Error();
 /* standard */        if (await target.count() > 1) {
 /* standard */          stage = 'identity';
@@ -258,7 +266,10 @@ test('Reviewed journey', async ({ page, browser }, info) => {
         if (await target.evaluate((el, input) => el.type === 'password' || el.type === 'submit' ||
           (input === 'press' && !!el.form), step.input)) throw new Error('Unsupported private or form action.');
         stage = 'precondition';
-        if (step.input === 'selectOption') {
+/* classic */        if (step.input === 'selectOption') {
+/* interactive */        if (!step.url) {
+/* interactive */          effect = () => verifyInteractive(page, step, byRole, observedContainers);
+/* interactive */        } else if (step.input === 'selectOption') {
           const option = byRole(target, { role: 'option', name: step.value });
           await expect(option).toHaveCount(1);
           await expect(option).toHaveJSProperty('label', step.value);
@@ -300,7 +311,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* outcomes */        const pin = step.effect && await pinEffect(page, step, byRole);
 /* outcomes */        try {
 /* outcomes */        if (step.effect) await replayEffect(page, step, byRole, false, pin);
-/* discovered */        const prepared = await prepareAction(page, target, step);
+/* classic *//* discovered */        const prepared = await prepareAction(page, target, step);
+/* interactive */        const prepared = await prepareInteractive(page, target, step);
 /* discovered */        act = prepared.act;
 /* discovered */        try {
         await dispatch(step.input, act, async () => {
@@ -319,6 +331,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* discovered */          await effect();
 /* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
 /* discovered */        } : undefined;
+/* interactive */        if (!step.url) await effect();
+/* interactive */        guard.confirm();
         confirmed.push(step.path);
       });
     }

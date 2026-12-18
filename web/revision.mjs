@@ -21,7 +21,8 @@ export function revise(parent, request) {
   const words = lines[0].replace(/[.!]$/, '');
   const reminder = /(?:\. | and )(still cancel|keep (?:the )?same (.+))$/i.exec(words);
   const phrase = reminder ? words.slice(0, reminder.index) : words;
-  const original = requirements(draft.tasks.join('\n'));
+  const start = plan.guestPolicy === 2 ? plan.start : undefined;
+  const original = requirements(draft.tasks.join('\n'), start);
   const tasks = [...original.tasks];
   const expected = structuredClone(original.actions);
   const changes = new Map();
@@ -144,10 +145,10 @@ export function revise(parent, request) {
     } else valid(['closure', 'home'].includes(plan.steps.at(-1).check));
   }
   const brief = tasks.join('\n');
-  const route = requirements(brief);
+  const route = requirements(brief, start);
   valid(!route.problem && isDeepStrictEqual(route.actions, expected) &&
     route.stop === stop && isDeepStrictEqual(route.forbid, original.forbid));
-  const listSource = singleLink && plan.environment === 'Public' && plan.guestPolicy === 1 &&
+  const listSource = singleLink && plan.environment === 'Public' && [1, 2].includes(plan.guestPolicy) &&
     changes.get(first.path) === 'target' && first.within?.role === 'listitem' && first.within.name
     ? first : undefined;
 
@@ -170,8 +171,11 @@ export function revise(parent, request) {
       if (source) field.value = intentFor(source).value;
     }
     if (!isDeepStrictEqual(step.effect, effect)) return false;
-    const fields = ['input', 'check', 'within', 'presentation', 'hides', 'control', 'value', 'url', 'shows'];
+    const fields = ['input', 'check', 'within', 'scopePath', 'anchor', 'presentation', 'hides', 'control', 'value', 'url', 'shows'];
     return fields.every(field => {
+      if (field === 'scopePath' && listSource && prior.scopePath && step.scopePath &&
+          isDeepStrictEqual(step.scopePath.at(-1), step.within) && isDeepStrictEqual(prior.scopePath.at(-1), prior.within) &&
+          isDeepStrictEqual(step.scopePath.slice(0, -1), prior.scopePath.slice(0, -1))) return true;
       if (field === 'within' && listSource && step.within?.role === 'listitem' && step.within.name &&
           step.url !== prior.url && isDeepStrictEqual(observed?.sameListAs, prior.within) &&
           isDeepStrictEqual(observed.within.at(-1), step.within)) return true;

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
+import { wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
 import { capability, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
@@ -16,21 +17,23 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 // The trusted host supplies the browser and environment. The public server
 // always supplies the pinned, offline guest browser. No caller supplies a
 // selector, result, permission scope or browser options.
-export function exploration(root, { address, open, environment, simulateCart, onObservation, onComplete }) {
+export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, onObservation, onComplete }) {
   let session, last;
 
   async function handle(action, data, disconnect, revision, interpretation) {
     if (action === 'explorepreview') {
       if (Object.keys(data).length !== 2) throw new Problem(expired);
       const url = address(data.url);
-      const route = requirements(data.brief);
-      if (!route.problem) Object.assign(route, capability(route, environment, simulateCart));
+      const interactive = enabled && (!revision || revision.parent.plan.guestPolicy === 2);
+      if (revision?.parent.plan.guestPolicy === 2 && !interactive) throw new Problem('This revision needs interactive guest mode.');
+      const route = requirements(data.brief, interactive ? url : undefined);
+      if (!route.problem) Object.assign(route, capability(route, environment, simulateCart, interactive));
       // A lost preview response must not strand the draft for five minutes.
       // Only a local, unused preview may be replaced without an explicit stop.
       if (session?.unused()) await session.stop('cancelled');
       if (session) throw new Problem('Stop this exploration before starting another.');
       onObservation();
-      session = start(url, route, revision, interpretation);
+      session = start(url, route, revision, interpretation, interactive);
       return session.view();
     }
     if (['explorestatus', 'explorestop'].includes(action) && last && data.id === last.id) return structuredClone(last);
@@ -38,24 +41,29 @@ export function exploration(root, { address, open, environment, simulateCart, on
     return session.handle(action, data, disconnect);
   }
 
-  function start(url, route, revision, interpretation) {
+  function start(url, route, revision, interpretation, interactive) {
     const edit = revision && { key: revision.parent.key, request: revision.request, digest: revision.digest };
     const id = randomUUID();
     const folder = join(root, 'exploration-' + id);
     const controller = new AbortController();
     const { signal } = controller;
     const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
+    const mode = interactive ? { interactive: true } : {};
+    if (interactive) options.requested = route.actions.map(a => a.name).filter(Boolean);
+    let authority;
     const soleHeading = permitsSoleHeading(route, environment);
     const [only] = route.actions;
     if (revision?.listSource) {
-      options.listEdit = { prior: revision.listSource, start: revision.parent.plan.start, name: only.name };
+      const { landing, start } = revision.parent.plan;
+      options.listEdit = { prior: revision.listSource, start: landing ?? start, name: only.name };
+      if (interactive) options.requested.push(revision.listSource.control.name);
     }
     if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link') {
       options.linkName = only.name;
     }
     const counts = { requests: 0, blockedRequests: 0 };
     const steps = [], answers = [];
-    const context = { steps, simulateCart };
+    const context = { steps, simulateCart, interactive };
     const until = Date.now() + limits.sessionMs;
     let pending, busy, browser, evidence, parent, cause, alternatives, browserMs = 0, commands = 0;
     const timer = setTimeout(() => stop('expired'), limits.sessionMs);
@@ -71,8 +79,9 @@ export function exploration(root, { address, open, environment, simulateCart, on
     // A confirmed repeated result covers one line without another command.
     let cursor = 0;
     const current = () => route.actions[cursor];
-    const view = () => structuredClone({ id, environment, url, until, limits, browserMs, commands,
+    const view = () => structuredClone({ id, environment, url, ...mode, ...(interactive && { redirect: wwwStart(url) }), until, limits, browserMs, commands,
       tasks: route.tasks, forbid: route.forbid, stop: route.stop, confirmed: steps, answers,
+      ...(interactive && revision?.listSource && { previousItem: revision.listSource.within.name }),
       remaining: route.actions.slice(cursor), ...pending.display });
     function offer(display, decision) {
       pending = { display: { token: randomUUID(), ...display }, decision };
@@ -86,9 +95,10 @@ export function exploration(root, { address, open, environment, simulateCart, on
       controller.abort();
       try { await browser?.close(); } catch { reason ??= 'unavailable'; }
       const interrupted = Boolean(reason);
-      const result = { id, status: interrupted ? 'interrupted' : 'complete', environment, url,
+      const result = { id, ...mode, status: interrupted ? 'interrupted' : 'complete', environment, url,
         tasks: route.tasks, forbid: route.forbid, stop: route.stop, answers, confirmed: steps,
         commands, browserMs, ...counts, uncertain };
+      if (interactive && context.initial) result.landing = context.initial.url;
       if (interrupted) {
         result.reason = reason;
         if (reason === 'ambiguousOutcome') {
@@ -103,7 +113,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
           const main = headings.filter(h => h.level === 1);
           const pageName = main.length === 1 ? main[0].name : undefined;
           result.lastView = { name: scope.role === 'page' ? pageName : scope.name,
-            role: scope.role, ...(!options.linkName && { count: controls.length }) };
+            role: scope.role, ...(!interactive && !options.linkName && { count: controls.length }) };
         }
       } else {
         result.candidate = { start: url, environment, conditions: ['Fresh guest session'], steps,
@@ -119,7 +129,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
       }
       last = result;
       session = undefined;
-      if (result.status === 'complete') onComplete?.({ type: 'discovered', version: 1, visit: id, limits, files,
+      if (result.status === 'complete') onComplete?.({ type: 'discovered', version: 1, visit: id, limits, files, ...mode,
         ...(edit && { edit }) });
       return structuredClone(result);
     }
@@ -133,6 +143,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
     }
 
     function next(answer) {
+      if (counts.blockedRequests && interactive) return finish('boundary', true);
       if (!current()) return finish();
       const intent = current();
       const previous = steps.at(-1);
@@ -158,6 +169,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
       const repeat = route.actions.slice(0, cursor).some(a =>
         a.wording.toLowerCase() === intent.wording.toLowerCase() && (a.kind === intent.kind || a.line !== intent.line));
       if (!answer && (choices.length > 1 || repeat)) {
+        if (interactive) return finish('indistinguishable');
         const question = repeat && choices.length === 1 ? 'Repeat this action?' : 'Which control did you mean?';
         // Keep the question's evidence separate from the rest of the visit.
         // Never carry a field value or a destination over from a prior step.
@@ -198,6 +210,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
       const cancel = () => stop('cancelled');
       disconnect?.addEventListener('abort', cancel, { once: true });
       const permission = randomUUID();
+      if (interactive) authority ??= permission;
       const { step } = display;
       const intent = current();
       let phase, before, after, checked, reason, pin;
@@ -219,9 +232,9 @@ export function exploration(root, { address, open, environment, simulateCart, on
         signal.throwIfAborted();
         if (!browser) {
           mkdirSync(folder, { mode: 0o700 });
-          record('started', { permission, environment, url, route, limits, until, edit, interpretation });
+          record('started', { permission, ...mode, environment, url, route, limits, until, edit, interpretation });
           commands++;
-          browser = await open(url, counts, signal);
+          browser = await open(url, counts, signal, interactive, revision?.parent.plan.landing);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;
@@ -244,7 +257,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
           } else {
             if (step.effect) pin = await pinEffect(browser.page, step, byRole);
             await observeEffect(browser.page, step, before, false, pin);
-            record(step.path + '-before', { permission, step, observation: before });
+            record(step.path + '-before', { permission, authority, step, observation: before });
             await dispatch(browser, step, steps.at(-1), signal, mark, before);
             after = await verifyTransition(browser, step, options, pin, transition, soleHeading);
             transition.stage = after.status === 'observed' ? 'confirmation' : 'observation';
@@ -270,6 +283,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
         browserMs += Math.ceil(performance.now() - started);
       }
       reason = cause ?? (Date.now() >= until ? 'expired' : browserMs >= limits.browserMs ? 'timeout' : reason);
+      if (interactive && counts.blockedRequests) reason = 'boundary';
       if (step && phase) {
         try { record(step.path + '-after', { permission, step, phase, observation: after, reason, ...(reason && { transition }) }); }
         catch { reason ??= 'storage'; }
@@ -282,7 +296,11 @@ export function exploration(root, { address, open, environment, simulateCart, on
       }
       if (checked || display.repeated) cursor++;
       busy = false;
-      return next(question && !display.repeated ? { index } : undefined);
+      const result = next(question && !display.repeated ? { index } : undefined);
+      // Only the host sees these single-use command tokens. Each iteration
+      // re-observes the next target and spends the same visit's time budget.
+      if (interactive && result.status === 'review') return handle('exploreallow', { token: result.token }, disconnect);
+      return result;
     }
 
     offer({ status: 'start', step: { input: 'goto', url }, problem: route.problem, problemLine: route.problemLine });

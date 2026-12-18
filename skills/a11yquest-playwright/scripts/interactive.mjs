@@ -1,0 +1,172 @@
+import { destination, documentBytes, publicAddress } from './public-guest.mjs';
+import { consequential } from './consequential.mjs';
+
+// Also embedded in the standalone script. The browser stays offline. Only
+// the host can make a pinned, credential-free request for a checked target.
+export function unsafeGuestAction(text) {
+  const words = text.replace(/[-_./]+/g, ' ');
+  return consequential.some(pattern => pattern.test(words)) ||
+    /\b(?:auth|account|sign ?(?:in|up|out)|log ?(?:in|out)|password|checkout|check out|cart|bag|basket|order|payment|billing|save|confirm|transfer|download|subscribe|apply|upload|invite|reset|unsubscribe|purchase|book now|consent|accept|agree|authorize|opt in|opt out|enroll|join|donation)\b/i.test(words);
+}
+
+export function wwwStart(start) {
+  const url = publicAddress(start);
+  if (url.hostname.startsWith('www.')) return;
+  url.hostname = 'www.' + url.hostname;
+  return publicAddress(url.href).href;
+}
+
+export async function protectInteractive(page, start, counts, signal, landing) {
+  const context = page.context();
+  const controller = new AbortController();
+  const stopped = controller.signal;
+  const pins = new Map();
+  let pending, expected, first, origin, attempts = 0, bytes = 0;
+  counts.requests = 0;
+  function stop() {
+    if (stopped.aborted) return;
+    controller.abort();
+    context.close().catch(() => {});
+  }
+  function outside(category = 'operation', resource) {
+    if (!stopped.aborted) {
+      counts.blockedRequests++;
+      counts.boundary = category;
+      if (resource) counts.resource = resource;
+    }
+    stop();
+  }
+  function requireScope(ok, category, resource) {
+    if (!ok) {
+      outside(category, resource);
+      throw new Error('Outside guest scope');
+    }
+  }
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', stop, { once: true });
+  page.once('close', stop);
+  context.on('page', other => { if (other !== page) outside(); });
+  for (const event of ['download', 'dialog', 'frameattached', 'worker']) page.once(event, () => outside('operation'));
+  page.on('framenavigated', frame => {
+    if (frame !== page.mainFrame() || frame.url() !== expected) outside();
+  });
+  // The CSP sandbox also denies forms, popups, child frames and workers.
+  // Observe denied active operations even when Chromium raises no request.
+  page.on('console', msg => { if (msg.text() === 'a11yQuest:scope-stop') outside(); });
+  await context.addInitScript(() => {
+    const block = () => console.warn('a11yQuest:scope-stop');
+    addEventListener('securitypolicyviolation', event => {
+      if (!['img-src', 'font-src', 'media-src', 'style-src-attr'].includes(event.effectiveDirective)) block();
+    });
+    addEventListener('submit', event => { event.preventDefault(); block(); }, true);
+    HTMLFormElement.prototype.submit = HTMLFormElement.prototype.requestSubmit = block;
+    window.open = () => { block(); return null; };
+  });
+  await context.setOffline(true);
+  await context.routeWebSocket('**/*', socket => { outside(); return socket.close().catch(() => {}); });
+
+  async function read(url, kind, initial = false) {
+    stopped.throwIfAborted();
+    requireScope(++attempts <= 64, 'limit', kind);
+    requireScope(!unsafeGuestAction(url.pathname), 'path', kind);
+    if (!pins.has(url.hostname)) pins.set(url.hostname, destination(url.hostname));
+    const addresses = await pins.get(url.hostname);
+    stopped.throwIfAborted();
+    const current = await destination(url.hostname);
+    stopped.throwIfAborted();
+    requireScope(addresses.join(',') === current.join(','), 'address');
+    return documentBytes(url, addresses[0], stopped, counts, async response => {
+      const { headers, statusCode } = response;
+      const type = headers['content-type'] ?? '';
+      requireScope(!headers.refresh && !headers['content-disposition'] && !headers['content-encoding'], 'response');
+      if (initial && [301, 302, 307, 308].includes(statusCode)) {
+        const redirect = wwwStart(start);
+        requireScope(redirect && (headers.location === redirect || headers.location + '/' === redirect &&
+          new URL(redirect).pathname === '/'), 'redirect');
+        const target = publicAddress(headers.location);
+        requireScope(!landing || landing === target.href, 'redirect');
+        return { redirect: target };
+      }
+      const types = {
+        document: /^text\/html(?:\s*;\s*charset=["']?utf-8["']?)?$/i,
+        script: /^(?:text|application)\/(?:javascript|ecmascript)(?:\s*;\s*charset=utf-8)?$/i,
+        stylesheet: /^text\/css(?:\s*;\s*charset=utf-8)?$/i,
+      };
+      requireScope(statusCode === 200 && !headers.location && types[kind].test(type), 'response');
+      const parts = [];
+      let size = 0;
+      for await (const chunk of response) {
+        stopped.throwIfAborted();
+        size += chunk.length;
+        bytes += chunk.length;
+        requireScope(size <= 2 * 1024 * 1024 && bytes <= 12 * 1024 * 1024, 'size');
+        parts.push(chunk);
+      }
+      requireScope(response.complete);
+      const safe = { 'content-type': type, 'x-content-type-options': 'nosniff',
+        'x-dns-prefetch-control': 'off', 'referrer-policy': 'no-referrer' };
+      if (kind === 'document') {
+        const policy = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; form-action 'none'; " +
+          "script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; connect-src https: http: wss: ws:";
+        safe['content-security-policy'] = [policy, headers['content-security-policy']].filter(Boolean).join(', ');
+      }
+      return { body: Buffer.concat(parts), headers: safe };
+    });
+  }
+
+  await context.route('**/*', async route => {
+    let resource = 'request';
+    try {
+      stopped.throwIfAborted();
+      const request = route.request();
+      const kind = request.resourceType();
+      if (['document', 'script', 'stylesheet'].includes(kind)) resource = kind;
+      requireScope(request.frame() === page.mainFrame() && request.method() === 'GET' &&
+        !request.redirectedFrom(), 'request', resource);
+      const parsed = URL.parse(request.url());
+      requireScope(parsed?.origin === origin, 'origin', resource);
+      requireScope(!parsed.search, 'query', resource);
+      let target;
+      try { target = publicAddress(request.url()); }
+      catch { return outside('path', resource); }
+      let response;
+      if (request.isNavigationRequest()) {
+        requireScope(kind === 'document' && target.href === pending, 'navigation', resource);
+        pending = undefined;
+        response = first;
+        first = undefined;
+      } else {
+        requireScope((kind === 'script' && /\.m?js$/i.test(target.pathname)) ||
+          (kind === 'stylesheet' && /\.css$/i.test(target.pathname)), 'type', resource);
+      }
+      response ??= await read(target, kind);
+      stopped.throwIfAborted();
+      await route.fulfill({ status: 200, ...response });
+    } catch { outside('unverified', resource); }
+  });
+  return {
+    async begin() {
+      stopped.throwIfAborted();
+      requireScope(!expected && page.url() === 'about:blank');
+      const address = publicAddress(start);
+      first = await read(address, 'document', true);
+      const target = first.redirect ?? address;
+      requireScope(!landing || landing === target.href);
+      if (first.redirect) first = await read(target, 'document');
+      origin = target.origin;
+      pending = expected = target.href;
+      return target.href;
+    },
+    arm(address) {
+      stopped.throwIfAborted();
+      const target = publicAddress(address);
+      requireScope(!pending && page.url() === expected && target.origin === origin && target.href !== expected);
+      pending = expected = target.href;
+    },
+    confirm() {
+      stopped.throwIfAborted();
+      requireScope(!pending && expected && page.url() === expected);
+    },
+    stop,
+  };
+}

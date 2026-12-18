@@ -16,7 +16,7 @@ function folder(t) {
   return root.path;
 }
 
-const host = root => workspace(root, { allowDiscovery: true });
+const host = root => workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
 const preview = (app, url = start) => app('visitpreview', { url });
 const permit = async app => {
   const { token, url } = await preview(app);
@@ -26,7 +26,7 @@ const permit = async app => {
 test('address review is local, explicit and separate from accounts, study and replay', async t => {
   const net = transport(t.mock);
   const root = folder(t);
-  const app = workspace(root, { allowDiscovery: true, prepared: [{ url: 'https://prepared.org/test',
+  const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted', prepared: [{ url: 'https://prepared.org/test',
     account: 'guest', project: 'team' }], bindings: '/unused' });
   const disabled = study(join(root, 'study'), 'pitch');
   await assert.rejects(preview(disabled), /disabled/);
@@ -242,7 +242,7 @@ test('the work deadline aborts an in-flight request without silently starting ov
 
 test('a keyboard user can decline, stop an outstanding visit and keep the draft at 320px', async t => {
   const net = transport(t.mock);
-  const { url, server } = await serve(folder(t));
+  const { url, server } = await serve(folder(t), { guestMode: 'restricted' });
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());

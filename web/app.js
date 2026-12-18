@@ -542,7 +542,7 @@ function explore(draft, interpretation) {
       });
     });
     stop.classList.add('stop');
-    display(3, choice ? 'Checking your choice' : state.status === 'start' ? 'Opening the starting page' : 'Checking the result');
+    display(3, state.interactive ? 'Checking your guest journey' : choice ? 'Checking your choice' : state.status === 'start' ? 'Opening the starting page' : 'Checking the result');
     work.append(el('p', 'Stopping prevents further actions. A request already sent cannot be recalled.'));
     actions(stop);
     await request(choice ? 'exploreanswer' : 'exploreallow', { token, choice },
@@ -581,15 +581,30 @@ function explore(draft, interpretation) {
         el('h2', 'Your original request'), original());
       return actions(button('Edit brief', () => leave(state, true), true));
     }
-    display(2, state.problem ? 'Check your instructions' : 'Allow the starting visit?');
+    display(2, state.problem ? 'Check your instructions' : state.interactive ? 'Allow this guest journey?' : 'Allow the starting visit?');
     work.append(el('p', state.url, 'lead'));
     if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change),
-      el('p', 'The browser needs a fresh visit to reach and check the changed steps. You decide before each action. The original stays saved.'));
+      el('p', state.interactive ? 'The original stays saved.' : 'The browser needs a fresh visit to reach and check the changed steps. You decide before each action. The original stays saved.'));
     if (state.problem) {
       work.append(el('p', 'Line ' + state.problemLine + ' — ' + explanation[state.problem]),
         el('p', 'No page was requested.'), original());
       if (!interpretation) work.append(el('p', 'For help with the wording, choose Edit brief and then Review AI interpretation.'));
       return actions(button('Edit brief', () => leave(state, true), true));
+    }
+    if (state.interactive) {
+      work.append(el('p', 'Allow these steps once in a fresh, signed-out browser. You can stop at any time.'),
+        el('h2', 'Steps to try'), list(state.remaining.map(requirement), true));
+      boundaries(state);
+      if (state.previousItem) work.append(el('p', 'A replacement must be in the same list as “' + state.previousItem + '”.'));
+      work.append(el('h2', 'Visit limits'), list([
+        state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
+        'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
+        'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
+        'A private record keeps your request, page addresses, control names and results on this computer. Saving the plan, sharing with AI and running a test are separate choices.',
+        'Allow within 5 minutes. The browser has 30 seconds and up to 64 actions, including opening the page. It can make up to 64 requests and load up to 12 MB in total.',
+      ]), el('h2', 'Your request'), original());
+      return actions(button('Return without visiting', () => leave(state, true)),
+        button('Allow guest journey', () => advance(state), true));
     }
     work.append(el('p', 'Open this page once as a signed-out guest. You decide about each action separately.'),
       list(['The site receives the page request and your network address. Your brief and saved accounts stay here. No AI request is sent.',
@@ -698,6 +713,22 @@ function explore(draft, interpretation) {
       work.append(el('p', state.reason === 'ambiguousOutcome' ? ambiguity
         : explanation[state.reason] || 'We could not verify this visit.'),
         el('p', 'This plan is incomplete. No journey was saved.'));
+      if (state.reason === 'boundary') {
+        const rules = {
+          origin: 'It points outside the allowed site.', query: 'Its address contains a query.',
+          path: 'The address may contain private data or an action that needs separate permission.',
+          type: 'Only script and style files can load with the page.',
+          navigation: 'The browser did not expect this page to open.',
+          response: 'The site returned an unsupported response.',
+          redirect: 'The site redirected to a different address than allowed.',
+          size: 'The site exceeded the download limit.', limit: 'The visit reached the request limit.',
+          address: 'The site’s network addresses changed during the visit.',
+        };
+        if (rules[state.boundary]) {
+          const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page' }[state.resource];
+          work.append(el('p', (what ? what + ' blocked. ' : '') + rules[state.boundary]));
+        }
+      }
       if (state.alternatives?.length > 1) {
         work.append(el('h2', 'Which heading did you mean?'), list(state.alternatives),
           el('p', 'Choose Edit brief to name the heading in your stopping point. A new visit needs your permission.'));
@@ -722,6 +753,7 @@ function explore(draft, interpretation) {
     if (state.answers.length) work.append(el('h2', 'Your clarifications'), list(state.answers.map(decisionText)));
     work.append(el('h2', 'Starting point'), el('p', state.url),
       el('p', state.environment + ' site · Fresh guest session · No sign-in', 'muted'));
+    if (state.landing && state.landing !== state.url) work.append(el('p', 'Opened at ' + state.landing));
     if (state.confirmed.length) {
       const steps = el('ol', '', 'route');
       for (const step of state.confirmed) {
@@ -846,10 +878,11 @@ function route(data, container = work) {
     'Start as a guest in a fresh browser';
   container.append(el('h2', 'Starting point'), el('p', data.url),
     el('p', [data.project, data.environment, start].filter(Boolean).join(' · '), 'muted'));
+  if (data.landing && data.landing !== data.url) container.append(el('p', 'Opened at ' + data.landing));
   const steps = el('ol', '', 'route');
   for (const [i, s] of data.steps.entries()) {
     const row = el('li');
-    row.append(el('strong', s.instruction), el('p', ({ button: 'Button', combobox: 'List of options', link: 'Link', textbox: 'Text field', searchbox: 'Search field' })[s.role] +
+    row.append(el('strong', s.instruction), el('p', ({ button: 'Button', checkbox: 'Checkbox', combobox: 'List of options', link: 'Link', textbox: 'Text field', searchbox: 'Search field' })[s.role] +
         (s.within ? ' in “' + s.within + '”' : ''), 'hint'), el('p', s.outcome + (i === data.steps.length - 1 ? ' Stop here.' : '')));
     if (s.url) row.append(el('p', s.url, 'hint'));
     steps.append(row);
@@ -898,7 +931,9 @@ function permit(s, reader = false) {
   if (s.discovered) {
     work.append(el('p', 'This fresh guest run uses no AI. The browser has ' + s.limits.timeoutMs / 1000 +
       ' seconds and up to ' + s.limits.maxCommands + ' actions including the visit. Results stay on this computer.'));
-    if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
+    if (s.landing) work.append(el('p', 'The first page must open at ' + s.landing +
+      '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.'));
+    else if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
   }
   if (s.account) work.append(el('p', 'This includes sending the prepared test credentials to the site and checking the signed-in account.'));
   route(s);
@@ -1021,6 +1056,7 @@ request('home', {}, home => {
   prepared = home.sites;
   discovery = home.discovery;
   $('guestHelp').hidden = !discovery;
+  if (home.interactive) $('guestHelp').textContent = 'Enter a public domain or HTTPS address and describe the steps. Choose Review new site to check the address and actions before allowing the whole guest journey once. Stop exploring ends the visit. The site may already have received requests. Saving and running the plan are separate choices. Review a guest visit checks just one page with scripts off.';
   $('providerHelp').hidden = !discovery;
   editor({}, true);
 });
