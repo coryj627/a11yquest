@@ -50,6 +50,21 @@ export async function prepareAction(page, target, step) {
   }
 }
 
+// A lower heading is evidence only when it stands alone in page content.
+// Use the same live role checks in discovery and the standalone script.
+export async function soleHeadingMatches(page, name, level) {
+  if (!Number.isInteger(level) || level < 2 || level > 6 || page.frames().length !== 1 ||
+      await page.getByRole('dialog').or(page.getByRole('alertdialog')).count() ||
+      await page.getByRole('heading').count() !== 1) return false;
+  const main = page.getByRole('main');
+  const count = await main.count();
+  const scope = count ? main : page;
+  if (count > 1 || !await scope.getByRole('heading', { name, level, exact: true }).isVisible()) return false;
+  const outside = page.getByRole('navigation').or(page.getByRole('banner'))
+    .or(page.getByRole('contentinfo')).or(page.getByRole('complementary'));
+  return await outside.getByRole('heading').count() === 0;
+}
+
 export async function verifyDiscovered(page, target, step, byRole, expect) {
   const inside = step.check === 'dialog' || (step.within?.role === 'dialog' && step.check === 'value');
   await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(Number(inside));

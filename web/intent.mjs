@@ -201,6 +201,14 @@ export function requirements(brief) {
   return { tasks, actions, forbid, stop, ...issue };
 }
 
+// A prohibition alone can end a journey, but cannot opt into a different
+// heading check. Explicit heading requests retain the level-one rule.
+export function permitsSoleHeading(route, environment) {
+  const [action] = route.actions;
+  return environment === 'Public' && Boolean(route.stop) && route.actions.length === 1 &&
+    action.kind === 'link' && action.endpoint === 'page';
+}
+
 // Only an operator supplies the isolated host and its separate cart opt-in.
 export function capability(route, environment, simulateCart) {
   const action = route.actions.find(a => a.kind === 'quantity' || a.kind === 'add' ||

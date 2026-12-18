@@ -7,7 +7,7 @@ import { preview, verify } from '../skills/a11yquest-interview/scripts/review.mj
 import { compile, compileGuest } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitionFor } from './author.mjs';
 import { actionText, checkText, decisionText } from './guided.js';
-import { capability, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { capability, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep } from './interaction.mjs';
 import { revise } from './revision.mjs';
 
@@ -103,7 +103,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     const after = receipt(path + '-after');
     assert(after.permission === before.permission && after.phase === 'sent' && !after.reason);
     assert.deepEqual(after.step, before.step);
-    const step = confirmedStep(before.observation, after.observation, before.step, intent, parent);
+    const step = confirmedStep(before.observation, after.observation, before.step, intent, parent,
+      permitsSoleHeading(route, environment));
     if (step.check === 'dialog') parent = before.observation.browserState.value;
     const check = { check: step.check };
     if (step.presentation) check.presentation = step.presentation;
@@ -112,11 +113,13 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     if (revision) {
       const prior = revision.parent.plan.steps[confirmed.length];
       assert(prior?.path === step.path && revision.matches(step, true));
-      const { effect, ...priorCheck } = revision.parent.checks[confirmed.length];
+      const { effect, headingLevel, ...priorCheck } = revision.parent.checks[confirmed.length];
+      if (prior.control.name === step.control.name) assert.equal(step.headingLevel, headingLevel);
       assert.deepEqual(check, priorCheck);
     }
     collect?.(step, before.observation, after.observation);
     if (step.effect) check.effect = step.effect;
+    if (step.headingLevel) check.headingLevel = step.headingLevel;
     checks.push(check);
     confirmed.push(step);
     evidence = after.observation;

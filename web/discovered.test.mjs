@@ -361,6 +361,112 @@ test('a destination-only original and edit end at the approved link through expo
   assert.equal(result.modelCalls, 0);
 });
 
+test('only an explicit page arrival can use a unique lower heading matching the full link', async t => {
+  const { app, net, root } = setup(t);
+  net.body = '<h1>Library</h1><a href="/article">Atlas</a>';
+  const arrival = 'Follow Atlas. Stop when the linked page opens.';
+  const allow = step => app('exploreallow', { token: step.token });
+  for (const [html, brief = arrival, level] of [
+    ['<h2>Atlas</h2>', arrival, 2],
+    ['<div role="heading" aria-level="4">Atlas</div>', arrival, 4],
+    ['<main><h6>Atlas</h6></main>', arrival, 6],
+    ['<h1>Atlas</h1><h2>Context</h2>', arrival, 1],
+    ['<h2>Atlas</h2><h3>Another</h3>'],
+    ['<h1>Other</h1><h2>Atlas</h2>'],
+    ['<h2>Atlas</h2><h2>Atlas</h2>'],
+    ['<h2>Other</h2>'], ['<h3>Atlas guide page</h3>'],
+    ['<h2>atlas</h2>'], ['<div role="heading" aria-level="7">Atlas</div>'],
+    ['<nav><h2>Atlas</h2></nav>'], ['<footer><h3>Atlas</h3></footer>'],
+    ['<h2>Atlas</h2><main>Other</main>'],
+    ['<main><h3>Atlas</h3></main><main>Other</main>'],
+    ['<h2>Atlas</h2>', 'Follow Atlas. Stop when its main heading appears.'],
+    ['<h2>Atlas</h2>', 'Follow Atlas. Stop when the main heading reads “Atlas”.'],
+  ]) {
+    const count = net.requests.length;
+    net.article = html;
+    const link = await allow(await app('explorepreview', { url: start, brief }));
+    assert.equal(link.step.url, start + 'article');
+    assert.equal(link.soleHeading, brief === arrival);
+    const result = await allow(link);
+    assert.deepEqual(net.requests.slice(count), ['/', '/article']);
+    const file = join(root, 'exploration-' + result.id, 'step-1-after.json');
+    const receipt = JSON.parse(readFileSync(file));
+    if (level > 1) assert.equal(receipt.observation.soleHeadingVerified, true);
+    if (html.startsWith('<nav>')) {
+      assert.equal(receipt.transition.stage, 'confirmation');
+      assert.equal(receipt.observation.soleHeadingVerified, false);
+    }
+    if (level) {
+      assert.equal(result.status, 'complete', html);
+      assert.equal(result.confirmed[0].headingLevel ?? 1, level);
+      assert.ok(result.approve);
+    } else {
+      assert.equal(result.reason, 'unconfirmed', html);
+      assert.equal(result.approve, undefined);
+      assert.deepEqual(result.confirmed, []);
+    }
+  }
+  net.body += '<h2>Atlas</h2>';
+  net.article = '<h2>Atlas</h2>';
+  const repeated = await allow(await allow(await app('explorepreview', { url: start, brief: arrival })));
+  assert.equal(repeated.reason, 'unconfirmed');
+  assert.deepEqual((await workspace(root)('home')).saved, []);
+});
+
+test('an observed lower heading is reviewed, pinned per revision and required on independent replay', async t => {
+  const { app, net, root } = setup(t);
+  const links = '<h1>Library</h1><a href="/atlas">Atlas</a><a href="/article">Article</a>';
+  net.onRequest = () => { net.body = net.requests.at(-1) === '/' ? links : '<h3>Atlas</h3>'; };
+  net.article = '<main><h2>Article</h2></main>';
+  const brief = 'Follow Atlas. Stop when the linked page opens. Never interact with the destination.';
+  const allow = step => app('exploreallow', { token: step.token });
+  const review = await allow(await allow(await app('explorepreview', { url: start, brief })));
+  assert.equal(review.status, 'complete');
+  const original = await approve(app, review);
+  const change = await app('revise', { key: original.key, request: 'Open Article instead' });
+  const revised = await allow(await allow(change));
+  assert.equal(revised.status, 'complete');
+  assert.match(revised.changes.join(' '), /level 3.*level 2/);
+  const saved = await approve(app, revised);
+  const offline = workspace(root);
+  for (const [item, level] of [[original, 3], [saved, 2]]) {
+    const packet = offline.handoff(item.key);
+    assert.equal(packet.steps[0].transition.headingLevel, level);
+    assert.match(packet.steps[0].transition.outcome, new RegExp('level ' + level));
+    assert.equal(packet.steps[0].observed.after.mainHeading, undefined);
+    assert.deepEqual(packet.stop.forbid, ['Interact with the destination']);
+  }
+  const { cwd } = await extract(t, offline, await offline('export', saved));
+  const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+  assert.equal(plan.steps[0].headingLevel, 2);
+  assert.equal(plan.steps[0].url, start + 'article');
+  assert.equal(plan.journey.revision, 2);
+  assert.throws(() => render({ ...plan, steps: [{ ...plan.steps[0], headingLevel: 7 }] }));
+  simulateDocuments(cwd, links, net.article);
+  const result = await replayExtraction(cwd);
+  assert.equal(result.unassisted.outcome, 'completed');
+  assert.equal(result.modelCalls, 0);
+  const folder = join(root, 'next-' + original.key);
+  const revision = JSON.parse(readFileSync(record(folder)));
+  for (const [mode, html] of [
+    ['level', '<h3>Article</h3>'], ['conflict', '<h1>Other</h1><h2>Article</h2>'],
+    ['landmark', '<nav><h2>Article</h2></nav>'],
+  ]) {
+    const dir = join(root, mode);
+    mkdirSync(dir, { mode: 0o700 });
+    simulateDocuments(dir, links, html);
+    const replay = await run(revision, 'browser', dir);
+    assert.equal(replay.reason, 'outcome', mode);
+    assert.equal(replay.confirmed, 0);
+  }
+  const file = record(folder);
+  revision.plan.steps[0].headingLevel = 3;
+  writeFileSync(file, JSON.stringify(revision));
+  const changed = await workspace(root)('open', saved);
+  assert.ok(changed.blocked);
+  assert.equal(changed.run, undefined);
+});
+
 test('destination restrictions refuse further actions, other origins and missing or ambiguous evidence', async t => {
   const { app, net } = setup(t);
   const brief = 'Open Winter catalog. Do not interact with the destination.';

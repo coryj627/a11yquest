@@ -7,7 +7,7 @@ import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { pinEffect, sampleEffect, verifyEffect, replayEffect } from './outcomes.mjs';
-import { discoveredTarget, prepareAction, verifyDiscovered } from './discovered.mjs';
+import { discoveredTarget, prepareAction, verifyDiscovered, soleHeadingMatches } from './discovered.mjs';
 import { selectProject, versionDirectory } from './project.mjs';
 import { checkStartingState, verify } from '../../a11yquest-interview/scripts/review.mjs';
 import { screen } from '../../a11yquest-interview/scripts/share.mjs';
@@ -145,6 +145,15 @@ export function render(plan) {
     network += '\n' + readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
   }
   const discovered = plan.discovered === 1;
+  const sole = discovered && plan.steps.some(step => Object.hasOwn(step, 'headingLevel'));
+  if (sole) {
+    const [step] = plan.steps;
+    assert(mode === 'public' && plan.steps.length === 1 && step.check === 'destination' &&
+      step.shows.role === 'heading' && step.shows.name === step.control.name &&
+      Number.isInteger(step.headingLevel) && step.headingLevel >= 2 && step.headingLevel <= 6,
+      'Use the reviewed level of the only heading on a public destination.');
+    network += '\n' + soleHeadingMatches;
+  }
   const outcomes = discovered && plan.steps.some(step => step.effect);
   if (outcomes) {
     assert(mode === 'prepared' && plan.environment === 'Local');
@@ -162,8 +171,10 @@ export function render(plan) {
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return template.replace(/^\/\* (outcomes|existing) \*\/([^\n]*\n)/gm, (_, scope, line) =>
-    (scope === 'outcomes') === outcomes ? line : '')
+  return template.replace(/^\/\* (sole|regular) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+    (scope === 'sole') === sole ? line : '')
+    .replace(/^\/\* (outcomes|existing) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+      (scope === 'outcomes') === outcomes ? line : '')
     .replace(/^\/\* (public|prepared) \*\/([^\n]*\n)/gm, (_, scope, line) => scope === mode ? line : '')
     .replace(/^\/\* (discovered|standard) \*\/([^\n]*\n)/gm, (_, scope, line) =>
       (scope === 'discovered') === discovered ? line : '')

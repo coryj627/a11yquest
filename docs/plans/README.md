@@ -77,6 +77,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#94 — Check page arrival against the author’s wording](https://github.com/coryj627/a11yquest/issues/94) · [Checking the original phrase](specs/ai-context.md#checking-the-original-phrase)
 - [#98 — Diagnose unstable observations](https://github.com/coryj627/a11yquest/issues/98) · [Private checks](specs/guest-observations.md#diagnosing-an-unstable-read)
 - [#103 — Diagnose interrupted transitions](https://github.com/coryj627/a11yquest/issues/103) · [Private transition stages](specs/observed-interactions.md#diagnosing-an-interrupted-transition)
+- [#105 — Verify a sole lower-level heading on arrival](https://github.com/coryj627/a11yquest/issues/105) · [Eligibility and replay](specs/observed-interactions.md#one-identifying-heading-on-arrival)
 
 ## Earlier research
 

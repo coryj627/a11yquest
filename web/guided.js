@@ -26,6 +26,7 @@ export function checkText(step) {
     step.effect.fields.map(field => '“' + field.value + '”').join(' and ') + '.';
   if (step.check === 'cart') return 'The empty test cart changes to ' + step.effect.fields[0].value +
     ' of “' + step.within.name + '”.';
+  if (step.headingLevel) return 'The page opens with one heading, “' + step.shows.name + '” (level ' + step.headingLevel + ').';
   if (step.shows?.role === 'heading') return 'The page opens with the heading “' + step.shows.name + '”.';
   switch (step.check) {
     case 'destination': return 'Check that the destination opens and its main heading identifies the requested page.';
