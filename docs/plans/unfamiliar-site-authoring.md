@@ -63,7 +63,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 
-**The [H1 trial after #115](guest-trials-public.md#h1-original-and-edit-both-completed) completed the independent public requirement.** The browser verified both links in the same list and each version retained its exact approved item. Both versions passed all four runs, including clean ZIP replays. [#55](https://github.com/coryj627/a11yquest/issues/55) remains open for the [live assisted direct link pair](guest-trials-edits.md#separate-offline-check-after-the-trial). The history below keeps earlier outcomes separate.
+**The [technical trial for #55](guest-trials-edits.md#technical-decision-for-55) met its acceptance criteria.** The [live assisted direct link](guest-trials-edits.md#live-direct-link-pair-on-18-december-2026) and [independent public journey](guest-trials-public.md#h1-original-and-edit-both-completed) each completed four runs per version, including clean ZIP replays. The earlier seven-case trial verified search and both cancellations. The cart edit still lacks live confirmation. Keep the milestone open for [independent author sessions](https://github.com/coryj627/a11yquest/issues/56).
 
 ### Earlier technical trials
 
