@@ -1,4 +1,4 @@
-import { actionText, checkText, decisionText, requirement, explanation } from './guided.js';
+import { actionText, checkText, decisionText, requirement, explanation, startingAddress } from './guided.js';
 
 const $ = id => document.getElementById(id);
 const work = $('work');
@@ -200,6 +200,11 @@ function editor(input = {}, initial = false) {
         url.value === input.url && lines[index]?.[0].trim() === value) };
   }
   if (discovery && !input.source) {
+    // Native URL validity requires a scheme even for a domain we accept.
+    url.type = 'text';
+    url.inputMode = 'url';
+    url.autocapitalize = 'none';
+    url.spellcheck = false;
     const hint = $('urlHint');
     const examples = work.querySelector('.examples');
     const preparedOption = el('details');
@@ -221,7 +226,7 @@ function editor(input = {}, initial = false) {
     help.id = 'interpretHint';
     interpret.setAttribute('aria-describedby', help.id);
     function updateAddressActions() {
-      const address = URL.parse(url.value);
+      const address = URL.parse(startingAddress(url.value));
       suggest.hidden = !observedUrl || address?.href !== observedUrl;
       const next = Boolean(url.value) && !prepared.some(site => site.url === address?.href);
       if (next !== exploring) {
@@ -235,8 +240,8 @@ function editor(input = {}, initial = false) {
       exploring = next;
       tools.hidden = interpret.hidden = help.hidden = !exploring;
       hint.textContent = exploring
-        ? 'Choose Review new site to explore links here as a guest. You decide before any visit.'
-        : 'Use a prepared site or enter a new public HTTPS address. No visit until you allow it.';
+        ? 'A domain uses HTTPS. Review new site shows the address before you allow a visit.'
+        : 'Use a prepared site or enter a public domain or full HTTPS address. No visit until you allow it.';
       instructions.textContent = exploring ? 'Give a goal or write one action per line.' : 'Write one action per line.';
       submit.firstChild.textContent = exploring ? 'Review new site ' : 'Review plan ';
       privacy.lastChild.textContent = exploring ? 'Review stays local. No visit or AI sharing.' : 'Review plan stays local. No AI sharing.';
@@ -275,7 +280,11 @@ function editor(input = {}, initial = false) {
       observedUrl = undefined;
       url.oninput();
       explore(draft());
-    } else preview(draft());
+    } else {
+      const current = draft();
+      if (discovery && !input.source) current.url = startingAddress(current.url);
+      preview(current);
+    }
   };
 }
 
@@ -391,7 +400,7 @@ function reviewProvider(draft, back = () => editor(draft), guided = false, inter
     problem(message + ' Your wording is still here. Choose ' + local + ' to continue without sharing again.',
       field, step, draft.previous ? 'change' : 'brief');
   };
-  const data = interview ?? { url: draft.url, brief: draft.brief };
+  const data = interview ?? { url: startingAddress(draft.url), brief: draft.brief };
   request(interview ? 'interpretpreview' : 'providerpreview', data, review => {
     const { token, provider, endpoint, model, effort, limits, body } = review;
     const packet = JSON.parse(body);

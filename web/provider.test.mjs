@@ -494,6 +494,11 @@ test('keyboard review, refusal, failure, success and cancellation preserve the d
   await expect(button('Return without sharing')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(brief).toHaveValue(draft.brief);
+  await address.fill(new URL(draft.url).hostname);
+  await review();
+  await press('Return without sharing');
+  await expect(address).toHaveValue(new URL(draft.url).hostname);
+  await address.fill(draft.url);
   assert.equal(api.requests.length, 0);
 
   api.status = 401;

@@ -20,7 +20,7 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 Use a public site you have permission to visit. You can save a plan that follows links on that site, revise it and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
-1. **Describe.** Enter the full public HTTPS address. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site** for local review or [ask for help interpreting your wording](#review-an-ai-interpretation) before visiting. Both previews stay on this computer.
+1. **Describe.** Enter a public domain or the full HTTPS address for a particular page. The app adds HTTPS to a domain and shows you the address before visiting. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site** for local review or [ask for help interpreting your wording](#review-an-ai-interpretation) before visiting. Both previews stay on this computer.
 2. **Review visit.** Check the starting address, your request, the limits and what will be recorded. **Return without visiting** takes you back to your text. **Allow starting visit** opens just the first page in a fresh guest session. The site can record your network address and the page you request. Scripts, forms and extra files are blocked. Some pages may appear incomplete.
 3. **Explore.** Compare your words with the page and control names. If both a picture and a title open the same page, choose the one you meant. **Apply choice** keeps your answer. The browser waits for **Allow this action** before following the displayed link. Check the destination and expected result each time. Use **Stop exploring** to end the visit. A request already sent cannot be recalled.
 4. **Review plan.** Compare your original wording with the actions, values, verified results, instructions to avoid and stopping point. **Approve and save plan** keeps this version and its evidence privately on this computer. Saving makes no visit.
@@ -74,7 +74,7 @@ On a controlled test site, you can also ask for one value change, such as “Cha
 
 If you only want to check whether one page opens, use **Check just the page**. This separate check cannot follow links or authorize exploration.
 
-1. Enter the full HTTPS address in **Starting URL**. Use the public page address without sign-in details, private information or a query. Leave your steps in place.
+1. Enter a public domain or a full HTTPS address in **Starting URL**. Leave out sign-in details, private information and queries. Leave your steps in place.
 2. Choose **Review a guest visit**. Check the exact address and what the site will receive. Choose **Return without visiting** to keep editing without contacting the site.
 3. **Allow one guest visit** opens just that page. The site may record your request. Your draft, cookies and test accounts stay here. The check uses no AI service. It cannot follow links, fill forms, save a journey or authorize a test.
 4. **Stop visit** ends further activity. A request that has already left the computer cannot be recalled. If the result is uncertain, check with the person who set up a11yQuest before trying again.

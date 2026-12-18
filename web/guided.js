@@ -1,3 +1,10 @@
+// A domain on its own isn't an absolute URL. Expand only that shorthand
+// before review. Leave paths and explicit schemes to the address policy.
+export function startingAddress(input) {
+  return typeof input === 'string' && /^[a-z0-9.-]+\.[a-z]+\/?$/i.test(input)
+    ? 'https://' + input.toLowerCase() : input;
+}
+
 // Keep page-supplied names and values separate from the host's instructions.
 // The editor renders all of these strings as text, including addresses.
 export function actionText(step) {
