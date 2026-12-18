@@ -479,6 +479,8 @@ test('structured stops bind unfamiliar wording to the final link without inventi
     [part('stopAtHeading', 'I’m all set once I can spot the new page’s H1'), 'heading', false],
     [part('stopAtPage', 'Wrap things up as soon as the destination page appears'), 'page', false],
     [part('stopAtPage', 'Finish once its demo page loads'), 'page', false],
+    [part('stopAtPage', 'Finish once its demo page loads.'), 'page', false],
+    [part('stopAtPage', 'I’m done when its landing page appears!'), 'page', false],
     [part('stopAtPage', 'I’m all set when that example page comes into view'), 'page', false],
     [part('stopAtPage', 'End at that link’s destination'), 'page', false],
     [part('stopAtPage', 'Please finish the journey upon arrival at its linked page'), 'page', false],
@@ -528,6 +530,8 @@ test('a page reference cannot stand in for a more specific or uncertain requirem
     'Stop on that page or its destination', 'Stop on the page after the next page', 'Finish on its previous page',
     'Stop somewhere', 'Do not interact with that page', 'Finish on the Finish page', 'Stop on the Journey page',
     'Stop on Finish page', 'Stop on View page', 'End at Done page',
+    'Finish once its demo page loads. Open Help', 'Stop on its page; wait for the map',
+    'Finish on its page. View', 'Stop when its main heading appears.',
     'End on the page with my task', 'Stop on the page after the task is done',
   ]) {
     const stop = part('stopAtPage', source);

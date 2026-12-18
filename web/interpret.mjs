@@ -281,6 +281,9 @@ function supportsPageArrival(source) {
 function supportsLinkStop({ kind, source, target }, last) {
   if (last?.kind !== 'link' || !last.endpoint) return false;
   if (target && last.heading !== target) return false;
+  // A quote may include its final punctuation. Keep the original for
+  // review and reject sentence breaks inside the proposed check.
+  if (kind === 'stopAtPage') source = source.replace(/[.!?]$/, '');
   // Quotation marks added to the proposed wording are not author evidence.
   const literal = target && ['“' + target + '”', '"' + target + '"'].find(label => source.includes(label));
   if (target && !literal && !same(target, last.name)) return false;
