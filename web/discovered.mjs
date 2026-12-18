@@ -112,7 +112,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     if (step.check === 'value') check.initial = decision.options[index].value;
     if (revision) {
       const prior = revision.parent.plan.steps[confirmed.length];
-      assert(prior?.path === step.path && revision.matches(step, true));
+      assert(prior?.path === step.path && revision.matches(step, true, decision.options[index]));
       const { effect, headingLevel, ...priorCheck } = revision.parent.checks[confirmed.length];
       if (prior.control.name === step.control.name) assert.equal(step.headingLevel, headingLevel);
       assert.deepEqual(check, priorCheck);

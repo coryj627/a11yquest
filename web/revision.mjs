@@ -147,6 +147,9 @@ export function revise(parent, request) {
   const route = requirements(brief);
   valid(!route.problem && isDeepStrictEqual(route.actions, expected) &&
     route.stop === stop && isDeepStrictEqual(route.forbid, original.forbid));
+  const listSource = singleLink && plan.environment === 'Public' && plan.guestPolicy === 1 &&
+    changes.get(first.path) === 'target' && first.within?.role === 'listitem' && first.within.name
+    ? first : undefined;
 
   // Compare proposals before dispatch and confirmed effects before continuing.
   // Only a changed destination or results page may introduce a new URL.
@@ -169,6 +172,9 @@ export function revise(parent, request) {
     if (!isDeepStrictEqual(step.effect, effect)) return false;
     const fields = ['input', 'check', 'within', 'presentation', 'hides', 'control', 'value', 'url', 'shows'];
     return fields.every(field => {
+      if (field === 'within' && listSource && step.within?.role === 'listitem' && step.within.name &&
+          step.url !== prior.url && isDeepStrictEqual(observed?.sameListAs, prior.within) &&
+          isDeepStrictEqual(observed.within.at(-1), step.within)) return true;
       if (change === 'value' && field === 'value') return true;
       if (field === 'shows' && (['section', 'dependent'].includes(change) || (!finished && step.effect))) return true;
       if (['target', 'section'].includes(change) && field === 'control') return step.control.role === prior.control.role;
@@ -178,5 +184,5 @@ export function revise(parent, request) {
       return isDeepStrictEqual(step[field], prior[field]);
     });
   }
-  return { brief, matches, parent, request: lines[0] };
+  return { brief, matches, parent, request: lines[0], listSource };
 }

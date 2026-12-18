@@ -47,6 +47,9 @@ export function exploration(root, { address, open, environment, simulateCart, on
     const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
     const soleHeading = permitsSoleHeading(route, environment);
     const [only] = route.actions;
+    if (revision?.listSource) {
+      options.listEdit = { prior: revision.listSource, start: revision.parent.plan.start, name: only.name };
+    }
     if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link') {
       options.linkName = only.name;
     }
@@ -167,7 +170,9 @@ export function exploration(root, { address, open, environment, simulateCart, on
         return offer({ status: 'question', question, page: decision.url, pageName, scope, wording: intent.wording,
           choices: choices.map(step => ({ choice: randomUUID(), step })) }, decision);
       }
-      return offer({ status: 'review', step, scope, page: decision.url, pageName, soleHeading }, decision);
+      const previousItem = options[answer?.index ?? 0].sameListAs?.name;
+      return offer({ status: 'review', step, scope, page: decision.url, pageName, soleHeading,
+        ...(previousItem && { previousItem }) }, decision);
     }
 
     async function handle(action, data, disconnect) {
@@ -246,7 +251,8 @@ export function exploration(root, { address, open, environment, simulateCart, on
             checked = confirmedStep(before, after, step, intent, parent, soleHeading);
             if (revision) {
               transition.stage = 'revision';
-              if (!revision.matches(checked, true)) reason = 'unrelated';
+              const observed = live.options.length === 1 ? live.options[0] : undefined;
+              if (!revision.matches(checked, true, observed)) reason = 'unrelated';
             }
           }
         }

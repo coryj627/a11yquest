@@ -646,6 +646,10 @@ function explore(draft, interpretation) {
     context(state);
     const action = el('section', '', 'nextAction');
     action.append(el('h2', actionText(step)));
+    if (state.previousItem) {
+      action.append(el('p', 'The browser found both links in the same list. This changes the item from “' +
+        state.previousItem + '” to “' + step.within.name + '”.'));
+    }
     if (step.url) action.append(el('p', step.url));
     const intent = state.remaining[0];
     const heading = intent.matchLink ? step.control.name : intent.heading;

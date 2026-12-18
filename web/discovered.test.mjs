@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { home, start, transport } from '../references/playwright/document-transport.mjs';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
@@ -329,6 +330,133 @@ test('a focused public link retains ambiguity, unsupported methods and missing e
     assert.equal(stop.approve, undefined);
   }
   assert.deepEqual(net.requests, Array(6).fill('/'));
+});
+
+const plants = '<li aria-label="Botany"><a href="/plants">Plants</a></li>';
+const birds = '<li aria-label="Wildlife"><a href="/article">Birds</a></li>';
+const guides = (items = plants + birds) => '<ul aria-label="Guides">' + items + '</ul>';
+
+async function listRevision(t) {
+  const { app, net, root } = setup(t);
+  const allow = step => app('exploreallow', { token: step.token });
+  net.index = guides();
+  net.onRequest = () => { net.body = net.requests.at(-1) === '/' ? '<h1>Library</h1>' + net.index : '<h1>Plants</h1>'; };
+  net.article = '<h1>Birds</h1>';
+  const brief = 'Follow Plants. Stop when the linked page opens. Never interact with the destination.';
+  const visit = await app('explorepreview', { url: start, brief });
+  const original = await approve(app, await allow(await allow(visit)));
+  const edit = () => app('revise', { key: original.key, request: 'Open Birds instead' });
+  return { app, net, root, original, edit, allow };
+}
+
+test('a replacement in the same list needs fresh click and save approval and pins only the new item on replay', async t => {
+  const { app, net, root, original, edit, allow } = await listRevision(t);
+  const visit = await edit();
+  const review = await allow(visit);
+  assert.equal(review.status, 'review');
+  assert.equal(review.previousItem, 'Botany');
+  assert.deepEqual(review.step.within, { role: 'listitem', name: 'Wildlife' });
+  assert.equal(review.step.url, start + 'article');
+  assert.deepEqual(net.requests, ['/', '/plants', '/']);
+  await assert.rejects(allow(visit), /expired|available/);
+  const result = await allow(review);
+  assert.equal(result.status, 'complete');
+  assert.match(result.changes.join(' '), /Botany.*Wildlife/);
+  assert.deepEqual(net.requests, ['/', '/plants', '/', '/article']);
+  assert.equal((await app('home')).saved.length, 1);
+  const updated = await approve(app, result);
+  const offline = workspace(root);
+  const first = offline.handoff(original.key);
+  const second = offline.handoff(updated.key);
+  assert.deepEqual(first.steps[0].within, { role: 'listitem', name: 'Botany' });
+  assert.deepEqual(second.steps[0].within, review.step.within);
+  assert.deepEqual(second.stop, first.stop);
+  const { cwd, contents } = await extract(t, offline, await offline('export', updated));
+  assert.doesNotMatch(contents.toString(), /Botany|sameList/);
+  simulateDocuments(cwd, '<h1>Library</h1>' + guides(birds), net.article);
+  const zip = await replayExtraction(cwd);
+  assert.equal(zip.unassisted.outcome, 'completed');
+  assert.equal(zip.modelCalls, 0);
+  const revision = JSON.parse(readFileSync(record(join(root, 'next-' + original.key))));
+  const dir = join(root, 'moved');
+  mkdirSync(dir, { mode: 0o700 });
+  simulateDocuments(dir, '<h1>Library</h1>' + guides(plants + '<li aria-label="Wildlife">Other</li>' +
+    birds.replace('Wildlife', 'Animals')), net.article);
+  const moved = await run(revision, 'browser', dir);
+  assert.equal(moved.commands, 1);
+  assert.equal(moved.confirmed, 0);
+  assert.equal(moved.outcome, 'indeterminate');
+
+  // Removing the proof from both reads cannot make the change an ordinary
+  // same-scope edit, even if the file digests are recomputed together.
+  for (const name of ['initial', 'step-1-before']) {
+    const path = join(root, 'exploration-' + result.id, name + '.json');
+    const receipt = JSON.parse(readFileSync(path));
+    const [link] = receipt.observation.browserState.value.controls;
+    assert.deepEqual(link.sameListAs, first.steps[0].within);
+    delete link.sameListAs;
+    const bytes = JSON.stringify(receipt);
+    writeFileSync(path, bytes);
+    revision.source.files[name] = hash('sha256', bytes);
+  }
+  const folder = join(root, 'next-' + original.key);
+  const bytes = JSON.stringify(revision);
+  const file = join(folder, 'd-' + updated.key + '-' + hash('sha256', bytes) + '.json');
+  renameSync(record(folder), file);
+  writeFileSync(file, bytes);
+  assert.equal((await workspace(root)('open', updated)).run, undefined);
+  assert.ok((await workspace(root)('open', original)).run);
+});
+
+test('a list edit cannot cross lists or use missing, ambiguous or changed evidence', async t => {
+  const { net, edit, allow } = await listRevision(t);
+  for (const index of [
+    guides(plants) + guides(birds), guides(plants.replace('</li>', guides(birds) + '</li>')),
+    guides(birds), guides(plants + plants + birds), guides(plants + birds + birds),
+    guides(plants + birds + '<li aria-label="Wildlife">Other</li>'),
+    guides(plants) + guides(birds.replace('Wildlife', 'Botany')),
+    guides(plants.replace('/plants', '/other') + birds),
+    guides(plants.replace('href', 'aria-disabled="true" href') + birds),
+    guides(plants + birds.replace('Wildlife', '')), guides(plants + birds.replace('/article', '/plants')),
+    guides(plants + birds).replace('<ul ', '<ul role="group" '),
+    guides(plants + birds.replace('<a ', '<div role="list"><a ').replace('</a>', '</a></div>')),
+    guides(plants + birds.replace('<li ', '<li id="moved" ')) + '<ul aria-owns="moved"></ul>',
+    guides(plants + birds) + '<a href="/plants">Plants</a>',
+    guides(plants + birds.replace('Birds', '<svg role="img" aria-label="Birds"></svg>')),
+  ]) {
+    net.index = index;
+    const count = net.requests.length;
+    const stopped = await allow(await edit());
+    assert.equal(stopped.status, 'interrupted', index);
+    assert.equal(stopped.approve, undefined);
+    assert.equal(stopped.commands, 1);
+    assert.deepEqual(net.requests.slice(count), ['/']);
+  }
+});
+
+test('both links must still belong to the reviewed list when the author allows a replacement', async t => {
+  const { net, edit, allow } = await listRevision(t);
+  const launch = chromium.launch.bind(chromium);
+  let browser;
+  t.mock.method(chromium, 'launch', async options => (browser = await launch(options)));
+  net.index = '<div role="list">' + (plants + birds).replaceAll('<li ', '<div role="listitem" ')
+    .replaceAll('</li>', '</div>') + '</div>';
+  for (const change of [
+    list => list.replaceWith(list.cloneNode(true)),
+    list => list.after(list.lastElementChild),
+    list => { list.querySelector('a').href = '/other'; },
+  ]) {
+    const count = net.requests.length;
+    const review = await allow(await edit());
+    assert.equal(review.status, 'review');
+    const [page] = browser.contexts()[0].pages();
+    await page.getByRole('list').evaluate(change);
+    const stopped = await allow(review);
+    assert.equal(stopped.reason, 'changed');
+    assert.equal(stopped.commands, 1);
+    assert.equal(stopped.approve, undefined);
+    assert.deepEqual(net.requests.slice(count), ['/']);
+  }
 });
 
 test('a link choice retains the reviewed stop and scope through revision and ZIP replay', async t => {

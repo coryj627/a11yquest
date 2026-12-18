@@ -66,6 +66,8 @@ If the app cannot verify a suggestion, choose **Return to your change** or **Ret
 
 If the journey follows just one link, try “Choose the Wild birds link instead and keep the same stopping point.” Check the new link name and the exact rule for when to stop. If that rule names the old heading, decide whether you still need that heading before you continue.
 
+On a public site, the new link may be in [another item in the same list](specs/discovered-revisions.md#another-item-in-the-same-list). The browser checks both links. Read the old and new item names and the new address before choosing **Allow this action**. Choose **Stop exploring** if the change looks wrong. If the list changes before the click, the visit can stop. Each saved version looks for its own item when you run it.
+
 On a controlled test site, you can also ask for one value change, such as “Change Topic to Events.” For a search, include the term and the title to open, such as “Search for mugs instead and use the title of Blue mug.” Public sites support same-site links only. Start a separate journey to change the route or restrictions.
 
 ## Check a new address

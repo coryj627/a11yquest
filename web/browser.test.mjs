@@ -388,7 +388,7 @@ async function reader(page) {
   }, until);
 }
 
-async function guestEditor(t) {
+async function guestEditor(t, saves = 0) {
   const net = transport(t.mock);
   const page = await authoringPage(t, { viewport: { width: 320, height: 200 }, forcedColors: 'active' });
   page.setDefaultTimeout(4000);
@@ -398,7 +398,8 @@ async function guestEditor(t) {
   const origin = new URL(page.url()).origin;
   t.after(() => {
     assert.deepEqual(errors, []);
-    assert.deepEqual(requests.filter(url => new URL(url).origin !== origin || /\/api\/(approve|run|provider|download)/.test(url)), []);
+    assert.deepEqual(requests.filter(url => new URL(url).origin !== origin || /\/api\/(approve|run|provider|download)/.test(url)),
+      Array(saves).fill(origin + '/api/approve'));
   });
   const key = code => page.keyboard.press(code);
   const button = name => page.getByRole('button', { name, exact: true });
@@ -419,6 +420,31 @@ async function guestEditor(t) {
   }
   return { net, page, key, button, brief, input, press, heading };
 }
+
+test('keyboard and Virtual review identify both list items before permission to follow the replacement', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1);
+  const read = await reader(page);
+  const index = '<h1>Exhibits</h1><ol><li aria-label="West"><a href="/art">Art</a></li>' +
+    '<li aria-label="East"><a href="/article">Music</a></li></ol>';
+  net.onRequest = () => { net.body = net.requests.at(-1) === '/' ? index : '<h1>Art</h1>'; };
+  await input.fill(start);
+  await brief.fill('Follow Art. Stop when the linked page opens.');
+  await press('Review new site');
+  await press('Allow starting visit');
+  await press('Allow this action');
+  await press('Approve and save plan');
+  await press('View results without running');
+  await press('Revise journey');
+  await page.getByLabel('What should change?').fill('Open Music instead');
+  await press('Review change');
+  await press('Allow starting visit');
+  await heading('Allow action 1?');
+  assert.match(await read('Allow this action'),
+    /Music[\s\S]*both links in the same list[\s\S]*from “West” to “East”[\s\S]*Expected result[\s\S]*Allow this action/);
+  await press('Stop exploring');
+  await heading('Exploration stopped');
+  assert.deepEqual(net.requests, ['/', '/art', '/']);
+});
 
 test('new site keyboard and Virtual review distinguish choosing, allowing and keeping an observed check', async t => {
   const { net, page, key, button, brief, input, press, heading } = await guestEditor(t);

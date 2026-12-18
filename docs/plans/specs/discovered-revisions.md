@@ -10,7 +10,7 @@ The [edit rules](../../../web/revision.mjs) support a replacement final link, a 
 
 An [assisted edit](ai-context.md#reviewing-an-edit) must agree with any unambiguous local revision. A reminder to keep the same field must refer to exactly one unaffected step. “Still cancel” requires the original dialog closure or return home by cancellation. Check these conditions again when reopening the saved revision.
 
-A new guest session must reach the changed control. Check its prerequisites in order and ask before each dispatch. Keep the original role, scope, method, link presentation and unrelated effects. A changed search term can change the results heading and address. Confirm the new title, destination and main heading on that route. Reconfirm a repeated result without a second action. Show the author the differences in actions, values, observed results, destinations and endpoint before offering approval.
+A new guest session must reach the changed control. Check its prerequisites in order and ask before each dispatch. Keep the original role, method, link presentation and unrelated effects. Keep the original scope except for a [verified change of list item](#another-item-in-the-same-list). A changed search term can change the results heading and address. Confirm the new title, destination and main heading on that route. Reconfirm a repeated result without a second action. Show the author the differences in actions, values, observed results, destinations and endpoint before offering approval.
 
 ### Choosing a different link
 
@@ -19,6 +19,17 @@ For [#110](https://github.com/coryj627/a11yquest/issues/110), the approved actio
 On the single link, a reminder to keep the same stop, stopping point or stopping rule requires an explicit, unchanged rule. For example, a requirement that the heading match the link name can stay intact after changing the link. If the edit would also rewrite a literal heading in the stop, decline it. Preserve all prohibitions, scope, presentation and permission checks. A new candidate still requires fresh observations and approval.
 
 The [local editor](../../../web/revision.mjs) and the [assisted review](ai-context.md#reviewing-an-edit) check the change against the same parent. [Synthetic interpretations](../../../web/interpret.test.mjs) exercise conflicting methods, missing rules and changed headings. A [simulated site](../../../web/discovered.test.mjs) checks the visit boundary, both saved versions, the reader handoff and independent replay of the revised ZIP. Keep the [first public result](../guest-trials-public.md#h1-public-trial-with-four-original-runs) separate.
+
+### Another item in the same list
+
+For [#113](https://github.com/coryj627/a11yquest/issues/113), the author must explicitly replace the only link action in a public guest journey. For example, “Open Birds instead” can move from the Plants link in “Botany” to the Birds link in “Wildlife”. The [editor](../../../web/revision.mjs) still checks the requested name, stop and restrictions. An interpretation or a saved item name alone cannot establish list membership.
+
+1. On the starting page, [Playwright](../../../web/observations.mjs) locates the original link with its approved name, item, click method, presentation and address. It checks for one enabled replacement with the requested name, the same presentation and a distinct safe destination. Each named item must be unique and visible.
+2. Intersect the items’ immediate parents with the browser’s list role. Both items must be direct children of one visible list. Matching list names, nested lists and conflicting ARIA ownership cannot establish this. Keep the actual list node only for this visit. Two reads must agree before review and again after permission. A missing link, ambiguous item or replaced list stops the change.
+3. Show both item names, the proposed action, its destination and expected result before **Allow this action**. Permission covers one click. Verify the destination and the stopping condition independently. **Approve and save plan** remains a separate decision.
+4. Verify the private observations against the parent when reopening the revision. The [reader handoff](#local-reader-handoff) and [replay](discovered-replay.md#named-scope-of-a-public-link) keep the selected version’s exact item role and name. The revised ZIP works without the original link. Moving the approved link to a sibling stops replay before the click.
+
+The [synthetic browser tests](../../../web/discovered.test.mjs) cover native and ARIA lists, conflicting evidence, a replaced list during review, missing proof on reopen and independent replay. The [keyboard and Guidepup Virtual check](../../../web/browser.test.mjs) reads the change and stops before allowing it. The [earlier public attempt](../guest-trials-public.md#h1-edit-at-the-index) remains separate.
 
 ## Revision identity
 
