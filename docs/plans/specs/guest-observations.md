@@ -14,6 +14,23 @@ Keep the following separate inside the operator's private workspace.
 
 A label or path may still contain personal information. The raw observation is private even after screening. No provider receives it. Any later text release needs its own preview and approval. The [browser evidence](journey-evidence.md#what-to-record-at-a-checkpoint) reports DOM focus independently of semantics. Reader position and speech are inapplicable to this browser-only observation.
 
+## Diagnosing an unstable read
+
+For [#98](https://github.com/coryj627/a11yquest/issues/98), inspect the private observation when `status` is `unstable`. Its `instability.read` is the one-based index into `reasons`. For example, read 1 with `inspect` stopped during the first pass. A later `confirm` can detect a failure within that pass or disagreement between two completed passes. The original evidence stays intact.
+
+| Fixed cause in `instability.causes` | What the observer found |
+| --- | --- |
+| `controlCount` | A group in the accessibility snapshot had a different number of visible role matches in its scope. |
+| `dialogSnapshot` | The selected dialog was absent from the root of its snapshot. |
+| `dialogCount` | The number of visible dialogs changed during the read. |
+| `url` | The document address changed during a read or between passes. |
+| `origin`, `scope`, `headings`, `controls` | The named portions of the screened view differed on confirmation. |
+| `status` | The two passes returned different statuses with the same screened view. |
+
+Use these codes to locate the check that failed. They cannot identify a site defect. The diagnostic adds no page text, control names, addresses or error messages. The author still gets the existing stop message. No diagnostic allows another attempt, a click, or reuse. The [earlier H1 record](../guest-trials-public.md#h1-public-browser-trial-after-the-accepted-interpretation) predates these codes and its cause remains unknown.
+
+The [controlled checks](../../../web/observations.test.mjs) change the page during inspection and confirmation. The [exploration check](../../../web/exploration.test.mjs) verifies that a failing pre-click observation stays private and no dispatch follows. A separate comparison found one exact target but three alternatives under the journey's name rules, including a case variant and an image cover. A focused check must retain every plausible alternative before deciding that a link is unique.
+
 ## Comparing a decision
 
 The guest button requests a general inventory. For a specific decision, the host can call `observe` with a role, optional exact name, named container, link presentation or destination, and an optional required heading. A heading alone can check a destination. These are internal inputs. The author supplies no selector or assertion.
