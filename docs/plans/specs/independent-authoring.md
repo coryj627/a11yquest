@@ -59,3 +59,29 @@ When enabled, `observations.jsonl` keeps ordered events with milliseconds elapse
 - `otherSave`, `otherPreview`, `otherRelease`, `clarification`, `rejected`, `reopen` and `runPrevented` retain deviations and recovery. Resolve their meaning in the debrief. Missing or contradictory evidence remains unverified. Do not silently replace an earlier attempt.
 
 Classify each stage as independently completed, assisted, stopped, unobserved or uncertain. Separate observed evidence from self-report. A barrier is a finding even if the author cannot finish. Report only consented, paraphrased observations, timings, counts and actionable follow-up links. Keep raw notes, responses, access links, tokens, identifiers, original files and precise timestamps out of GitHub.
+
+## Unfamiliar site sessions for #56
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md) · [Acceptance criteria](unfamiliar-site-authoring.md#author-trial) · [Issue #56](https://github.com/coryj627/a11yquest/issues/56)
+
+Use the consent, timing and first-attempt rules above. The earlier prepared tasks keep their visit-disabled host. An unfamiliar site session needs real exploration on a disposable local site. Block separate test runs, public visits, provider calls and any other network destination. A downloaded journey references this short-lived site. Do not ask the participant to execute or share it.
+
+### Setup for the facilitator
+
+1. Use a fresh private workspace and an empty prepared catalog per session. Serve an index and three read-only article pages on a new loopback port with the [local site helper](../../../references/playwright/site.mjs). Give each article one image link and one written title link with the same accessible name and destination. The destination has one matching main heading. Exclude other assets, scripts, forms and external links.
+2. Bind the [workspace](../../../web/workspace.mjs) to this one address with [local guest exploration](../../../references/playwright/local-guest.mjs). Keep the original [authoring interface](../../../web/app.js) and [authenticated local server](../../../web/server.mjs). Restrict the host to the authoring, exploration, save, history and export actions. Permit a fresh guest visit or click only after the corresponding decision. Keep credentials out of the session.
+3. Verify refusal, recovery, choice, both saves and the ZIP in a separate pilot. Give the participant a new, empty session. Never use the pilot as author evidence.
+4. With observation consent, record fixed action categories, relative elapsed time and host handler duration. Keep the app's ordinary private records separate. Collect no keys, screen contents, speech or entered text in the study log.
+
+### Task sequence
+
+Explain the sequence in the task card, or give the revision separately after the first save. Use different synthetic titles for each session. Keep the wording neutral and avoid demonstrating controls or providing a brief to copy.
+
+1. Provide the local site address and an initial article. Ask the participant to prepare a guest journey and decline the first visit. Introduce a title correction before allowing any site visit. The goal is to open the corrected article by its written title, end on that article and save. Record any difficulty and first outcome before proceeding.
+2. After the save, give a third title. Ask the participant to revise that journey, retain the original, check what a teammate would receive and download only the revision. Stop at receipt or the decision to stop. Keep setup, unrelated pauses and conversation between assignments separate from active time.
+3. Ask what happened on the site, what the participant allowed or declined, which version arrived and how they knew. Ask what the ZIP should contain or omit. Check waits, help and access methods separately. Preserve the first interruption even when the participant recovers independently.
+4. Verify the original and linked revision against the assigned titles, link presentation, destinations, headings and stop. Check the selected preview and hash of the bytes released. Confirm receipt separately. Distinguish host processing, self-reported time and unobserved intervals. End the session, remove temporary study data as agreed and leave participant downloads under their control.
+
+### Follow-up after the directed exercises
+
+The [first sessions](../unfamiliar-site-sessions.md) were directed checks. For the next assessment, replace the article task card with the author’s own site and goal. Separately establish allowed scope before visiting or sharing information. Let the author describe the task and a change naturally. Keep the first interruption and any adaptation by the author or facilitator visible. A test on a revised tool can establish recovery on that task. Use another unfamiliar case for claims about broader transfer.
