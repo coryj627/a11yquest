@@ -55,6 +55,8 @@ The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials
 
 The [17 December trial](guest-trials-sonnet.md) verified all seven assisted originals and one edit. The independent case stopped before a visit. The [separate revision trial](guest-trials-edits.md) verified five of seven pairs. Two local questions stopped the other edits. The later offline checks leave those first outcomes unchanged.
 
+The [independent public follow-up](guest-trials-public.md) recognized the restriction on further interaction. Local review still could not determine what to verify at the destination. No site request was made, so the original and edit remain unverified.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.
