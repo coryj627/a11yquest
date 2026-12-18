@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import cards from '../references/evaluation/guest-v1/cards.json' with { type: 'json' };
 import { interpret, interpretation } from './interpret.mjs';
-import { requirements } from './intent.mjs';
+import { confirmsHeading, requirements } from './intent.mjs';
 
 import { cases, part, form, submit, cancel } from '../references/evaluation/interpretations.mjs';
 
@@ -353,4 +353,88 @@ test('only an unambiguous last link can own a destination restriction', () => {
     'Open Winter catalog. Stop at checkout. Never interact with the page.']) {
     assert.ok(requirements(brief).problem, brief);
   }
+});
+
+test('link stops bind arrival and the identifying heading to the last requested destination', () => {
+  for (const stop of ['Stop when its main heading appears', 'Stop at the page heading',
+    'Stop when the matching heading is visible', 'Stop on the linked page',
+    'Stop once that page has loaded', 'Stop when it opens', 'Stop when the matching page heading is visible', 'Stop when you see the heading on the destination page',
+    'Stop when the article page heading appears', 'Stop when the main heading appears on the next page',
+    'Stop when the page’s main heading appears', 'Stop when the article heading is shown']) {
+    const route = requirements('Open Library\nFollow Winter catalog\n' + stop + '. Never interact with that page.');
+    assert.equal(route.problem, undefined, stop);
+    assert.equal(route.stop, stop);
+    assert.deepEqual(route.forbid, ['Interact with that page']);
+    assert.deepEqual(route.actions.map(a => a.kind), ['open', 'link']);
+    assert.equal(route.actions[0].endpoint, undefined);
+    assert.ok(route.actions[1].endpoint, stop);
+  }
+  for (const stop of ['Stop when the Winter catalog heading appears', 'Stop on the page headed “Winter catalog”',
+    'Stop when the page heading reads “Winter catalog”',
+    'Stop when the main heading reads "Winter catalog"', 'Stop at the heading for Winter catalog']) {
+    const route = requirements('Open Winter catalog. ' + stop + '. Do not click anything there.');
+    assert.equal(route.problem, undefined, stop);
+    assert.equal(route.actions[0].heading, 'Winter catalog', stop);
+  }
+});
+
+test('a suggested stop must preserve the full heading, method and restrictions or ask about the original quote', () => {
+  const open = part('link', 'Take me to Winter catalog', 'Winter catalog');
+  const stop = part('stop', 'Finish once I see the heading “Winter catalog”', 'Winter catalog');
+  const rule = part('forbid', 'Never interact with that page');
+  function suggest(end) {
+    const parts = [open, end, rule];
+    return interpret([parts.map(p => p.source).join('. ')], { parts }, 'Public');
+  }
+  const proposal = suggest(stop);
+  assert.equal(proposal.brief, 'Follow Winter catalog link\nStop once I see the heading “Winter catalog”\nNever interact with that page');
+  assert.equal(requirements(proposal.brief).actions[0].heading, 'Winter catalog');
+  assert.equal(suggest({ ...stop, target: 'Winter' }).brief, undefined);
+  assert.equal(suggest({ ...stop, target: 'heading' }).brief, undefined);
+  assert.throws(() => suggest({ ...stop, target: 'Summer catalog' }));
+  const natural = suggest(part('stop', 'I’m done when its main heading appears'));
+  assert.equal(natural.parts[1].source, 'I’m done when its main heading appears');
+  assert.equal(natural.parts[1].wording, 'Stop when its main heading appears');
+  assert.ok(natural.brief);
+  const mismatch = part('stop', 'Stop when the Spring catalog heading appears', 'Spring catalog');
+  const clarify = suggest(mismatch);
+  assert.equal(clarify.brief, undefined);
+  assert.equal(clarify.question.source, mismatch.source);
+  assert.equal(clarify.question.offset, open.source.length + 2);
+  assert.equal(suggest(part('stop', 'Stop when the main heading appears and click More')).brief, undefined);
+  assert.equal(suggest(part('stop', 'Stop when the heading appears or the dialog closes')).brief, undefined);
+});
+
+test('destination checks never weaken a conflicting name, compound outcome, missing link or extra action', () => {
+  for (const stop of ['Stop when the Winter heading appears', 'Stop at the Spring catalog heading',
+    'Stop when the heading for the first page is visible', 'Stop when the second heading appears',
+    'Stop when the browser title changes', 'Stop when the heading appears unless a menu opens',
+    'Stop when the main heading and price appear', 'Stop when the heading appears. Open More']) {
+    const route = requirements('Follow Winter catalog\n' + stop + '\nNever interact with that page');
+    assert.equal(route.problem, 'stop', stop);
+    assert.equal(route.problemLine, 2);
+  }
+  assert.ok(requirements('Open Library button\nStop when its main heading appears').problem);
+  assert.ok(requirements('Stop at the page heading\nOpen Winter catalog').problem);
+});
+
+test('matching the link name is stricter than recognizing its subject and follows an edit', () => {
+  const open = 'Follow Read atlas link';
+  const stop = 'Stop when the page heading matches the link name';
+  const rule = 'Never interact with the destination';
+  const parent = approved([open, stop, rule], [['Read atlas', 'click', 'destination', undefined, 'link', 'text']]);
+  const edit = part('link', 'Open Read maps instead', 'Read maps');
+  const result = interpret([edit.source], { parts: [edit] }, 'Public', parent);
+  assert.deepEqual(result.revised, ['Follow Read maps link', stop, rule]);
+  const step = { check: 'destination', control: { name: 'Read maps' } };
+  const [arrival] = requirements('Follow Read maps link. Stop when its main heading appears.').actions;
+  assert.equal(arrival.endpoint, 'heading');
+  assert.equal(confirmsHeading('Maps', arrival, step), true);
+  assert.equal(confirmsHeading('Page unavailable', arrival, step), false);
+  assert.equal(confirmsHeading('Map prices', arrival, step), false);
+  const [intent] = requirements(result.revised.join('\n')).actions;
+  assert.equal(confirmsHeading('Read maps', intent, step), true);
+  assert.equal(confirmsHeading('Maps', intent, step), false);
+  assert.equal(confirmsHeading('Read atlas', intent, step), false);
+  assert.equal(confirmsHeading('Read maps heading', intent, step), false);
 });

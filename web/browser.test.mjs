@@ -643,3 +643,31 @@ test('keyboard correction returns to an unclear restriction and keeps the stop t
   await expect(button('Allow this action')).toHaveCount(0);
   assert.deepEqual(net.requests, ['/', '/article']);
 });
+
+test('keyboard review keeps the stop and prohibition while correcting a conflicting heading', async t => {
+  const { net, page, input, brief, press, heading, button } = await guestEditor(t);
+  const read = await reader(page);
+  const wrong = 'Stop when the Summer atlas heading appears.';
+  const restriction = 'Never interact with that page.';
+  await input.fill(start);
+  await brief.fill(['Open Read article', wrong, restriction].join('\n'));
+  await press('Review new site');
+  await heading('Check your instructions');
+  assert.match(await read('Edit brief'), /Line 2[\s\S]*main heading[\s\S]*No page was requested/);
+  await expect(button('Allow starting visit')).toHaveCount(0);
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  assert.equal(await brief.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), wrong);
+  await page.keyboard.type('Stop when its main heading appears.');
+  await press('Review new site');
+  await heading('Allow the starting visit?');
+  await expect(page.locator('#work')).toContainText(restriction);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow starting visit');
+  await press('Allow this action');
+  await heading('Review your new plan');
+  await expect(page.locator('#work')).toContainText('The page opens with the heading “Article”');
+  await expect(page.locator('#work')).toContainText('Stop when its main heading appears');
+  await expect(button('Allow this action')).toHaveCount(0);
+  assert.deepEqual(net.requests, ['/', '/article']);
+});

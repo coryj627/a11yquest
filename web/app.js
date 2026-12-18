@@ -642,7 +642,10 @@ function explore(draft, interpretation) {
     const action = el('section', '', 'nextAction');
     action.append(el('h2', actionText(step)));
     if (step.url) action.append(el('p', step.url));
-    action.append(el('p', 'Expected result — ' + checkText(step)));
+    const intent = state.remaining[0];
+    const heading = intent.matchLink ? step.control.name : intent.heading;
+    action.append(el('p', 'Expected result — ' + (heading
+      ? 'The linked page opens with the main heading “' + heading + '”.' : checkText(step))));
     work.append(action, el('p', 'Allow only this action once. The site may record it. Edit brief ends the visit.'));
     history(state);
     actions(button('Edit brief', () => leave(state, true)), button('Stop exploring', () => leave(state)),

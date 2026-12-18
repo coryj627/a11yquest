@@ -27,6 +27,8 @@ Use the existing [screened context helper](../../../skills/a11yquest-interview/s
 
 For example, “Enter Pine for Group and West pier for Meeting point. Choose Cancel and stop when you return home. Never submit the form.” expresses two field assignments, one cancellation, a return condition and a prohibition. Show those separately. If the page offers two possible home destinations, ask which one the author means. Never ask the author to supply an assertion or selector.
 
+For [link arrivals](observed-interactions.md#stop-on-arrival), the provider can quote a stopping phrase such as “I’m done when its main heading appears” as `stop`. It can supply `target` only for a heading named in the phrase. The host checks that quote against the whole requested name and the final link. An unnamed heading needs no guess. Keep a prohibition on further interaction in a separate `forbid` part. An unsupported stopping instruction stays attached to its source words for clarification. An accepted interpretation still requires the browser to verify arrival.
+
 ### Local review and verification
 
 [Author walkthrough](../web-authoring.md#review-an-ai-interpretation) · [Request controls](provider-requests.md#release-and-response) · [Interpretation code](../../../web/interpret.mjs) · [Revision rules](discovered-revisions.md)

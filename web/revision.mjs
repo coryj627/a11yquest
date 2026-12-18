@@ -44,6 +44,13 @@ export function revise(parent, request) {
     valid(text.trim() === text && text.length && !/\b(?:then|also|never|instead|stop|do not|and)\b|[.!?;\n]/i.test(text));
     return text;
   }
+  let stop = original.stop;
+  function replaceStop(next) {
+    const index = tasks.findIndex(line => line.includes(stop));
+    valid(stop && index >= 0 && tasks.join('\n').split(stop).length === 2);
+    tasks[index] = tasks[index].replace(stop, () => next);
+    stop = next;
+  }
   const intentFor = step => expected.find(a => a.path === step.path);
   function changeLink(step, title) {
     const intent = intentFor(step);
@@ -53,6 +60,13 @@ export function revise(parent, request) {
     const offset = wording.toLowerCase().lastIndexOf(intent.name.toLowerCase());
     valid(offset >= 0);
     replace(intent, wording.slice(0, offset) + name + wording.slice(offset + intent.name.length));
+    // Only a literal bound to the full original link name may move with it.
+    // Reparse below to catch any change in the meaning of the stopping rule.
+    if (intent.heading) {
+      valid(same(intent.heading, intent.name) && stop.split(intent.heading).length === 2);
+      replaceStop(stop.replace(intent.heading, () => name));
+      intent.heading = name;
+    }
     intent.name = name;
     changes.set(step.path, 'target');
     // A separate line repeating the old heading must be re-confirmed too.
@@ -68,19 +82,16 @@ export function revise(parent, request) {
   const select = /^(?:choose|select) (.+?) instead$/i.exec(phrase);
   const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
   const section = /^expand (.+?) instead and (stop when (?:the )?(.+?) appears?)$/i.exec(phrase);
-  let stop = original.stop;
   if (section) {
     const target = plan.steps.at(-1);
-    valid(target.check === 'reveal' && stop && tasks.filter(line => line.includes(stop)).length === 1);
+    valid(target.check === 'reveal');
     const intent = intentFor(target);
     const name = value(section[1]);
     valid(!same(intent.name, name));
     replace(intent, 'Expand ' + name);
     intent.name = name;
     intent.subject = value(section[3]);
-    const index = tasks.findIndex(line => line.includes(stop));
-    tasks[index] = tasks[index].replace(stop, () => section[2]);
-    stop = section[2];
+    replaceStop(section[2]);
     changes.set(target.path, 'section');
   } else if (search) {
     const input = only(s => s.input === 'fill' && intentFor(s).kind === 'query');
