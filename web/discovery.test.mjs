@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempDisposableSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import { mkdtempDisposableSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -22,6 +25,39 @@ const permit = async app => {
   const { token, url } = await preview(app);
   return { token, url };
 };
+
+test('operator configuration selects the guest policy before a visit without a client override', async t => {
+  for (const guestMode of [undefined, 'interactive', 'restricted']) {
+    const root = folder(t);
+    const config = join(root, 'sites.json');
+    writeFileSync(config, JSON.stringify({ guestMode }));
+    const child = spawn(process.execPath, ['server.mjs'], {
+      cwd: import.meta.dirname, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'],
+      env: { A11YQUEST_HOME: root, A11YQUEST_SITES: config, SystemRoot: process.env.SystemRoot },
+    });
+    const lines = createInterface({ input: child.stdout });
+    try {
+      const iterator = lines[Symbol.asyncIterator]();
+      await iterator.next(); // The first line is a privacy reminder.
+      const { origin, hash } = new URL((await iterator.next()).value);
+      const response = await fetch(origin + '/api/explorepreview', {
+        method: 'POST', headers: { origin, 'x-workspace': hash.slice(1), 'content-type': 'application/json' },
+        body: JSON.stringify({ url: start, brief: 'Focus on Trails' }),
+      });
+      assert.equal(response.status, 200);
+      const review = await response.json();
+      assert.equal(review.interactive, guestMode === 'restricted' ? undefined : true);
+      assert.equal(review.problem, guestMode === 'restricted' ? 'interaction' : undefined);
+    } finally {
+      lines.close();
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit');
+        child.kill();
+        await exited;
+      }
+    }
+  }
+});
 
 test('address review is local, explicit and separate from accounts, study and replay', async t => {
   const net = transport(t.mock);

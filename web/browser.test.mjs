@@ -122,10 +122,10 @@ test('keyboard authoring, real execution, revision, history and download at narr
   assert.deepEqual(errors, []);
 });
 
-async function authoringPage(t, options, guestMode = 'restricted') {
+async function authoringPage(t, options, host = { guestMode: 'restricted' }) {
   const folder = mkdtempDisposableSync(join(tmpdir(), 'web-author-'));
   t.after(() => folder.remove());
-  const { server, url } = await serve(folder.path, { guestMode });
+  const { server, url } = await serve(folder.path, host);
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -388,9 +388,9 @@ async function reader(page) {
   }, until);
 }
 
-async function guestEditor(t, saves = 0, mode) {
+async function guestEditor(t, saves = 0, host) {
   const net = transport(t.mock);
-  const page = await authoringPage(t, { viewport: { width: 320, height: 200 }, forcedColors: 'active' }, mode);
+  const page = await authoringPage(t, { viewport: { width: 320, height: 200 }, forcedColors: 'active' }, host);
   page.setDefaultTimeout(4000);
   const errors = [], requests = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -421,8 +421,8 @@ async function guestEditor(t, saves = 0, mode) {
   return { net, page, key, button, brief, input, press, heading };
 }
 
-test('keyboard and Virtual review the entire interactive visit before a single permission', async t => {
-  const { net, page, brief, input, press, heading, button } = await guestEditor(t, 1, 'interactive');
+test('keyboard and Virtual review the default interactive visit before a single permission', async t => {
+  const { net, page, brief, input, press, heading, button } = await guestEditor(t, 1, {});
   const read = await reader(page);
   net.body = '<nav><button type="button" onfocus="panel.hidden=false">Trails</button></nav>' +
     '<label hidden id="panel"><input type="checkbox">Accessible</label>';
