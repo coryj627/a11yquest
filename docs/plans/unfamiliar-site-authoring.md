@@ -55,6 +55,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#91](https://github.com/coryj627/a11yquest/issues/91) | Require a [structured check or clarification](specs/ai-context.md#structured-link-stops) for a stated public link stop. Preserve the approved check on edits. | #55 findings, #88 |
 | [#94](https://github.com/coryj627/a11yquest/issues/94) | [Check the original phrase](specs/ai-context.md#checking-the-original-phrase) for a single page arrival. Preserve stronger requirements, permissions and independent browser checks. | #55 findings, #91 |
 | [#98](https://github.com/coryj627/a11yquest/issues/98) | [Explain an unstable read](specs/guest-observations.md#diagnosing-an-unstable-read) privately. Compare exact target lookup with the alternatives needed to review a public link. | #49, #55 findings |
+| [#103](https://github.com/coryj627/a11yquest/issues/103) | [Identify the transition check](specs/observed-interactions.md#diagnosing-an-interrupted-transition) that failed after dispatch. Keep the cause private and the first interruption intact. | #55 findings, #98 |
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 

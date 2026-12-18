@@ -195,6 +195,9 @@ export function exploration(root, { address, open, environment, simulateCart, on
       const { step } = display;
       const intent = current();
       let phase, before, after, checked, reason, pin;
+      // Only the private after receipt can carry a failing stage. Keep
+      // exception strings, selectors and browser logs out of the record.
+      const transition = { stage: 'dispatch' };
       const mark = name => {
         if (name === 'dispatch') {
           if (Date.now() >= until) stop('expired');
@@ -237,12 +240,17 @@ export function exploration(root, { address, open, environment, simulateCart, on
             await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, step, observation: before });
             await dispatch(browser, step, steps.at(-1), signal, mark, before);
-            after = await verifyTransition(browser, step, options, pin);
+            after = await verifyTransition(browser, step, options, pin, transition);
+            transition.stage = after.status === 'observed' ? 'confirmation' : 'observation';
             checked = confirmedStep(before, after, step, intent, parent);
-            if (revision && !revision.matches(checked, true)) reason = 'unrelated';
+            if (revision) {
+              transition.stage = 'revision';
+              if (!revision.matches(checked, true)) reason = 'unrelated';
+            }
           }
         }
       } catch (error) {
+        if (error.name === 'TimeoutError') transition.timedOut = true;
         if (error.message === 'ambiguousOutcome') {
           reason = 'ambiguousOutcome';
           alternatives = error.alternatives;
@@ -256,7 +264,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
       }
       reason = cause ?? (Date.now() >= until ? 'expired' : browserMs >= limits.browserMs ? 'timeout' : reason);
       if (step && phase) {
-        try { record(step.path + '-after', { permission, step, phase, observation: after, reason }); }
+        try { record(step.path + '-after', { permission, step, phase, observation: after, reason, ...(reason && { transition }) }); }
         catch { reason ??= 'storage'; }
       }
       if (reason) return finish(reason, Boolean(phase || (display.status === 'start' && counts.requests)));

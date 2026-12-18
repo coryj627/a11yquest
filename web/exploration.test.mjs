@@ -726,6 +726,52 @@ test('cancelling an in-flight navigation keeps the first interruption and never 
   assert.deepEqual(net.requests, ['/', '/article']);
 });
 
+test('private receipts distinguish heading wait, observation and confirmation without authorizing a retry', async t => {
+  const net = transport(t.mock);
+  const root = folder(t);
+  const app = workspace(root, { allowDiscovery: true });
+  t.after(app.close);
+  for (const [html, diagnostic] of [
+    ['<p>Private diagnostic canary</p>', { stage: 'heading', timedOut: true }],
+    ['<h1>Article</h1><h1>Another</h1>', { stage: 'heading' }],
+    ['<h1>Article</h1>' + '<button>More</button>'.repeat(129), { stage: 'observation' }],
+    ['<h1>Other</h1>', { stage: 'confirmation' }],
+    ['<h1>Article</h1>', undefined],
+  ]) {
+    net.article = html;
+    const count = net.requests.length;
+    const first = await allow(app, await app('explorepreview', draft));
+    const result = await allow(app, first);
+    const dir = join(root, 'exploration-' + result.id);
+    const receipt = phase => JSON.parse(readFileSync(join(dir, first.step.path + '-' + phase + '.json')));
+    const after = receipt('after');
+    assert.equal(after.permission, receipt('sent').permission);
+    assert.equal(after.phase, 'sent');
+    assert.deepEqual(after.transition, diagnostic);
+    assert.doesNotMatch(JSON.stringify(result), /transition|timedOut|diagnostic canary/);
+    if (diagnostic) {
+      assert.equal(result.reason, 'unconfirmed');
+      assert.equal(result.uncertain, true);
+      assert.equal(result.approve, undefined);
+      assert.deepEqual(result.confirmed, []);
+    } else assert.equal(result.status, 'complete');
+    await assert.rejects(allow(app, first));
+    assert.deepEqual(net.requests.slice(count), ['/', '/article']);
+  }
+});
+
+test('a failed URL wait preserves the first send and keeps error details private', async t => {
+  const { root, app, page, first, requests } = await local(t, 'L1-link');
+  t.mock.method(page, 'waitForURL', async () => { throw new Error('private URL wait details'); });
+  const result = await allow(app, first);
+  assert.equal(result.reason, 'unconfirmed');
+  const dir = join(root, 'exploration-' + result.id);
+  const record = readFileSync(join(dir, first.step.path + '-after.json'), 'utf8');
+  assert.deepEqual(JSON.parse(record).transition, { stage: 'url' });
+  assert.doesNotMatch(record + JSON.stringify(result), /private URL wait details/);
+  assert.equal(requests.length, 2);
+});
+
 test('the same destination with a contradictory heading cannot confirm an action', async t => {
   const net = transport(t.mock);
   net.body = '<h1>Home</h1><a href="/pools">Tide pools</a>';
