@@ -50,6 +50,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#76](https://github.com/coryj627/a11yquest/issues/76) | Distinguish provider and edit validation failures using [fixed rejection reasons](specs/provider-requests.md#rejection-reasons) without keeping private response text. | #55 findings |
 | [#77](https://github.com/coryj627/a11yquest/issues/77) | Preserve the requested change and unaffected steps through an [AI-assisted revision](specs/ai-context.md#reviewing-an-edit). | #55 findings, #76 |
 | [#78](https://github.com/coryj627/a11yquest/issues/78) | Interpret [arrival and main heading checks](specs/observed-interactions.md#stop-on-arrival) and preserve restrictions through revision and independent replay. | #55 findings |
+| [#88](https://github.com/coryj627/a11yquest/issues/88) | Verify a [structured stopping condition](specs/ai-context.md#structured-link-stops) against the observed link destination and heading. | #55 findings, #78 |
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 

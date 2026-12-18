@@ -38,6 +38,8 @@ The [interpreter](../../../web/intent.mjs) distinguishes three requests. Each ch
 | Stop when the heading matches the link name. | The heading matches the selected link’s full accessible name. “Atlas” alone cannot satisfy “Read Atlas”. |
 | Stop when the main heading reads “Winter catalog”. | The full name must agree with the requested link before a visit and match the observed heading on arrival. |
 
+A [model-proposed link stop](ai-context.md#structured-link-stops) goes through these same checks. Until the selected link opens its destination and the browser observes the heading, the result is unconfirmed.
+
 The host ignores case and extra spaces when comparing names during exploration. An absent, conflicting or incomplete name cannot stand in for the requested one. The [editor](../../../web/revision.mjs) updates a named heading with a replacement link only when the old heading repeats the full link name unambiguously. It checks the revised brief again and preserves every prohibition. The author sees the new wording before visiting and the observed difference before saving. Replay checks the saved heading.
 
 The browser can verify a navigation but cannot tell whether a prohibition names a control or limits actions after arrival. The host interprets the whole clause against the preceding link. It retains the author's words in private review and the prohibited action under “Never do these actions”. A suggestion must account for the restriction. An unclear scope such as “Never click anything”, a conditional exception, a button in place of the final link or a later action stops review. Choose **Edit brief** to return to the affected line. Keep every restriction you need.

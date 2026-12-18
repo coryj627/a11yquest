@@ -438,3 +438,105 @@ test('matching the link name is stricter than recognizing its subject and follow
   assert.equal(confirmsHeading('Read atlas', intent, step), false);
   assert.equal(confirmsHeading('Read maps heading', intent, step), false);
 });
+
+test('structured stops bind unfamiliar wording to the final link without inventing a heading', () => {
+  const link = part('link', 'Follow Read atlas', 'Read atlas');
+  const rule = part('forbid', 'Never interact with that page');
+  for (const [stop, endpoint, exact] of [
+    [part('stopAtPage', "Once I land on the linked page I'm done"), 'page', false],
+    [part('stopAtHeading', 'Finish with the main heading of that page in view'), 'heading', false],
+    [part('stopAtHeading', 'I’m all set once I can spot the new page’s H1'), 'heading', false],
+    [part('stopAtPage', 'Wrap things up as soon as the destination page appears'), 'page', false],
+    [part('stopAtLinkHeading', 'End with a heading identical to the link text'), 'heading', true],
+    [part('stopAtNamedHeading', 'Finish with “Read atlas” as the main heading', 'Read atlas'), 'heading', true],
+  ]) {
+    const parts = [link, stop, rule];
+    const tasks = parts.map(p => p.source);
+    const local = requirements(tasks.join('\n'));
+    assert.ok(local.problem || !local.stop);
+    const result = interpret(tasks, { parts }, 'Public');
+    assert.ok(result.brief, JSON.stringify(result));
+    assert.equal(result.parts[1].source, stop.source);
+    const route = requirements(result.brief);
+    assert.equal(route.problem, undefined);
+    assert.equal(route.actions.length, 1);
+    assert.deepEqual(route.forbid, ['Interact with that page']);
+    const [intent] = route.actions;
+    assert.equal(intent.endpoint, endpoint);
+    const step = { check: 'destination', control: { name: 'Read atlas' } };
+    assert.equal(confirmsHeading('Read atlas', intent, step), true);
+    assert.equal(confirmsHeading('Atlas', intent, step), !exact);
+    assert.equal(confirmsHeading('Maps', intent, step), false);
+    const parent = approved(route.tasks, [['Read atlas', 'click', 'destination', undefined, 'link', 'text']]);
+    const edit = part('link', 'Open Read maps instead', 'Read maps');
+    const changed = interpret([edit.source], { parts: [edit] }, 'Public', parent);
+    const next = requirements(changed.revised.join('\n'));
+    assert.deepEqual(next.forbid, route.forbid);
+    assert.deepEqual(next.actions[0], { ...intent, name: 'Read maps', wording: 'Follow Read maps link',
+      ...(intent.heading && { heading: 'Read maps' }) });
+  }
+});
+
+test('structured checks preserve recognized arrival wording and cannot relax a known heading', () => {
+  const link = part('link', 'Follow Read atlas link', 'Read atlas');
+  const suggest = stop => interpret([link.source, stop.source], { parts: [link, stop] }, 'Public');
+  for (const stop of [part('stopAtPage', 'Stop when it opens'),
+    part('stopAtHeading', 'Stop when the main heading appears on the next page'),
+    part('stopAtNamedHeading', 'Stop when the main heading reads Read atlas', 'Read atlas'),
+    part('stopAtLinkHeading', 'Stop when the heading matches the link name')]) {
+    const result = suggest(stop);
+    assert.ok(result.brief, stop.source);
+    assert.deepEqual(requirements(result.brief).actions, requirements(link.source + '\n' + stop.source).actions);
+  }
+  for (const stop of [part('stopAtPage', 'Stop when the heading matches the link name'),
+    part('stopAtHeading', 'Stop at the heading for Read atlas'),
+    part('stopAtHeading', 'Stop when the heading for Maps on the linked page appears')]) {
+    assert.equal(suggest(stop).question?.source, stop.source);
+  }
+});
+
+test('a structured check cannot hide a name, another result, an action or a restriction', () => {
+  const link = part('link', 'Follow Read atlas', 'Read atlas');
+  for (const stop of [
+    part('stopAtHeading', 'Stop when the main heading reads “Read atlas”'),
+    part('stopAtHeading', 'Finish with “Maps” as the main heading'),
+    part('stopAtNamedHeading', 'Finish with the Read atlas supplement heading in view', 'Read atlas'),
+    part('stopAtNamedHeading', 'End at the Maps heading', 'Maps'),
+    part('stopAtPage', 'Stop when the heading matches the link name'),
+    part('stopAtHeading', 'End with the heading matching the full link name'),
+    part('stopAtLinkHeading', 'Stop when its main heading appears'),
+    part('stopAtHeading', 'Stop at the second heading'),
+    part('stopAtHeading', 'Finish with the main heading and price in view'),
+    part('stopAtPage', 'Stop before the page loads'),
+    part('stopAtPage', 'Stop on the page unless an alert appears'),
+    part('stopAtHeading', 'Stop when the heading appears or the dialog closes'),
+    part('stopAtHeading', 'When the heading appears click More'),
+    part('stopAtHeading', 'Never interact with the heading'),
+    part('stopAtHeading', 'Stop when the Spring catalog heading appears'),
+    part('stopAtHeading', 'Stop when the heading is Read atlas'),
+    part('stopAtHeading', 'Stop when the main heading is Maps'),
+    part('stopAtPage', 'Stop on the Read atlas page'),
+    part('stopAtPage', 'Stop on the Maps page'),
+    part('stopAtHeading', 'Stop at the heading for the spring schedule'),
+    part('stopAtHeading', 'Stop with the heading for Maps in view'),
+    part('stopAtPage', 'Stop when the dialog opens on the page'),
+    part('stopAtHeading', 'Stop when the main heading disappears'),
+    part('stopAtLinkHeading', 'End when the heading partially matches the link text'),
+    part('stopAtPage', 'Stop somewhere'),
+  ]) {
+    const result = interpret([link.source, stop.source], { parts: [link, stop] }, 'Public');
+    assert.equal(result.brief, undefined, stop.source);
+    assert.equal(result.question?.source, stop.source, stop.source);
+  }
+  const stop = part('stopAtHeading', 'Finish with the main heading in view');
+  const parent = approved([link.source], [['Read atlas', 'click', 'destination', undefined, 'link', 'text']]);
+  assert.throws(() => interpret([stop.source], { parts: [stop] }, 'Public', parent));
+  for (const parts of [[stop, link], [link, stop, link], [link, stop, stop],
+    [part('button', 'Click Details button', 'Details'), stop]]) {
+    assert.equal(interpret(parts.map(p => p.source), { parts }, 'Local').brief, undefined);
+  }
+  for (const invalid of [{ ...stop, selector: 'h1' }, { ...stop, kind: 'stopAtSelector' },
+    { ...stop, target: 'heading' }, { ...stop, value: 'in view' }, { ...stop, kind: 'stopAtNamedHeading' }]) {
+    assert.throws(() => interpret([link.source, stop.source], { parts: [link, invalid] }, 'Public'));
+  }
+});

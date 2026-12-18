@@ -67,7 +67,7 @@ function clause(line) {
 
 // Arrival always requires the selected link, its URL and an identifying
 // heading. A named heading narrows the check, never replaces link identity.
-function linkEndpoint(stop, name) {
+export function linkEndpoint(stop, name) {
   const timing = /^stop (?:when|once|after|as soon as) (.+)$/i.exec(stop)?.[1] ?? '';
   const place = /^stop (?:on|at) (.+)$/i.exec(stop)?.[1];
   const seen = /^(?:you|I) (?:can )?(?:see|reach) (.+)$/i.exec(timing)?.[1];
