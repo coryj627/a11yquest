@@ -134,7 +134,45 @@ function indexTree(tree, target, heading) {
   return { headings, groups };
 }
 
-async function inspect(page, { target, heading, linkName }, samples, signal) {
+// Item names identify replay scopes, never the list itself. Intersect the
+// actual parents and keep the browser node only for this guest session.
+async function sameList(page, edit, from, item, groups) {
+  const { prior } = edit;
+  const next = item.within.at(-1);
+  if (next?.role !== 'listitem' || !next.name || next.name === prior.within.name ||
+      item.disabled || item.method !== 'click' || item.presentation !== prior.presentation ||
+      !item.destination || item.destination === prior.url) return false;
+  const original = [...groups.values()].filter(({ item }) =>
+    item.role === 'link' && item.name === prior.control.name);
+  if (original.length !== 1 || original[0].count !== 1 ||
+      !isDeepStrictEqual(original[0].item.within.at(-1), prior.within)) return false;
+
+  const to = byRole(page, next);
+  if (await to.count() !== 1 || !await to.isVisible()) return false;
+  const list = from.locator('..').and(to.locator('..')).and(page.getByRole('list'));
+  if (await list.count() !== 1 || !await list.isVisible()) return false;
+  const nested = byRole(from.getByRole('list'), prior.control).or(byRole(to.getByRole('list'), item));
+  if (await nested.count()) return false;
+  const source = byRole(from, prior.control);
+  const links = await source.evaluateAll(details, { samples: [], exclude: [] });
+  const [old] = links;
+  if (links.length !== 1 || old.disabled || old.method !== prior.input ||
+      old.destination !== prior.url || old.presentation !== prior.presentation ||
+      !await source.isVisible() || await byRole(to, item).count() !== 1) return false;
+  edit.list ??= await list.elementHandle({ timeout: 3000 });
+  return list.evaluate((node, reviewed) => {
+    if (node !== reviewed) return false;
+    // ARIA ownership can override DOM ancestry without changing role locators.
+    for (const owner of document.querySelectorAll('[aria-owns]')) {
+      for (const id of owner.getAttribute('aria-owns').split(/\s+/)) {
+        if (node.contains(document.getElementById(id))) return false;
+      }
+    }
+    return true;
+  }, edit.list, { timeout: 3000 });
+}
+
+async function inspect(page, { target, heading, linkName }, samples, signal, listEdit) {
   const url = page.url();
   const origin = new URL(url).origin;
   const dialogs = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ visible: true });
@@ -180,6 +218,16 @@ async function inspect(page, { target, heading, linkName }, samples, signal) {
       controls.push(control);
     }
   }
+  if (listEdit && !count && url === listEdit.start) {
+    // A duplicate could otherwise impersonate an unchanged item by name.
+    const from = byRole(page, listEdit.prior.within);
+    if (await from.count() !== 1 || !await from.isVisible()) return { state, status: 'unsupported' };
+    const matches = controls.filter(item => item.role === 'link' && item.name &&
+      matchesName(item.name, listEdit.name, true));
+    if (matches.length === 1 && await sameList(page, listEdit, from, matches[0], groups)) {
+      matches[0].sameListAs = listEdit.prior.within;
+    }
+  }
   const tag = await page.evaluate(() => document.activeElement?.localName);
   const focus = { tag: ['body', 'html', 'a', 'button', 'select', 'input', 'textarea', 'dialog'].includes(tag) ? tag : 'other' };
   const active = controls.findIndex(item => item.focused);
@@ -198,7 +246,7 @@ async function inspect(page, { target, heading, linkName }, samples, signal) {
 
 // A confirmation read must agree on the relevant evidence. Waiting is
 // optional and only for an explicit, initially absent role or heading.
-export async function observe(page, { visit, target, heading, linkName, samples = [], waitMs = 0, signal }) {
+export async function observe(page, { visit, target, heading, linkName, samples = [], waitMs = 0, signal, listEdit }) {
   const start = performance.now();
   const id = randomUUID();
   text(visit);
@@ -221,7 +269,7 @@ export async function observe(page, { visit, target, heading, linkName, samples 
   const question = structuredClone({ target, heading, linkName });
   screen([question, samples]);
   const reasons = ['inspect'];
-  const read = () => inspect(page, question, samples, signal);
+  const read = () => inspect(page, question, samples, signal, listEdit);
   signal?.throwIfAborted();
   let current = await read();
   const expected = heading && !current.state.headings.length ? { role: 'heading', name: heading } : target;

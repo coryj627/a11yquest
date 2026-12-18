@@ -80,6 +80,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#105 — Verify a sole lower-level heading on arrival](https://github.com/coryj627/a11yquest/issues/105) · [Eligibility and replay](specs/observed-interactions.md#one-identifying-heading-on-arrival)
 - [#107 — Preserve the named scope of a public link](https://github.com/coryj627/a11yquest/issues/107) · [Approval and replay](specs/discovered-replay.md#named-scope-of-a-public-link)
 - [#110 — Review a link choice against the approved journey](https://github.com/coryj627/a11yquest/issues/110) · [Choice and stopping rule](specs/discovered-revisions.md#choosing-a-different-link)
+- [#113 — Verify a replacement link in the same list](https://github.com/coryj627/a11yquest/issues/113) · [Browser evidence and approval](specs/discovered-revisions.md#another-item-in-the-same-list)
 
 ## Earlier research
 
