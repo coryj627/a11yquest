@@ -6,7 +6,7 @@ import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
-import { capability, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { capability, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep, dispatch, observeEffect, verifyTransition } from './interaction.mjs';
 import { actionText } from './guided.js';
 
@@ -45,6 +45,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
     const controller = new AbortController();
     const { signal } = controller;
     const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
+    const soleHeading = permitsSoleHeading(route, environment);
     const [only] = route.actions;
     if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link') {
       options.linkName = only.name;
@@ -166,7 +167,7 @@ export function exploration(root, { address, open, environment, simulateCart, on
         return offer({ status: 'question', question, page: decision.url, pageName, scope, wording: intent.wording,
           choices: choices.map(step => ({ choice: randomUUID(), step })) }, decision);
       }
-      return offer({ status: 'review', step, scope, page: decision.url, pageName }, decision);
+      return offer({ status: 'review', step, scope, page: decision.url, pageName, soleHeading }, decision);
     }
 
     async function handle(action, data, disconnect) {
@@ -240,9 +241,9 @@ export function exploration(root, { address, open, environment, simulateCart, on
             await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, step, observation: before });
             await dispatch(browser, step, steps.at(-1), signal, mark, before);
-            after = await verifyTransition(browser, step, options, pin, transition);
+            after = await verifyTransition(browser, step, options, pin, transition, soleHeading);
             transition.stage = after.status === 'observed' ? 'confirmation' : 'observation';
-            checked = confirmedStep(before, after, step, intent, parent);
+            checked = confirmedStep(before, after, step, intent, parent, soleHeading);
             if (revision) {
               transition.stage = 'revision';
               if (!revision.matches(checked, true)) reason = 'unrelated';

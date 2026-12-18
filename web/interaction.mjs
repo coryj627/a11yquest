@@ -3,7 +3,7 @@ import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { sampleEffect, verifyEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
-import { discoveredTarget, prepareAction } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
+import { discoveredTarget, prepareAction, soleHeadingMatches } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 
 const timeout = 3000;
 function locate(page, step) {
@@ -56,7 +56,7 @@ export async function dispatch({ page, guard }, step, previous, signal, record, 
   } finally { await action.dispose(); }
 }
 
-export async function verifyTransition({ page, guard }, step, options, pin, transition) {
+export async function verifyTransition({ page, guard }, step, options, pin, transition, soleHeading) {
   if (step.url) {
     transition.stage = 'url';
     await page.waitForURL(url => url.href === step.url, { timeout });
@@ -73,7 +73,9 @@ export async function verifyTransition({ page, guard }, step, options, pin, tran
     await page.getByRole('heading', { name: /\bcart\b.*\d/i }).first().waitFor({ state: 'visible', timeout });
   } else if (step.check === 'home' || step.check === 'results' || step.check === 'destination') {
     transition.stage = 'heading';
-    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible', timeout });
+    const main = page.getByRole('heading', { level: 1 });
+    const required = soleHeading && await main.count() === 0 ? page.getByRole('heading') : main;
+    await required.waitFor({ state: 'visible', timeout });
   } else if (step.shows) {
     await byRole(page, step.shows).waitFor({ state: 'visible', timeout });
   } else if (step.hides) {
@@ -86,12 +88,17 @@ export async function verifyTransition({ page, guard }, step, options, pin, tran
   transition.stage = 'observation';
   const after = await observe(page, options);
   await observeEffect(page, step, after, true, pin);
+  if (soleHeading && after.status === 'observed' && !heading(after.browserState.value).length) {
+    transition.stage = 'confirmation';
+    const [candidate] = after.browserState.value.headings;
+    after.soleHeadingVerified = await soleHeadingMatches(page, step.control.name, candidate?.level);
+  }
   transition.stage = 'guard';
   guard.confirm();
   return after;
 }
 
-export function confirmedStep(before, after, step, intent, parent) {
+export function confirmedStep(before, after, step, intent, parent, soleHeading) {
   requireEvidence(after.status === 'observed');
   const start = before.browserState.value;
   const state = after.browserState.value;
@@ -111,6 +118,16 @@ export function confirmedStep(before, after, step, intent, parent) {
   }
   if (step.check === 'results' || step.check === 'destination') {
     const headings = heading(state);
+    if (soleHeading && !headings.length) {
+      const [candidate] = state.headings;
+      requireEvidence(after.soleHeadingVerified === true && step.check === 'destination' &&
+        state.url === step.url && state.url !== start.url &&
+        state.scope.role === 'page' && state.headings.length === 1 &&
+        candidate.name === step.control.name && Number.isInteger(candidate.level) &&
+        candidate.level >= 2 && candidate.level <= 6 &&
+        !start.headings.some(h => h.name === candidate.name && h.level === candidate.level));
+      return { ...step, shows: identity(candidate), headingLevel: candidate.level };
+    }
     requireEvidence(state.scope.role === 'page' && headings.length === 1 && headings[0].name &&
       confirmsHeading(headings[0].name, intent, step));
     if (step.url) requireEvidence(step.url === state.url && state.url !== start.url);

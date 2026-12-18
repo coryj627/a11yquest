@@ -1133,8 +1133,10 @@ for (const [kind, source] of [
     assert.deepEqual(net.requests.slice(before), ['/']);
     const result = await allow(link);
     assert.deepEqual(net.requests.slice(before), ['/', '/article']);
-    if (html === '<h1>Read article</h1>' || (kind === 'stopAtPage' && html === '<h1>Article</h1>')) {
+    const lower = kind === 'stopAtPage' && html === '<h2>Read article</h2>';
+    if (lower || html === '<h1>Read article</h1>' || (kind === 'stopAtPage' && html === '<h1>Article</h1>')) {
       assert.equal(result.status, 'complete');
+      assert.equal(result.confirmed[0].headingLevel, lower ? 2 : undefined);
       assert.equal(result.confirmed[0].shows.name, html === '<h1>Article</h1>' ? 'Article' : 'Read article');
       assert.ok(result.approve);
     } else {

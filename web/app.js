@@ -347,7 +347,9 @@ function interpretationReview(draft, result, display, back) {
   for (const part of parts) {
     const item = el('li');
     item.append(el('strong', part.wording), el('p', 'Line ' + part.line + ' — “' + part.source + '”', 'hint'));
-    if (part.kind === 'stopAtPage' || part.kind === 'stopAtHeading') {
+    if (part.kind === 'stopAtPage') {
+      item.append(el('p', 'Check the destination and its identifying heading. Review the exact check before following the link.'));
+    } else if (part.kind === 'stopAtHeading') {
       item.append(el('p', 'The linked page must have one visible main heading that identifies it.'));
     }
     if (part.reason) item.append(el('p', part.reason));
@@ -647,8 +649,9 @@ function explore(draft, interpretation) {
     if (step.url) action.append(el('p', step.url));
     const intent = state.remaining[0];
     const heading = intent.matchLink ? step.control.name : intent.heading;
-    action.append(el('p', 'Expected result — ' + (heading
-      ? 'The linked page opens with the main heading “' + heading + '”.' : checkText(step))));
+    const expected = heading ? 'The linked page opens with the main heading “' + heading + '”.' : checkText(step);
+    action.append(el('p', 'Expected result — ' + expected));
+    if (state.soleHeading) action.append(el('p', 'If there is no level-one heading, the page must have just one heading in its content. It must match the link name exactly.'));
     work.append(action, el('p', 'Allow only this action once. The site may record it. Edit brief ends the visit.'));
     history(state);
     actions(button('Edit brief', () => leave(state, true)), button('Stop exploring', () => leave(state)),

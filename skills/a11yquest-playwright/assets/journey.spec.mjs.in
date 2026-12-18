@@ -276,7 +276,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* standard */          const result = byRole(page, step.shows ?? step.hides);
 /* existing *//* discovered */          const result = step.shows?.role === 'heading'
 /* outcomes */          const result = !step.effect && step.shows?.role === 'heading'
-/* discovered */            ? page.getByRole('heading', { level: 1, name: step.shows.name, exact: true })
+/* regular *//* discovered */            ? page.getByRole('heading', { level: 1, name: step.shows.name, exact: true })
+/* sole */            ? page.getByRole('heading', { level: step.headingLevel, name: step.shows.name, exact: true })
 /* discovered */            : byRole(page, step.shows ?? step.hides);
           if (step.shows) expect(await result.isVisible()).toBe(false);
           else await expect(result).toBeVisible();
@@ -306,7 +307,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
           await effect();
 /* outcomes */          if (step.effect) await replayEffect(page, step, byRole, true, pin);
 /* outcomes */          else await verifyDiscovered(page, target, step, byRole, expect);
-/* existing *//* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
+/* regular *//* existing *//* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
+/* sole */          expect(await soleHeadingMatches(page, step.shows.name, step.headingLevel)).toBe(true);
           await verifyAccount();
           await expect(page).toHaveURL(expectedURL);
         });

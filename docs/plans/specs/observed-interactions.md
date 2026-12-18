@@ -46,10 +46,11 @@ On a synthetic page with 43 links, both approaches offered the same three choice
 
 For [#78](https://github.com/coryj627/a11yquest/issues/78), an author can write “Open Winter catalog. Stop when the linked page opens. Do not interact with anything on that page.” The restriction alone can also end the journey after the link. Name the link before the restriction. To change just the destination, ask “Open Summer catalog instead.” Review the new destination before allowing the visit and link separately.
 
-The [interpreter](../../../web/intent.mjs) distinguishes three requests. Each checks the final link and its exact destination. None adds a second action.
+The [interpreter](../../../web/intent.mjs) distinguishes four requests. Each checks the final link and its exact destination. None adds a second action.
 
 | Stopping instruction | Required evidence |
 | --- | --- |
+| Stop when the linked page opens. | Check the destination and identifying heading under the [arrival rule](#one-identifying-heading-on-arrival). |
 | Stop when its main heading appears. | The heading identifies the destination. For example, a link called “Read Atlas” can lead to “Atlas”. |
 | Stop when the heading matches the link name. | The heading matches the selected link’s full accessible name. “Atlas” alone cannot satisfy “Read Atlas”. |
 | Stop when the main heading reads “Atlas archive”. | The selected link can have a different name. Its destination must show the complete quoted heading. |
@@ -60,9 +61,23 @@ Use straight or curly double quotes to specify a heading that differs from the l
 
 The browser can verify a navigation but cannot tell whether a prohibition names a control or limits actions after arrival. The host interprets the whole clause against the preceding link. It retains the author's words in private review and the prohibited action under “Never do these actions”. A suggestion must account for the restriction. An unclear scope such as “Never click anything”, a conditional exception, a button in place of the final link or a later action stops review. Choose **Edit brief** to return to the affected line. Keep every restriction you need.
 
-The last action must follow the chosen link to its exact different address and verify a single visible, identifying level-one heading. Do not use a control at the destination. A missing, ambiguous or unrelated heading leaves the result unconfirmed. A separate line repeating a result still needs [confirmation](guided-discovery.md). The public guest policy stays in force.
+The last action must follow the chosen link to its exact different address and verify the required visible heading. Explicit heading requests always require a unique level-one heading. Do not use a control at the destination. A missing, ambiguous or unrelated heading leaves the result unconfirmed. A separate line repeating a result still needs [confirmation](guided-discovery.md). The public guest policy stays in force.
 
 Saving binds the final step and prohibitions in `journey.stop`. The revised journey, reader handoff, exported definition, replay plan and ZIP instructions keep the same boundary. The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) checks that the stop identifies the last step and that a destination-only journey ends with a verified link. Replay needs its own permission and repeats the link and heading checks.
+
+### One identifying heading on arrival
+
+For [#105](https://github.com/coryj627/a11yquest/issues/105), a request such as “Follow Atlas. Stop when the linked page opens.” asks to identify a destination. An author can make a stronger request such as “Follow Atlas. Stop when its main heading appears.” The editor explains the applicable check before the click.
+
+Use the following rule only for a public journey with one link action and an explicit stop on page arrival. A prohibition on further interaction alone does not enable it. Requests for a heading, a named result, a content type or additional actions keep their existing checks. The model cannot supply a level or waive a check.
+
+1. Follow the selected link under fresh permission. Verify its exact, different same-origin destination and obtain two consistent reads of the page. If any level-one heading is present, require exactly one and check its identity under the existing rules. A matching subheading never overrides a conflict.
+2. Only when no level-one heading is present, require exactly one accessible heading on the page. It must be visible, at level 2 through 6, and match the full observed link name exactly. The same heading at the same level on the starting page cannot establish a new result.
+3. Reject dialogs, frames, multiple main regions and headings inside navigation, banners, complementary content or the page footer. If there is a main region, the heading must be inside it. Never choose a heading by position.
+4. Show the observed name and level for review. Reconstruct the decision from the saved evidence. Keep the level with that revision’s check, reader handoff and generated Playwright. A changed target needs a fresh visit, review and approval. A lower heading does not become a level-one cue for a screen reader.
+5. Replay verifies the reviewed address, exact name, level, uniqueness and content scope independently. A change requires new review. Existing level-one scripts retain their bytes and acceptance rules.
+
+Playwright supplies heading roles, levels, visibility and landmark locators. The [shared check](../../../skills/a11yquest-playwright/scripts/discovered.mjs) combines them because matching one name alone could hide a competing heading or accept a navigation label. [Simulated site tests](../../../web/discovered.test.mjs) cover conflicting pages, level changes on revision and replay, refusal of modified saved evidence and the independent ZIP. [Provider tests](../../../web/provider.test.mjs) compare plain arrival with an explicit heading requirement on the same documents. These checks do not establish what happened during the [earlier public trial](../guest-trials-public.md#h1-public-trial-with-focused-link-checks).
 
 ## What counts as evidence
 
@@ -70,7 +85,7 @@ Repeat the [observation](guest-observations.md) before answering or acting. Comp
 
 | Requested interaction | Required transition |
 |---|---|
-| Follow a link | Activate the chosen link, reach its exact different URL and observe one identifying level-one heading. A direct visit cannot satisfy this. |
+| Follow a link | Activate the chosen link, reach its exact different URL and verify the [identifying heading](#one-identifying-heading-on-arrival). A direct visit cannot satisfy this. |
 | Search | Verify the query in the field, activate the named button and observe a changed address and results heading naming the query. |
 | Open a menu | Observe the expanded button and newly available named navigation with controls. |
 | Open a dialog | Observe entry into the named dialog at the same URL. |
