@@ -52,6 +52,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#78](https://github.com/coryj627/a11yquest/issues/78) | Interpret [arrival and main heading checks](specs/observed-interactions.md#stop-on-arrival) and preserve restrictions through revision and independent replay. | #55 findings |
 | [#88](https://github.com/coryj627/a11yquest/issues/88) | Verify a [structured stopping condition](specs/ai-context.md#structured-link-stops) against the observed link destination and heading. | #55 findings, #78 |
 | [#91](https://github.com/coryj627/a11yquest/issues/91) | Require a [structured check or clarification](specs/ai-context.md#structured-link-stops) for a stated public link stop. Preserve the approved check on edits. | #55 findings, #88 |
+| [#94](https://github.com/coryj627/a11yquest/issues/94) | [Check the original phrase](specs/ai-context.md#checking-the-original-phrase) for a single page arrival. Preserve stronger requirements, permissions and independent browser checks. | #55 findings, #91 |
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 

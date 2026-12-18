@@ -73,6 +73,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#78 — Preserve restrictions at the destination](https://github.com/coryj627/a11yquest/issues/78) · [Independent public trial](guest-trials-public.md)
 - [#88 — Verify proposed link stopping conditions](https://github.com/coryj627/a11yquest/issues/88) · [Structured link stops](specs/ai-context.md#structured-link-stops)
 - [#91 — Require a structured public link stop or clarification](https://github.com/coryj627/a11yquest/issues/91) · [Public interpretation rules](specs/ai-context.md#structured-link-stops)
+- [#94 — Check page arrival against the author’s wording](https://github.com/coryj627/a11yquest/issues/94) · [Checking the original phrase](specs/ai-context.md#checking-the-original-phrase)
 
 ## Earlier research
 

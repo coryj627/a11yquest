@@ -478,6 +478,14 @@ test('structured stops bind unfamiliar wording to the final link without inventi
     [part('stopAtHeading', 'Finish with the main heading of that page in view'), 'heading', false],
     [part('stopAtHeading', 'I’m all set once I can spot the new page’s H1'), 'heading', false],
     [part('stopAtPage', 'Wrap things up as soon as the destination page appears'), 'page', false],
+    [part('stopAtPage', 'Finish once its demo page loads'), 'page', false],
+    [part('stopAtPage', 'Finish once its demo page loads.'), 'page', false],
+    [part('stopAtPage', 'I’m done when its landing page appears!'), 'page', false],
+    [part('stopAtPage', 'I’m all set when that example page comes into view'), 'page', false],
+    [part('stopAtPage', 'End at that link’s destination'), 'page', false],
+    [part('stopAtPage', 'Please finish the journey upon arrival at its linked page'), 'page', false],
+    [part('stopAtPage', 'I’m finished when its destination page is in view'), 'page', false],
+    [part('stopAtPage', 'As soon as I reach its landing page, I’m done'), 'page', false],
     [part('stopAtLinkHeading', 'End with a heading identical to the link text'), 'heading', true],
     [part('stopAtNamedHeading', 'Finish with “Read atlas” as the main heading', 'Read atlas'), 'heading', true],
   ]) {
@@ -505,6 +513,33 @@ test('structured stops bind unfamiliar wording to the final link without inventi
     assert.deepEqual(next.forbid, route.forbid);
     assert.deepEqual(next.actions[0], { ...intent, name: 'Read maps', wording: 'Follow Read maps link',
       ...(intent.heading && { heading: 'Read maps' }) });
+  }
+});
+
+test('a page reference cannot stand in for a more specific or uncertain requirement', () => {
+  const link = part('link', 'Follow Read atlas', 'Read atlas');
+  const rule = part('forbid', 'Never interact with that page');
+  for (const source of [
+    'Finish on its Maps page', 'Finish on the Read atlas page', 'Finish on its guide page',
+    'Stop on the details page', 'Stop once its demo page has a heading', 'Stop when its page heading matches the link name',
+    'Finish when the page says “Atlas archive”', 'Finish when the page has loaded the map',
+    'Stop on the page for Summer', 'Stop when the map appears on the page', 'End on the page with the schedule',
+    'Finish when the new page shows prices', 'Finish on its page without images',
+    'Stop once its page loads and choose More', 'Stop when the page loads then scroll down',
+    'Stop on its page unless the guide appears', 'Finish before the page opens', 'Finish if the page loads',
+    'Stop on that page or its destination', 'Stop on the page after the next page', 'Finish on its previous page',
+    'Stop somewhere', 'Do not interact with that page', 'Finish on the Finish page', 'Stop on the Journey page',
+    'Stop on Finish page', 'Stop on View page', 'End at Done page',
+    'Finish once its demo page loads. Open Help', 'Stop on its page; wait for the map',
+    'Finish on its page. View', 'Stop when its main heading appears.',
+    'End on the page with my task', 'Stop on the page after the task is done',
+  ]) {
+    const stop = part('stopAtPage', source);
+    const task = [link.source, source, rule.source].join('. ');
+    const result = interpret([task], { parts: [link, stop, rule] }, 'Public');
+    assert.equal(result.brief, undefined, source);
+    assert.deepEqual(result.question, { source, offset: link.source.length + 2, line: 1,
+      text: 'Where should the journey end?' }, source);
   }
 });
 

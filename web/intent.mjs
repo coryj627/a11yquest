@@ -65,6 +65,10 @@ function clause(line) {
   return [{ kind: type === 'button' ? 'button' : 'open', name }];
 }
 
+// These subjects refer to the link destination without requesting a title
+// or specific content type. Keep both interpretation paths in agreement.
+export const pageReference = /^(?:(?:linked|destination|next|new|example) )?page$|^(?:destination|demo|example)$/;
+
 // Arrival always requires the selected link, its URL and an identifying
 // heading. A named heading narrows the check, never replaces link identity.
 export function linkEndpoint(stop, name) {
@@ -77,8 +81,7 @@ export function linkEndpoint(stop, name) {
   const subject = place ?? seen ?? visible ?? opened ?? '';
   const reference = lower(subject).replace(/^(?:the|that|this) /, '');
   if (opened && reference === 'it') return { endpoint: 'page' };
-  if (/^(?:(?:linked|destination|next|new|example) )?page$/.test(reference) ||
-      /^(?:destination|demo|example)$/.test(reference)) return { endpoint: 'page' };
+  if (pageReference.test(reference)) return { endpoint: 'page' };
   if (timing && /^(?:guide|article)$/.test(reference)) return { endpoint: reference };
   const type = /^(guide|article|details?) page$/.exec(reference);
   if (type) return { endpoint: type[1] };
