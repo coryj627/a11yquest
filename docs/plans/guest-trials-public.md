@@ -2,6 +2,42 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 edit at the index
+
+**On 18 December 2026 the original passed all four runs. The edit reached the index and stopped before a click.** The [previous attempt](#h1-public-trial-with-four-original-runs) declined the edit locally. This time the [editor](specs/discovered-revisions.md#choosing-a-different-link) accepted the change and kept the stopping rule and prohibitions. The public pair remains incomplete.
+
+| Version | First attempt | Validation and replays |
+| --- | --- | --- |
+| Original | Confirmed one action, saved revision 1 and verified the local reader handoff. | Four of four completed, including the clean ZIP. |
+| Edit | Opened the index. The requested link was in a differently named list item. No click or save. | Ineligible. |
+
+### Why the edit stopped
+
+Local review took 2 ms. A fresh guest loaded the index. Two reads agreed on one enabled text link in 29 ms. Its full name, click method and exact same-origin destination matched the private checks. The [revision check](../../web/revision.mjs) compared the proposed action with the saved one. The containing list item had a different name, so the editor reported an unrelated change before offering a click. The edit took 228 ms including 214 ms of browser work. It used one command and one document request, with none blocked.
+
+An offline comparison reproduced the refusal. Substituting only the original item in a copy passed that comparison. Removing the item failed. The original records stayed unchanged. Matching outer roles do not establish that both links belong to the same list. [#113](https://github.com/coryj627/a11yquest/issues/113) tracks that distinction. No evidence was collected from the edited destination.
+
+### Independent runs of the original
+
+Browser setup took 191 ms. Exploration took 565 ms, including 542 ms of browser work. Saving took 3 ms. Two observations agreed at review, immediately before dispatch and on arrival. The link, named item, exact address, identifying level-three heading and stopping rule matched the independent checks. The reader handoff kept the observed scope and heading level. No screen reader ran.
+
+| Fresh guest run | Runner time | Wall time | Confirmed actions |
+| --- | ---: | ---: | ---: |
+| First validation | 317 ms | 914 ms | 1 of 1 |
+| Workspace replay 1 | 288 ms | 867 ms | 1 of 1 |
+| Workspace replay 2 | 285 ms | 863 ms | 1 of 1 |
+| Clean ZIP replay | 280 ms | 1,324 ms | 1 of 1 |
+
+Exploration and each run used two commands and two document requests, with zero blocked. The [audit](specs/guest-trials.md#independent-runs) verified separate permissions, unchanged script and plan, receipt hashes, ZIP checksum and inventory. The extracted project installed from its lockfile offline and refused execution without a grant before the authorized replay.
+
+### Build and permissions
+
+- [Merged build `b920836`](https://github.com/coryj627/a11yquest/tree/b920836945a4c7091cf3bb9748fcb7881ba85a59) matched the tree that passed all 238 tests. The tracked checkout was clean. The frozen case tree and reservation digest matched. The environment was Node 24.19.0, Playwright 1.66.0 and Chromium 160.0.8195.19.
+- A new workspace without prepared entries continued the [accepted interpretation](#h1-interpretation-with-the-unchanged-request) after local verification of the unchanged request and proposal. The local editor received the frozen change and original review key. No new model call, transfer, clarification, intervention or retry occurred. Active author time was unmeasured.
+- Fresh permission covered one guest exploration per version and four independent runs per verified version. Only the starting document and each version’s reserved link were in scope. Site scripts, forms, accounts and interactions with the example were excluded.
+
+Keep [#55](https://github.com/coryj627/a11yquest/issues/55) and Milestone 6 open. The separate live assisted direct link pair also remains open. A new public attempt needs fresh permission.
+
 ## H1 public trial with four original runs
 
 **On 18 December 2026 the original passed validation and all three independent replays, including the clean ZIP.** The edit stopped during local review before a visit. Both versions are required for [#55](https://github.com/coryj627/a11yquest/issues/55), so the public case remains incomplete.
