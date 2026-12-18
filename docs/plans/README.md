@@ -72,6 +72,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#77 — Preserve intent when revising an approved journey](https://github.com/coryj627/a11yquest/issues/77) · [Revision trial](guest-trials-edits.md)
 - [#78 — Preserve restrictions at the destination](https://github.com/coryj627/a11yquest/issues/78) · [Independent public trial](guest-trials-public.md)
 - [#88 — Verify proposed link stopping conditions](https://github.com/coryj627/a11yquest/issues/88) · [Structured link stops](specs/ai-context.md#structured-link-stops)
+- [#91 — Require a structured public link stop or clarification](https://github.com/coryj627/a11yquest/issues/91) · [Public interpretation rules](specs/ai-context.md#structured-link-stops)
 
 ## Earlier research
 

@@ -51,6 +51,8 @@ For a new site, you can write instructions in your own words. For a saved journe
 
 For a link, compare the suggested stopping point with your words. “Finish with the main heading of that page in view” can become “Stop when its main heading appears”. The heading must identify the linked page. If the exact words matter, include them in your brief and check the full name before allowing a visit. [How the app checks the result](specs/ai-context.md#structured-link-stops).
 
+When the app asks “Where should the journey end?” about a new brief, choose **Edit brief**. The app selects the phrase to clarify. You can say “Stop when the linked page opens” if arriving there is enough.
+
 If the AI asks about a change this computer already understands, compare **Local interpretation** with your words. **Review local change** checks those words again without sending anything. You still decide whether to visit. If the readings disagree or a name is unclear, choose **Edit change**. The app selects the phrase to clarify. Keep any instruction that still matters.
 
 If the app cannot verify a suggestion, choose **Return to your change** or **Return to your steps**. Your wording is still there. **Review change** or **Review new site** lets you continue on this computer. The provider may already have received the first request. Nothing is sent again unless you review and approve a new request.
