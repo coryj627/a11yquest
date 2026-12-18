@@ -2,6 +2,30 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 public browser trial after the accepted interpretation
+
+**On 18 December 2026, a11yQuest opened the public index and stopped before clicking.** The first read contained one enabled link with the requested name and reserved destination. The [observer](../../web/observations.mjs) marked the page evidence `unstable` during that read. The [resolver](../../web/intent.mjs) requires stable evidence before it offers a click. The destination page and its heading remain unverified.
+
+| Version | First attempt | Validation and replays |
+| --- | --- | --- |
+| Original | One navigation command, one request, zero blocked requests. No click, confirmed action or save. | Ineligible |
+| Edit | Authorized. The required saved original was unavailable, so the edit never started. | Ineligible |
+
+### How the browser trial started
+
+The trial continued the [accepted Sonnet interpretation](#h1-interpretation-with-the-unchanged-request). The operator rechecked its three parts locally against the frozen original. The 4,817 request bytes, checked parts and app-generated brief matched the earlier records. A fresh workspace with an empty catalog received the URL and that generated brief unchanged. Its preview matched the cancelled one on the link, arrival check and full prohibition. The original wording and interpretation remained in the private trial record. This measures the browser stage only. It gives no new result for unaided parsing or a live end-to-end AI session.
+
+Fresh permission covered one guest exploration per version and [four independent runs](specs/guest-trials.md#independent-runs) per verified version, including a clean ZIP replay. The scope was the index and one reserved same-site link per version. Site scripts, forms, accounts and interaction with the example were excluded. No new model call, clarification, correction or retry occurred.
+
+### What the evidence establishes
+
+- The [merged build `60a14d5`](https://github.com/coryj627/a11yquest/tree/60a14d5fe19d435e84b68faa593514b19b146d02) had a clean tracked tree and unchanged application code since the interpretation. The [reservation digest and case tree](specs/guest-cases-v1.md#version-and-independent-site) matched. The trial used Node 24.19.0, Playwright 1.66.0 and Chromium 160.0.8195.19.
+- Exploration took 431 ms, including 410 ms of browser work and a 100 ms initial observation. Active author time was unmeasured. The start, observation and stop records agreed on the fresh visit. Checking the saved observation offline reproduced the `evidence` stop. There was no dispatch record, saved version, reader handoff or ZIP.
+- The observer made one read. It can stop there if control counts disagree with the accessibility snapshot, the URL changes or the dialog count changes. The record does not distinguish those causes. It cannot establish a site defect or a change to the requested link.
+- In a separate synthetic check, a stable page produced one link choice after two reads. Removing an unrelated button between the accessibility snapshot and the control count reproduced the one-read stop with the link still present. Removing the link also caused a stop. This demonstrates a possible mechanism only. All 92 local interpretation, provider and evaluation tests and 63 observation and exploration tests passed.
+
+Keep [#55](https://github.com/coryj627/a11yquest/issues/55) and Milestone 6 open. The next useful diagnostic is to record which stability check failed, without retaining page content or relaxing the [two-read requirement](specs/guest-observations.md). The independent public pair and separate live assisted direct link pair remain unverified. Any further public trial needs fresh permission.
+
 ## H1 interpretation with the unchanged request
 
 **On 18 December 2026, the original H1 brief reached the visit preview without clarification.** The [previous attempt](#h1-interpretation-without-the-generic-stop) and this one used identical requests. The checked `link`, `stopAtPage` and `forbid` parts matched exactly, including the source quotes, target and proposed wording. The difference was in [local validation](specs/ai-context.md#checking-the-original-phrase). After [PR #95](https://github.com/coryj627/a11yquest/pull/95), a11yQuest accepted the arrival condition that had previously prompted a question.
