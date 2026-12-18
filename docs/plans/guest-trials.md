@@ -2,7 +2,7 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Issue #55](https://github.com/coryj627/a11yquest/issues/55) · [Trial procedure](specs/guest-trials.md) · [Frozen cases](specs/guest-cases-v1.md)
 
-The [17 December Sonnet 5.5 evaluation](guest-trials-sonnet.md) reports live interpretations, local review on the same build and the independent site. This page preserves the initial trial and scripted development checks.
+The [technical decision for #55](guest-trials-edits.md#technical-decision-for-55) summarizes the evidence for all seven cases and the separate public trial. The [17 December Sonnet 5.5 evaluation](guest-trials-sonnet.md) reports live interpretations and local review on the same build. This page preserves the initial trial and scripted development checks.
 
 **Three of seven local journeys completed with an edit in the initial trial.** The app handled direct navigation, search by text title and cancellation in a dialog. Every admitted version completed the first validation and three independent replays. The other four requests stopped before the app opened a browser. The independent public trial was pending on this build.
 
