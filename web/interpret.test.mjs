@@ -427,6 +427,11 @@ test('matching the link name is stricter than recognizing its subject and follow
   const result = interpret([edit.source], { parts: [edit] }, 'Public', parent);
   assert.deepEqual(result.revised, ['Follow Read maps link', stop, rule]);
   const step = { check: 'destination', control: { name: 'Read maps' } };
+  const [arrival] = requirements('Follow Read maps link. Stop when its main heading appears.').actions;
+  assert.equal(arrival.endpoint, 'heading');
+  assert.equal(confirmsHeading('Maps', arrival, step), true);
+  assert.equal(confirmsHeading('Page unavailable', arrival, step), false);
+  assert.equal(confirmsHeading('Map prices', arrival, step), false);
   const [intent] = requirements(result.revised.join('\n')).actions;
   assert.equal(confirmsHeading('Read maps', intent, step), true);
   assert.equal(confirmsHeading('Maps', intent, step), false);
