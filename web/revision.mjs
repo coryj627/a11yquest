@@ -78,8 +78,13 @@ export function revise(parent, request) {
   }
 
   const search = /^search for (.+?) (?:instead )?and (?:use|open|follow) (?:the )?(?:text )?title (?:of|for) (.+)$/i.exec(phrase);
-  const link = /^(?:open|follow) (?:the )?(.+?) instead$/i.exec(phrase);
-  const select = /^(?:choose|select) (.+?) instead$/i.exec(phrase);
+  // A choice has only one possible subject on a one-link journey. Do not
+  // infer a replacement link among several actions or a dependent result.
+  const [first] = plan.steps;
+  const singleLink = plan.steps.length === 1 && first.check === 'destination' &&
+    first.control.role === 'link' && first.input === 'click';
+  const pick = /^(open|follow|choose|select) (.+?) instead$/i.exec(phrase);
+  const link = pick && (/^(open|follow)$/i.test(pick[1]) || (singleLink && same(pick[1], 'choose')));
   const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
   const section = /^expand (.+?) instead and (stop when (?:the )?(.+?) appears?)$/i.exec(phrase);
   if (section) {
@@ -107,15 +112,18 @@ export function revise(parent, request) {
   } else if (link) {
     const target = plan.steps.at(-1);
     valid(target.check === 'destination' && !intentFor(target).results);
-    let name = link[1].replace(/ link$/i, '');
+    let name = pick[2].replace(/^the /i, '').replace(/ link$/i, '');
+    if (same(pick[1], 'choose')) {
+      valid(!/\b(?:or|except|unless|using|button|dialog|menu|cover|picture|instead of)\b/i.test(name));
+    }
     if (intentFor(target).endpoint === 'article') name = name.replace(/ article$/i, '');
     changeLink(target, name);
   } else {
-    valid(select || field);
-    const step = only(s => select ? s.input === 'selectOption' :
+    valid(pick || field);
+    const step = only(s => pick ? s.input === 'selectOption' :
       s.value !== undefined && same(s.control.name, field[1]));
     const intent = intentFor(step);
-    const next = value(select ? select[1] : field[2]);
+    const next = value((pick ?? field)[2]);
     valid(['select', 'enter', 'quantity'].includes(intent.kind) && next !== intent.value);
     replace(intent, intent.kind === 'quantity' ? 'Set quantity for ' + intent.item + ' to ' + next :
       intent.kind === 'select' ? 'Change ' + intent.name + ' to ' + next :
@@ -126,7 +134,11 @@ export function revise(parent, request) {
     if (['cart', 'review'].includes(last.check)) changes.set(last.path, 'dependent');
   }
   if (reminder) {
-    if (reminder[2]) {
+    if (singleLink && /^(?:stop|stopping point|stopping rule)$/i.test(reminder[2])) {
+      // A bound literal can normally move with a renamed link. An explicit
+      // reminder to keep the stop must never silently change that literal.
+      valid(original.stop && stop === original.stop);
+    } else if (reminder[2]) {
       const kept = only(s => s.value !== undefined && same(s.control.name, reminder[2]));
       valid(!changes.has(kept.path));
     } else valid(['closure', 'home'].includes(plan.steps.at(-1).check));

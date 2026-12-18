@@ -4,6 +4,7 @@ import cards from '../references/evaluation/guest-v1/cards.json' with { type: 'j
 import { interpret, interpretation } from './interpret.mjs';
 import { SchemaMismatch } from './proposals.mjs';
 import { confirmsHeading, requirements } from './intent.mjs';
+import { revise } from './revision.mjs';
 
 import { cases, part, form, submit, cancel } from '../references/evaluation/interpretations.mjs';
 
@@ -258,6 +259,38 @@ test('retained samples and cancellation must belong to the parent and stay uncha
   assert.match(unclear.question.text, /field/i);
 });
 
+test('the approved action distinguishes a link choice from a selection and a retained stop from a field', () => {
+  const link = ['News', 'click', 'destination', undefined, 'link', 'text'];
+  const stop = 'Stop when the heading matches the link name';
+  const parent = approved(['Follow News link', stop, 'Never submit'], [link]);
+  const change = 'Choose Events instead';
+  const reminder = 'Keep the same stopping rule';
+  const expected = ['Follow Events link', stop, 'Never submit'];
+  for (const request of [change, 'Open Events instead. Keep the same stop', change + '. ' + reminder]) {
+    assert.equal(revise(parent, request).brief, expected.join('\n'));
+  }
+  const selection = approved(['Change Topic to Music'], [['Topic', 'selectOption', 'value', 'Music', 'combobox']]);
+  assert.equal(revise(selection, change).brief, 'Change Topic to Events');
+  assert.throws(() => revise(selection, change + '. ' + reminder));
+  assert.throws(() => revise(search, change));
+  assert.throws(() => revise(approved(['Follow News link'], [link]), change + '. ' + reminder));
+  const literal = approved(['Follow News link', 'Stop when the main heading reads “News”'], [link]);
+  assert.throws(() => revise(literal, change + '. ' + reminder));
+  const propose = (action, keep) => interpret([change + '. ' + keep], {
+    parts: [action, part('keep', keep)],
+  }, 'Public', parent);
+  const action = part('link', change, 'Events');
+  assert.deepEqual(propose(action, reminder).revised, expected);
+  for (const bad of [part('select', change, '', 'Events'), part('imageLink', change, 'Events')]) {
+    assert.equal(propose(bad, reminder).request, undefined);
+  }
+  for (const keep of ['Keep the same date', 'Keep the same stop unless asked', 'Keep the same stop and continue']) {
+    const result = propose(action, keep);
+    assert.equal(result.request, undefined);
+    assert.match(result.question.text, /stopping rule/i);
+  }
+});
+
 test('a replacement may repeat its approved link presentation but cannot switch it or invent one', () => {
   const parent = approved(['Follow Catalog link', 'Stop when the page opens'],
     [['Catalog', 'click', 'destination', undefined, 'link', 'text']]);
@@ -313,6 +346,7 @@ test('public link edits retain the approved check and can ask about it without p
   assert.deepEqual(body.kinds.filter(kind => kind.startsWith('stop')), []);
   assert.doesNotMatch(body.system, /then stop for|keep, stop/);
   assert.match(body.system, /use askStop/);
+  assert.match(body.system, /use keep for an explicit reminder/i);
   for (const kind of ['stop', 'stopAtPage']) {
     assert.throws(() => check({ parts: [edit, part(kind, stop)] }), SchemaMismatch);
   }

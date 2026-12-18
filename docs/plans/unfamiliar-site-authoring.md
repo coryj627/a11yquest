@@ -58,6 +58,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#103](https://github.com/coryj627/a11yquest/issues/103) | [Identify the transition check](specs/observed-interactions.md#diagnosing-an-interrupted-transition) that failed after dispatch. Keep the cause private and the first interruption intact. | #55 findings, #98 |
 | [#105](https://github.com/coryj627/a11yquest/issues/105) | [Verify an identifying heading on arrival](specs/observed-interactions.md#one-identifying-heading-on-arrival) without weakening explicit heading requests. Retain the observed level in approval and replay. | #55 findings, #103 |
 | [#107](https://github.com/coryj627/a11yquest/issues/107) | [Keep a public link inside its reviewed scope](specs/discovered-replay.md#named-scope-of-a-public-link) when saving, reopening and replaying a journey. Stop before a click if that scope changes or becomes ambiguous. | #55 findings, #53 |
+| [#110](https://github.com/coryj627/a11yquest/issues/110) | [Review a link choice against the approved action](specs/discovered-revisions.md#choosing-a-different-link). Keep explicit stopping rules and distinguish selections from link changes during local and assisted review. | #55 findings, #54 |
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 

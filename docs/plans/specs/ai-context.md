@@ -80,7 +80,7 @@ The author supplies a change to the latest approved journey. The edit instructio
 
 | Approved action | Relevant context and local checks |
 | --- | --- |
-| Link or section | A proposal can repeat the approved presentation even when the request omits it. Reject a switch in method. Check the new destination or the new section and its result. |
+| Link or section | A proposal can repeat the approved presentation even when the request omits it. Reject a switch in method. For a [single link](discovered-revisions.md#choosing-a-different-link), use a separate `keep` part for a reminder to retain the stopping rule. Check the new destination or the new section and its result. |
 | Search | Show the approved term, button and result link together. Require a replacement term and full text title. Preserve how the title is opened. |
 | Sample or selection | Show the affected field and method. Withhold unrelated samples and choices. A reminder can name an unchanged field without sharing its value. Check that the field is unique and unchanged. Preserve the final cancellation or the review of all values. |
 | Isolated cart | Show the item, quantity and dependent cart action. Match the entire noun phrase against the one approved item or its last word, allowing a regular plural. Reject a different qualifier or an ambiguous reference. When a value includes the count and noun together, verify the noun before using the count. A selection alone cannot authorize a cart edit. |

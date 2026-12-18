@@ -12,6 +12,14 @@ An [assisted edit](ai-context.md#reviewing-an-edit) must agree with any unambigu
 
 A new guest session must reach the changed control. Check its prerequisites in order and ask before each dispatch. Keep the original role, scope, method, link presentation and unrelated effects. A changed search term can change the results heading and address. Confirm the new title, destination and main heading on that route. Reconfirm a repeated result without a second action. Show the author the differences in actions, values, observed results, destinations and endpoint before offering approval.
 
+### Choosing a different link
+
+For [#110](https://github.com/coryj627/a11yquest/issues/110), the approved action supplies context. On a journey that clicks just one link, “Choose Events instead” can replace that link. On a journey with a selection, a choice can change the value of one unambiguous selection. An explicit selection cannot become a link. Keep the search term and its dependent title together on a search journey.
+
+On the single link, a reminder to keep the same stop, stopping point or stopping rule requires an explicit, unchanged rule. For example, a requirement that the heading match the link name can stay intact after changing the link. If the edit would also rewrite a literal heading in the stop, decline it. Preserve all prohibitions, scope, presentation and permission checks. A new candidate still requires fresh observations and approval.
+
+The [local editor](../../../web/revision.mjs) and the [assisted review](ai-context.md#reviewing-an-edit) check the change against the same parent. [Synthetic interpretations](../../../web/interpret.test.mjs) exercise conflicting methods, missing rules and changed headings. A [simulated site](../../../web/discovered.test.mjs) checks the visit boundary, both saved versions, the reader handoff and independent replay of the revised ZIP. Keep the [first public result](../guest-trials-public.md#h1-public-trial-with-four-original-runs) separate.
+
 ## Revision identity
 
 - [Approval](discovered-replay.md) binds the new review to private receipts. The starting receipt identifies the parent review and file digest and records the edit. On reopen, verify the exact parent, derive the requested change again and compare the reviewed mapping and evidence. Any mismatch blocks execution and export.
