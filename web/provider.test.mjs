@@ -1014,3 +1014,27 @@ test('an assisted edit keeps the other sample through the diff, independent hand
   assert.equal(replay.modelCalls, 0);
   assert.equal(api.requests.length, 1);
 });
+
+test('a suggested named heading is a check on the selected link, with no guess or extra action', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false });
+  const rule = { ...prohibition, source: 'Never use any controls on that page' };
+  const input = { url: start, brief: 'Take me to Read article. Finish once I see the heading “Read article”. ' + rule.source };
+  const preview = await app('interpretpreview', input);
+  assert.match(JSON.parse(preview.body).system, /heading as target/);
+  api.data = reply({ parts: [{ ...article, source: 'Take me to Read article' },
+    { kind: 'stop', source: 'Finish once I see the heading “Read article”', target: 'Read article', value: '' }, rule] });
+  const result = await send(preview, input);
+  assert.ok(result.accept);
+  const initial = await app('interpretuse', { token: result.accept });
+  assert.equal(initial.stop, 'Stop once I see the heading “Read article”');
+  assert.deepEqual(initial.forbid, ['Use any controls on that page']);
+  assert.deepEqual(net.requests, []);
+  const link = await app('exploreallow', { token: initial.token });
+  assert.equal(link.step.control.name, 'Read article');
+  // The usual inferred subject "Article" cannot satisfy an explicit "Read article".
+  const miss = await app('exploreallow', { token: link.token });
+  assert.equal(miss.reason, 'unconfirmed');
+  assert.equal(miss.approve, undefined);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.equal(api.requests.length, 1);
+});

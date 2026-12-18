@@ -71,6 +71,6 @@ export const explanation = {
   scope: 'The requested page or dialog is missing.',
   state: 'The control is in a different state than expected.',
   permission: 'We cannot perform this action within the visit rules and your restrictions.',
-  stop: 'We could not confirm where to stop. Put the stopping point after the last action. Keep any result you need.',
+  stop: 'What should be visible after the last action? For a link, you can say “Stop when its main heading appears.” Keep any other result you need.',
   storage: 'The private record could not be saved. Check with the person who set up a11yQuest.',
 };

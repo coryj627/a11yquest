@@ -268,13 +268,14 @@ test('a destination-only original and edit end at the approved link through expo
     net.body = net.requests.at(-1) === '/' ? links : '<h1>Winter catalog</h1>' + controls;
   };
   net.article = '<h1>Article</h1>' + controls;
-  const brief = 'Open Winter catalog. Stop when the page loads. Never interact with the article. Never follow More.';
+  const brief = 'Open Winter catalog. Stop when the main heading reads “Winter catalog”. Never interact with the article. Never follow More.';
   const stop = { after: 'step-1', forbid: ['Interact with the article', 'Follow More'] };
   let preview = await app('explorepreview', { url: start, brief });
   let saved;
   for (const [name, path] of [['Winter catalog', 'winter'], ['Article', 'article']]) {
     const prior = net.requests.length;
     assert.equal(preview.problem, undefined);
+    assert.equal(preview.stop, 'Stop when the main heading reads “' + name + '”');
     assert.deepEqual(preview.forbid, stop.forbid);
     const action = await app('exploreallow', { token: preview.token });
     assert.deepEqual(net.requests.slice(prior), ['/']);
@@ -291,6 +292,7 @@ test('a destination-only original and edit end at the approved link through expo
     saved = await approve(app, review);
     assert.deepEqual(saved.forbid, stop.forbid);
     assert.deepEqual(app.handoff(saved.key).stop, stop);
+    if (saved.revision === 2) assert.match(review.changes.join(' '), /stopping point.*Winter catalog.*Article/);
     if (saved.revision === 1) {
       await assert.rejects(app('revise', { key: saved.key, request: 'Open Article instead and click Read' }));
       preview = await app('revise', { key: saved.key, request: 'Open Article instead' });
@@ -300,6 +302,8 @@ test('a destination-only original and edit end at the approved link through expo
   const { cwd } = await extract(t, app, await app('export', saved));
   const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
   assert.deepEqual(plan.stop, stop);
+  assert.equal(plan.steps[0].shows.name, 'Article');
+  assert.equal(plan.journey.revision, 2);
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'definition.json'))).journey.stop, stop);
   assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /Never do the following.[\s\S]*Interact with the article/);
   assert.equal(plan.guestPolicy, 1);

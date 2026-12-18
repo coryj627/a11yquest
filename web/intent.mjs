@@ -65,16 +65,43 @@ function clause(line) {
   return [{ kind: type === 'button' ? 'button' : 'open', name }];
 }
 
-// The same destination check serves arrival alone and an explicit stop.
-// Remember a requested content type for the existing heading comparison.
-function linkEndpoint(stop) {
-  const arrival = /^stop when (?:the )?(.+) (?:opens|loads|appears)$/i.exec(stop);
-  const location = /^stop (?:on|at) (?:the )?(.+)$/i.exec(stop);
-  const subject = lower(arrival?.[1] ?? location?.[1] ?? '');
-  if (/^(?:(?:linked|destination|next|new|example) )?page$/.test(subject) ||
-      /^(?:destination|demo|example)$/.test(subject)) return 'page';
-  if (arrival && /^(?:guide|article)$/.test(subject)) return subject;
-  return /^(guide|article|details?) page$/.exec(subject)?.[1];
+// Arrival always requires the selected link, its URL and an identifying
+// heading. A named heading narrows the check, never replaces link identity.
+function linkEndpoint(stop, name) {
+  const timing = /^stop (?:when|once|after|as soon as) (.+)$/i.exec(stop)?.[1] ?? '';
+  const place = /^stop (?:on|at) (.+)$/i.exec(stop)?.[1];
+  const seen = /^(?:you|I) (?:can )?(?:see|reach) (.+)$/i.exec(timing)?.[1];
+  const onPage = / on (?:the |that )?(?:(?:next|new|linked|destination) )?page$/i;
+  const visible = /^(.+) (?:appears|is visible|is shown|is displayed)$/i.exec(timing.replace(onPage, ''))?.[1];
+  const opened = /^(.+) (?:opens|loads|has loaded)$/i.exec(timing)?.[1];
+  const subject = place ?? seen ?? visible ?? opened ?? '';
+  const reference = lower(subject).replace(/^(?:the|that|this) /, '');
+  if (opened && reference === 'it') return { endpoint: 'page' };
+  if (/^(?:(?:linked|destination|next|new|example) )?page$/.test(reference) ||
+      /^(?:destination|demo|example)$/.test(reference)) return { endpoint: 'page' };
+  if (timing && /^(?:guide|article)$/.test(reference)) return { endpoint: reference };
+  const type = /^(guide|article|details?) page$/.exec(reference);
+  if (type) return { endpoint: type[1] };
+
+  if (/^(?:the |its )?(?:main |page )?heading matches (?:the )?link(?: name)?$/i.test(timing)) {
+    return { endpoint: 'heading', matchLink: true };
+  }
+  // A reference to the page's heading needs no advance knowledge of its text.
+  const heading = reference.replace(/^(?:its|matching) /, '')
+    .replace(/^(?:(?:article|guide|example|demo|destination|linked|next|new)(?: page)?|page)(?:['’]s)? /, '')
+    .replace(onPage, '');
+  if (!opened && /^(?:main |primary )?heading$/.test(heading)) return { endpoint: 'heading' };
+
+  if (!name) return;
+  const named = /^(?:the |its )?(?:main |page )?heading (?:reads|says|is) (.+)$/i.exec(timing)?.[1] ??
+    /^(?:the )?page (?:headed|with (?:the )?(?:main )?heading) (.+)$/i.exec(subject)?.[1] ??
+    /^(?:the )?(.+) page$/i.exec(subject)?.[1] ??
+    (!opened && (/^(?:the )?(?:main |page )?heading (?:for )?(.+)$/i.exec(subject)?.[1] ??
+      /^(?:the )?(.+) heading$/i.exec(subject)?.[1]));
+  if (!named) return;
+  const label = /^(?:"(.+)"|“(.+)”)$/.exec(named);
+  const literal = label?.[1] ?? label?.[2] ?? named;
+  if (lower(literal) === lower(name)) return { endpoint: 'heading', heading: literal };
 }
 
 export function requirements(brief) {
@@ -129,7 +156,7 @@ export function requirements(brief) {
   }
   if (!last) issue ??= { problem: 'stop', problemLine: 1 };
   else if (stop || arrivalLine) {
-    const navigation = stop ? linkEndpoint(stop) : 'page';
+    const navigation = stop ? linkEndpoint(stop, last.name) : { endpoint: 'page' };
     const reveal = /^stop when (?:the )?(.+?) appears?$/i.exec(stop);
     if (arrivalLine && !['link', 'open'].includes(last.kind)) {
       issue ??= { problem: 'arrival', problemLine: arrivalLine };
@@ -147,8 +174,7 @@ export function requirements(brief) {
     } else if (last.kind === 'add' && /^stop at (?:the )?updated cart$/i.test(stop)) {
       last.endpoint = 'cart';
     } else if (['link', 'open'].includes(last.kind) && navigation) {
-      last.kind = 'link';
-      last.endpoint = navigation;
+      Object.assign(last, { kind: 'link' }, navigation);
     } else if (last.kind !== 'cancel' || !/^stop when (?:the )?dialog closes$/i.test(stop)) {
       issue ??= { problem: 'stop', problemLine: stopLine };
     }
@@ -291,10 +317,13 @@ export function proposal(intent, decision, choice) {
 
 export function confirmsHeading(name, intent, step) {
   if (step.check === 'results') return lower(name) === 'results for ' + lower(intent.query);
-  const subject = title(step.control.name).replace(/^read /, '');
   const heading = lower(name);
+  if (intent.heading) return heading === lower(intent.heading);
+  if (intent.matchLink) return heading === lower(step.control.name);
+  const subject = title(step.control.name).replace(/^read /, '');
   if (heading === lower(step.control.name) || heading === subject) return true;
   // Allow a short content-type suffix only when the author asked for it.
-  return Boolean(intent.endpoint && heading.startsWith(subject + ' ') && heading.endsWith(' ' + intent.endpoint) &&
+  if (!intent.endpoint || intent.endpoint === 'heading') return false;
+  return Boolean(heading.startsWith(subject + ' ') && heading.endsWith(' ' + intent.endpoint) &&
     heading.slice(subject.length + 1).split(' ').length <= 2);
 }

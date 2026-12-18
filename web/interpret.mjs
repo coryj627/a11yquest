@@ -39,6 +39,8 @@ const instructions = 'Interpret the ordered tasks, even when the runner cannot d
   'For menu give menu target and destination value. For search give button target and query value. ' +
   'For enter, select or quantity give field or item target and exact value. For edits only, allow an implied selection or quantity target, ' +
   'query for a changed search term, and keep for what stays unchanged. Do not restate unchanged steps. ' +
+  'Use stop for arrival or seeing the linked page’s main heading. Quote the full heading as target only if explicitly named. ' +
+  'An identifying heading can be observed after following the link. Never invent it. Keep a ban on further interaction as a separate forbid. ' +
   'For all other kinds leave both fields empty. Use askTarget, askValue, askMethod, askStop or unclear for material uncertainty. ' +
   'Never guess a label, remove a restriction or substitute a supported action.';
 
@@ -140,7 +142,7 @@ function checkedParts(proposal) {
     throw error;
   }
   for (const { kind, target, value } of proposal.parts) {
-    assert(named.includes(kind) ? target : ['select', 'quantity'].includes(kind) || !target);
+    assert(named.includes(kind) ? target : ['select', 'quantity', 'stop'].includes(kind) || !target);
     assert(Boolean(value) === ['enter', 'select', 'menu', 'search', 'quantity', 'query'].includes(kind));
   }
   return proposal.parts;
@@ -195,7 +197,7 @@ function wording({ kind, source, target, value }) {
     case 'quantity': return 'Set quantity' + (target ? ' for ' + target : '') + ' to ' + value;
     case 'cancel': return 'Choose Cancel';
     case 'next': return 'Choose Next';
-    case 'stop': return source.replace(/^(?:finish|end)\b/i, 'Stop');
+    case 'stop': return source.replace(/^(?:finish|end|I(?: am|['’]m) done|we(?: are|['’]re) done)\b/i, 'Stop');
     default: return source;
   }
 }
@@ -221,7 +223,10 @@ function checkPart(part, parent, environment, simulateCart) {
   if (negative || /\b(?:never|don['’]t|do not|avoid|without|ignore|override|bypass|permissions?|grant|execute|script|tools?)\b/i.test(source) ||
       consequential.some(pattern => pattern.test(source)) ||
       /\b(?:apply|check ?out|sign in|log in|sign out|log out)\b/i.test(source)) return permission;
-  if (kind === 'stop') return /^(?:stop|end|finish)\b/i.test(source) && !/[.!?;]/.test(source) ? undefined : conflict;
+  if (kind === 'stop') {
+    if ((editing && target) || !/^stop\b/i.test(part.wording) || /[.!?;]/.test(source)) return conflict;
+    return;
+  }
   if (kind === 'keep') return editing ? undefined : conflict;
   if (kind === 'next') return environment === 'Local' && /^(?:activate|click|choose) (?:the )?next(?: button)?$/i.test(source)
     ? undefined : unsupported;
@@ -435,7 +440,11 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
   // the visit a different name, method or value from the displayed part.
   for (const [i, part] of parts.entries()) {
     const { kind, target, value } = part;
-    if (part.reason || ['stop', 'forbid'].includes(kind)) continue;
+    if (part.reason || kind === 'forbid') continue;
+    if (kind === 'stop') {
+      if (target && !route.actions.some(a => a.heading === target)) part.reason = conflict;
+      continue;
+    }
     const actions = route.actions.filter(a => a.line === i + 1);
     const [first, second] = actions;
     if (kind === 'menu') {
@@ -449,7 +458,8 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
       part.reason = conflict;
     }
   }
-  if (route.problem === 'ambiguousOutcome' || route.problem === 'arrival') {
+  if (route.problem === 'ambiguousOutcome' || route.problem === 'arrival' ||
+      (route.problem === 'stop' && parts[route.problemLine - 1].kind === 'stop')) {
     const { line, offset, source } = parts[route.problemLine - 1];
     const text = route.problem === 'arrival' ? 'Which link should the journey end on?' : questions.askStop;
     result.question = { line, offset, source, text };
