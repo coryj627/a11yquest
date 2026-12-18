@@ -48,7 +48,18 @@ The [interpreter](../../../web/interpret.mjs) checks source coverage, scope and 
 
 After following the link, [transition verification](../../../web/interaction.mjs) requires the exact different same-origin address and a single visible level-one heading that satisfies the check. Saving reconstructs the step from before and after observations. The handoff and ZIP use the verified destination and heading. They never use the proposal as proof.
 
-The [simulated provider tests](../../../web/provider.test.mjs) cover rejection of a generic or omitted stop, keyboard correction of the selected phrase, a full-name match, missing or conflicting evidence, revision, reopening, handoff and a clean ZIP replay. The [previous public interpretation](../guest-trials-public.md#h1-interpretation-after-structured-stops) still offered the generic choice. Live verification remains separate under [#55](https://github.com/coryj627/a11yquest/issues/55).
+The [simulated provider tests](../../../web/provider.test.mjs) cover rejection of a generic or omitted stop, keyboard correction of the selected phrase, a full-name match, missing or conflicting evidence, revision, reopening, handoff and a clean ZIP replay. Live verification remains separate under [#55](https://github.com/coryj627/a11yquest/issues/55).
+
+### Checking the original phrase
+
+In the [trial after #92](../guest-trials-public.md#h1-interpretation-without-the-generic-stop), the model proposed arrival but the app could not confirm the original phrase. [Issue #94](https://github.com/coryj627/a11yquest/issues/94) changes the local check for `stopAtPage`. It leaves the provider request, ordinary local editor and browser checks unchanged.
+
+1. Account for the exact words in order. Keep prohibitions separate. If the [local parser](../../../web/intent.mjs) already recognizes a check, the suggestion must preserve it, including any literal heading, required link-name match or specific content type.
+2. For an unfamiliar arrival phrase, let the model interpret the sentence. The app checks that the quote refers to a single destination of the final link. It sets aside familiar English wording about arriving and finishing on either side, keeping the subject intact. “Finish once its demo page loads” and “I’m done once I land on its demo page” can both reach review.
+3. Ask about the original phrase if words remain that could name a page, add an action or require content. “Finish on the Finish page” could name a page. “Stop when the page shows the schedule” requires more than arrival. Unfamiliar wording may still need clarification. No visit is offered while the question is open.
+4. Show the quote beside the proposed check. The author still decides whether to visit and follow the link. The browser must observe the exact destination and one visible main heading identifying it. An explicit link-name match still requires the full name.
+
+The [interpretation cases](../../../web/interpret.test.mjs) check both readings and the [simulated provider tests](../../../web/provider.test.mjs) exercise permission, missing, duplicate and unrelated headings, revision and independent ZIP replay. Use synthetic wording for development and retain the [separate public trial](guest-trials.md#separate-authoring-from-scoring) for evaluation.
 
 ### Local review and verification
 

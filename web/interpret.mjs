@@ -4,7 +4,7 @@ import { modelContext } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { consequential } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 import { briefSteps, Problem } from './author.mjs';
 import { actionText } from './guided.js';
-import { capability, forbidden, linkEndpoint, requirements } from './intent.mjs';
+import { capability, forbidden, linkEndpoint, pageReference, requirements } from './intent.mjs';
 import { SchemaMismatch, SourceMismatch } from './proposals.mjs';
 import { revise } from './revision.mjs';
 
@@ -248,6 +248,33 @@ const unsupported = 'This action is unavailable in this environment.';
 const endpoint = 'The browser cannot verify this stopping point yet.';
 const conflict = 'Check this wording. The proposed action, method or value may change your request.';
 
+// The model supplies the relationship between arrival and finishing. Check
+// the content of the quote without prescribing the order of those phrases.
+// Keep the entire subject intact so "the page for Summer" cannot become
+// "the page", and a second outcome cannot disappear into the first.
+const arrivalWords = new Set([
+  'i', "i'm", 'we', "we're", 'you', 'on', 'at', 'to', 'onto', 'in', 'into', 'with',
+  'as', 'soon', 'once', 'when', 'after', 'upon', 'please', 'just', 'stop', 'end', 'finish', 'finished', 'done',
+  'reach', 'reaching', 'arrive', 'arriving', 'arrival', 'land', 'get', 'see', 'can', 'am', 'are', 'is', 'has',
+  'opens', 'loads', 'loaded', 'appears', 'comes', 'visible', 'displayed', 'view',
+]);
+
+function supportsPageArrival(source) {
+  const words = source.toLowerCase().replaceAll('’', "'")
+    .replace(/\b(?:wrap (?:(?:things|it) )?up|all set|(?:stop|end|finish) (?:the|my|our) (?:journey|task))\b/g, 'done')
+    .split(/[\s,]+/);
+  const content = word => !arrivalWords.has(word);
+  const start = words.findIndex(content);
+  if (start < 0) return false;
+  // Strip the determiner only after finding the subject. A word like
+  // "Finish" inside "the Finish page" could be part of a name.
+  const phrase = words.slice(start, words.findLastIndex(content) + 1).join(' ');
+  const subject = phrase.replace(/^(?:(?:the|this|that|a) (?:link's )?|its |link's )/, '');
+  // Without a determiner, require a clear boundary before the subject.
+  if (start && subject === phrase && !/^(?:on|at|to|when|once|upon)$/.test(words[start - 1])) return false;
+  return pageReference.test(subject) || subject === 'demo page' || subject === 'landing page';
+}
+
 // Ground the subject of a proposed check, not the author's whole sentence.
 // A stop cannot swallow another action, a negative condition, or a second
 // result. The author still compares the proposed check with the source.
@@ -288,8 +315,7 @@ function supportsLinkStop({ kind, source, target }, last) {
 
   // Only generic references may omit the name. An unknown qualifier or
   // complement can be a requested label, even without quotation marks.
-  const page = /(?:^|\b(?:a|the|that|this|its|linked|next|new|destination) )(?:page|destination)\b/i;
-  if (kind === 'stopAtPage') return !heading && page.test(rest);
+  if (kind === 'stopAtPage') return !heading && supportsPageArrival(rest);
   const subject = /(?:^|\b(?:a|the|its|that|this|main|primary|page|page['’]s|matching|identifying|destination) )(?:heading|h1)\b/i;
   if (!subject.test(rest)) return false;
   const complement = /\b(?:heading|h1) (?:for|of|on) (.+)/i.exec(rest);

@@ -1089,11 +1089,27 @@ test('a suggested named heading is a check on the selected link, with no guess o
   assert.equal(api.requests.length, 1);
 });
 
-test('a proposed link-name match needs one observed main heading with the full accessible name', async t => {
+test('a page arrival cannot replace a requested result on that page', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false });
+  const source = 'Finish once the page shows the schedule';
+  const input = { url: start, brief: article.source + '. ' + source };
+  api.data = reply({ parts: [article, { kind: 'stopAtPage', source, target: '', value: '' }] });
+  const result = await send(await app('interpretpreview', input), input);
+  assert.equal(result.question.source, source);
+  assert.equal(result.accept, undefined);
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+});
+
+for (const [kind, source] of [
+  ['stopAtLinkHeading', 'End with a heading identical to the link text'],
+  ['stopAtPage', 'Finish once its demo page loads'],
+]) test(kind + ' needs permission and one independently observed identifying heading', async t => {
   const { app, api, net, send, configure } = await setup(t, { visit: false });
   configure({ maxCalls: 5, totalCents: 25, totalMs: 150000 });
-  const stop = { kind: 'stopAtLinkHeading', source: 'End with a heading identical to the link text', target: '', value: '' };
-  const input = { url: start, brief: article.source + '. ' + stop.source };
+  const stop = { kind, source, target: '', value: '' };
+  const rule = { ...prohibition, source: 'Never interact with that page' };
+  const input = { url: start, brief: [article.source, source, rule.source].join('. ') };
   const allow = view => app('exploreallow', { token: view.token });
   for (const html of ['<h2>Read article</h2>', '<h1>Read article</h1><h1>Other</h1>',
     '<h1>Other</h1>', '<h1>Article</h1>', '<h1>Read article</h1>']) {
@@ -1101,21 +1117,25 @@ test('a proposed link-name match needs one observed main heading with the full a
     net.article = html + '<a href="/extra">More</a>';
     const preview = await app('interpretpreview', input);
     const { system, output_config } = JSON.parse(preview.body);
-    assert.match(system, /stopAtLinkHeading/);
-    assert.ok(output_config.format.schema.properties.parts.items.properties.kind.enum.includes(stop.kind));
-    api.data = reply({ parts: [article, stop] });
+    assert.ok(system.includes(kind));
+    assert.ok(output_config.format.schema.properties.parts.items.properties.kind.enum.includes(kind));
+    api.data = reply({ parts: [article, stop, rule] });
     const offer = await send(preview, input);
     assert.ok(offer.accept);
+    assert.equal(offer.parts[1].source, source);
     const first = await app('interpretuse', { token: offer.accept });
-    assert.equal(first.remaining[0].matchLink, true);
+    assert.deepEqual(first.forbid, ['Interact with that page']);
+    if (kind === 'stopAtLinkHeading') assert.equal(first.remaining[0].matchLink, true);
+    else assert.equal(first.stop, 'Stop when the linked page opens');
     assert.equal(net.requests.length, before);
     const link = await allow(first);
     assert.equal(link.step.url, start + 'article');
+    assert.deepEqual(net.requests.slice(before), ['/']);
     const result = await allow(link);
     assert.deepEqual(net.requests.slice(before), ['/', '/article']);
-    if (html === '<h1>Read article</h1>') {
+    if (html === '<h1>Read article</h1>' || (kind === 'stopAtPage' && html === '<h1>Article</h1>')) {
       assert.equal(result.status, 'complete');
-      assert.equal(result.confirmed[0].shows.name, 'Read article');
+      assert.equal(result.confirmed[0].shows.name, html === '<h1>Article</h1>' ? 'Article' : 'Read article');
       assert.ok(result.approve);
     } else {
       assert.equal(result.reason, 'unconfirmed');
@@ -1125,7 +1145,10 @@ test('a proposed link-name match needs one observed main heading with the full a
   }
 });
 
-test('a named stop follows the revised link and replays from its ZIP using only observed evidence', async t => {
+for (const condition of [
+  { kind: 'stopAtNamedHeading', source: 'Finish with “Winter map” as the main heading', target: 'Winter map', value: '' },
+  { kind: 'stopAtPage', source: 'I’m done once I land on its demo page', target: '', value: '' },
+]) test(condition.kind + ' follows the revised link and replays from its ZIP using only observed evidence', async t => {
   const { api, provider, root } = await setup(t, { visit: false });
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -1137,7 +1160,7 @@ test('a named stop follows the revised link and replays from its ZIP using only 
   t.after(app.close);
   const parts = [
     { ...article, source: 'Follow Winter map', target: 'Winter map' },
-    { kind: 'stopAtNamedHeading', source: 'Finish with “Winter map” as the main heading', target: 'Winter map', value: '' },
+    condition,
     { ...prohibition, source: 'Never interact with that page' },
   ];
   const input = { url, brief: parts.map(p => p.source).join('. ') };
@@ -1149,7 +1172,8 @@ test('a named stop follows the revised link and replays from its ZIP using only 
   const stop = { after: 'step-1', forbid: ['Interact with that page'] };
   const saved = [];
   for (const name of ['Winter map', 'Night sky']) {
-    assert.equal(next.remaining[0].heading, name);
+    if (condition.target) assert.equal(next.remaining[0].heading, name);
+    else assert.equal(next.remaining[0].endpoint, 'page');
     const link = await app('exploreallow', { token: next.token });
     const done = await app('exploreallow', { token: link.token });
     assert.equal(done.status, 'complete', done.reason);
@@ -1163,7 +1187,7 @@ test('a named stop follows the revised link and replays from its ZIP using only 
   assert.deepEqual(handoffs.map(h => h.steps[0].transition.shows.name), ['Winter map', 'Night sky']);
   assert.deepEqual(handoffs[1].stop, stop);
   const { cwd, contents } = await extract(t, offline, await offline('export', saved[1]));
-  assert.ok(!contents.includes('stopAtNamedHeading') && !contents.includes(parts[1].source));
+  assert.ok(!contents.includes(condition.kind) && !contents.includes(condition.source));
   const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
   assert.equal(plan.steps[0].shows.name, 'Night sky');
   assert.deepEqual(plan.stop, stop);
