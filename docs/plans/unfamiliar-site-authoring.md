@@ -76,6 +76,8 @@ The [H1 browser trial](guest-trials-public.md#h1-public-browser-trial-after-the-
 
 The [H1 repeat after #101](guest-trials-public.md#h1-public-trial-with-focused-link-checks) verified the same link twice at review and twice before the click. The click was sent, but arrival remained unconfirmed. No version was saved. The edit and independent runs were ineligible. [#55](https://github.com/coryj627/a11yquest/issues/55) remains open.
 
+The [H1 repeat after #106](guest-trials-public.md#h1-public-trial-with-a-verified-arrival) independently confirmed arrival. Saving stopped when the compiler rejected the link’s named containing role. [#107](https://github.com/coryj627/a11yquest/issues/107) tracks that failure. The edit and replays remain ineligible and [#55](https://github.com/coryj627/a11yquest/issues/55) stays open.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.

@@ -2,6 +2,33 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 public trial with a verified arrival
+
+**On 18 December 2026 the browser confirmed arrival for the original, then the app could not save the journey.** This was the first H1 trial to verify the requested result against the private checks. The [previous trial](#h1-public-trial-with-focused-link-checks) had no destination observation. Its cause remains unknown.
+
+| Version | First attempt | Validation and replays |
+| --- | --- | --- |
+| Original | Two commands and two requests, zero blocked. One link action confirmed. Save failed during compilation. | Ineligible |
+| Edit | Authorized. The original had no saved revision to edit. | Ineligible |
+
+### What the browser verified
+
+Two reads agreed at each of three points. The index took 43 ms to observe, the pre-click check 12 ms and the destination 5 ms. The link’s identity, destination and containing role stayed consistent through dispatch. Opening the index and following the link had separate permissions. The browser reached the exact different address. It found one visible level-three heading in page content, matching the complete link name under the [arrival rule](specs/observed-interactions.md#one-identifying-heading-on-arrival). The private evaluator checked the candidate independently, including the heading, restriction and stopping point.
+
+The final observation was recorded 15 ms after the click was sent. Exploration took 576 ms, including 554 ms of browser work. Active author time was unmeasured. No clarification, intervention or retry occurred.
+
+### Where saving stopped
+
+The [workspace](../../web/workspace.mjs) consumed the approval, then stopped before writing a revision. Offline reconstruction from the original receipts reproduced the same draft and decision. The [compiler](../../skills/a11yquest-playwright/scripts/generate.mjs) rejected the named list item containing the link. A separate synthetic comparison reproduced the failure by changing only the containing role from a region to a list item. Changing the synthetic link name or result did not remove the failure. [#107](https://github.com/coryj627/a11yquest/issues/107) tracks preserving the reviewed scope through save and replay.
+
+### Trial limits
+
+- [Merged build `1c0ed93`](https://github.com/coryj627/a11yquest/tree/1c0ed9309ce0e3bd03a86c2c707459b5b9fb55fc) matched the code that passed all 234 local tests. The tracked checkout was clean. The reservation digest and frozen case tree matched. Node 24.19.0, Playwright 1.66.0 and Chromium 160.0.8195.19 were used.
+- A fresh workspace with no prepared entries continued the [accepted interpretation](#h1-interpretation-with-the-unchanged-request). The request bytes, rechecked parts, generated brief and starting preview matched. There was no new AI call or transfer.
+- Fresh permission covered one guest exploration per version and [four independent runs](specs/guest-trials.md#independent-runs) per verified version, including a clean ZIP replay. Only the index and each version’s reserved link were in scope. No site scripts, forms, accounts or interaction with the example were allowed. There was no reader handoff, validation or ZIP.
+
+Keep [#55](https://github.com/coryj627/a11yquest/issues/55) and Milestone 6 open. The public pair and separate live assisted direct link pair remain incomplete. Any further public trial needs fresh permission.
+
 ## H1 public trial with focused link checks
 
 **On 18 December 2026, a11yQuest sent the approved click and stopped because it could not verify arrival.** The [earlier trial](#h1-public-browser-trial-after-the-accepted-interpretation) stopped at the index. This time, [focused observation](specs/observed-interactions.md#one-public-link) found one enabled link. Two reads agreed at review and two more agreed immediately before dispatch. Both decisions matched the reserved name and destination. No [instability code](specs/guest-observations.md#diagnosing-an-unstable-read) appeared.
