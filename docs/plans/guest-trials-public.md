@@ -2,6 +2,24 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 interpretation with the unchanged request
+
+**On 18 December 2026, the original H1 brief reached the visit preview without clarification.** The [previous attempt](#h1-interpretation-without-the-generic-stop) and this one used identical requests. The checked `link`, `stopAtPage` and `forbid` parts matched exactly, including the source quotes, target and proposed wording. The difference was in [local validation](specs/ai-context.md#checking-the-original-phrase). After [PR #95](https://github.com/coryj627/a11yquest/pull/95), a11yQuest accepted the arrival condition that had previously prompted a question.
+
+The local preview contained one link matching the private check, a stop on arrival and the full prohibition on further interaction. The operator cancelled the preview before granting a visit. The cancellation record showed zero browser commands, requests, blocked requests and browser milliseconds. No action was confirmed.
+
+| Measurement | H1 original on [merged build `0969dc7`](https://github.com/coryj627/a11yquest/tree/0969dc771f152f16fcd3d3725d53201405f7950f) |
+| --- | --- |
+| Reported model and requested effort | `claude-sonnet-5-5`, medium |
+| Provider calls and wait | 1 call, 1,525 ms |
+| Reported usage | 1,411 input tokens, 107 output tokens |
+| Estimated cost | US$0.003892 at the [configured rates](specs/provider-requests.md#limits-and-private-records) |
+| Clarifications and corrections | None |
+
+The audit verified the [frozen reservation and case tree](specs/guest-cases-v1.md#version-and-independent-site), the 4,817-byte body against both the approved preview and previous release, and one fresh pair of receipts against the checked interpretation. The site address, paths, private checks, edit and prior replies stayed local. Approval covered one original interpretation with a 30-second timeout, 1,024 output tokens and US$0.05 reserved locally. There was no retry, fallback or tool use. Active author time was unmeasured. All 92 local tests passed separately.
+
+This establishes that the original can reach review on this attempt. The destination and heading have yet to be verified in the browser. No journey was saved, edited or replayed. Independent public completion remains open under [#55](https://github.com/coryj627/a11yquest/issues/55).
+
 ## H1 interpretation without the generic stop
 
 **On 18 December 2026, Sonnet chose `stopAtPage`. The app still asked “Where should the journey end?”** The model returned `link`, `stopAtPage` and `forbid` in order. The link matched the private check. The three source quotes and the restriction matched the [previous interpretation](#h1-interpretation-after-structured-stops). Sonnet did not request clarification.
