@@ -13,7 +13,7 @@ New public journeys default to a fresh interactive Chromium browser. An operator
 **Network.** The [interactive guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) uses the same public address checks and pinned TLS connection as the restricted browser. Playwright routing alone cannot verify the remote peer at connection time. An offline browser receives the checked response. The host makes only credential-free GET requests. A site can still record a request or act on a GET. Use only sites and tasks you have authority to test.
 
 - The starting document may return one 301, 302, 307 or 308 to the displayed HTTPS address with `www.` added and the exact same path. No alias is offered for a host already starting with `www.`. A later document needs an exact same-origin link on the landing site, armed for that dispatch only. No other redirects or page changes are allowed. Replay must reach the original landing address.
-- A sandboxed document can run inline scripts and use inline styles. Only same-origin `.js`, `.mjs` and `.css` files with the matching response type can load. The only query exception is a [verified stylesheet version](#verified-stylesheet-versions). Credentials, form submissions, API calls, sockets, downloads, workers, popups and child frames remain blocked. The content policy suppresses images, media and fonts. Layout and available controls can differ from an ordinary browser.
+- A sandboxed document can run inline scripts and use inline styles. Scripts require same-origin `.js` or `.mjs` files. Styles require same-origin `.css` files or an exact [operator-reviewed stylesheet](#operator-reviewed-stylesheets). All require matching response types. Only [verified stylesheet versions](#verified-stylesheet-versions) and the reviewed display settings below may carry parameters. Credentials, form submissions, API calls, sockets, downloads, workers, popups and child frames remain blocked. The content policy suppresses images, media and fonts. Layout and available controls can differ from an ordinary browser.
 - A visit has 30 seconds of browser work, up to 64 commands including the start, two uses of the same action, 64 resource and document requests combined, 2 MiB per response and 12 MiB total. There is no automatic retry. A stop records a category and, where available, the resource type. It excludes resource addresses, request bodies and console messages.
 
 **Rendered evidence.** The [observer](../../../web/observations.mjs) checks matching accessible names and roles in the rendered tree and retains the ancestor roles and names. A top navigation request needs a navigation landmark outside the main, complementary and footer landmarks. A requested section must be a named ancestor. Visual proximity to a heading alone is insufficient. Only a unique match can proceed. The [same action checks](../../../skills/a11yquest-playwright/scripts/interactive-actions.mjs) run during exploration and in the exported script.
@@ -44,6 +44,34 @@ Earlier approvals retain their exact scripts and query prohibition. Only new int
 
 **Verification.** In a synthetic page, omitting the stylesheet left the requested checkbox hidden. An exact versioned response revealed it and a clean ZIP completed the same task. A stylesheet keeping the box hidden still stopped the journey. A separate two-page case confirmed the original response on replay and stopped on a changed version, changed contents or removal. The tests cover interruption, server response restrictions and attempts to load unapproved parameters. The first two-page run exposed a race between seeing a heading and finishing the new page load. Replay now waits for that load before checking results.
 
+### Operator-reviewed stylesheets
+
+[Issue #128](https://github.com/coryj627/a11yquest/issues/128) · [Address checks](../../../skills/a11yquest-playwright/scripts/operator-style.mjs) · [Operator setup](../../../web/discovery.mjs) · [Guest and ZIP tests](../../../web/interactive.test.mjs)
+
+**Decision.** Keep the stop by default. An HTML link, its resource type and a CSS response cannot independently establish before dispatch that a particular GET is intended for static content. An operator who controls or can independently verify a deployment can supply the exact public address and the SHA-256 of a trusted build artifact. The address limits what can be sent. The checksum limits what the browser can use after the request. Neither prevents a server from acting on a GET.
+
+**Operator setup.** Verify the route and fixed setting against an independent deployment manifest or equivalent trusted source. Use only a public, read-only resource. Check the checksum of the exact uncompressed CSS file, for example with `shasum -a 256 styles.css` on macOS. If either source is missing, leave the setting out. Never copy an untrusted page request into configuration to get past a stop.
+
+Add `stylesheetRules` to the private JSON file selected by `A11YQUEST_SITES` and restart the local app. This synthetic example uses the CSS bytes `label{display:block}` without a final newline.
+
+```json
+{
+  "stylesheetRules": [
+    {
+      "url": "https://field-station.example.org/assets/styles?theme=dark",
+      "sha256": "c8cb2c9d654702ab8c894518f4ee59906b2387e89d50dcc312e079504743a14b"
+    }
+  ]
+}
+```
+
+- Omit the array or use an empty array to keep the default. Up to 16 distinct addresses are supported. Each entry has exactly the two fields shown. The checksum uses 64 lowercase hexadecimal characters. An invalid entry prevents startup.
+- Every origin follows the same rules. The exact HTTPS address must pass the public checks and belong to the landing origin. A rule does not transfer to a redirect host. The path is `/styles`, `/stylesheet` or `/theme`, optionally under `/assets` or `/static`. Choose exactly one literal setting per address from `theme=light`, `theme=dark`, `media=screen` and `media=print`. Wildcards, additional fields, encoded variants, arbitrary values, credentials and fragments are excluded.
+- Review shows the additional limit only if a rule could apply. **Allow guest journey** covers one visit. The host takes its configuration snapshot at startup. A page, model or client cannot add rules. Before dispatch, require the original document declaration and the exact configured address. Require the existing transport and CSS checks and the expected bytes before delivery. Continue to check rendered controls independently.
+- Only observed address and content digests travel with each reviewed page. The ZIP needs no operator configuration. Replay verifies the allowed syntax, exact declaration, landing origin and recorded address before dispatch, then checks the returned bytes. An added, changed or missing resource stops the run. Changing configuration affects fresh exploration only. Existing approvals retain their original scripts. Restricted mode, script loads and navigation gain no permissions.
+
+**Comparison.** On an unrelated synthetic page the default sent one document request and stopped. The configured visit sent the document and one stylesheet, verified the checkbox and produced a working independent ZIP. Keyboard and Guidepup Virtual review used the same single visit decision. Changed origins, unknown or extra settings and script-created links stopped before dispatch. Changed bytes or the wrong response type stopped before delivery. A correctly reviewed file that hid the control still left the task incomplete.
+
 ### Author-selected case
 
 Unrelated examples verified keyboard review, Guidepup Virtual reading of the decision, a five-action journey through a scoped link and two expanding buttons to a checked filter, and independent ZIP replay. Changed scope, a different destination and a prechecked or resetting checkbox stopped replay. The automated authoring check does not establish independent use with a native screen reader.
@@ -52,7 +80,7 @@ The first [#56](https://github.com/coryj627/a11yquest/issues/56) interruption an
 
 **Separate #126 reassessment.** After the unrelated tests, the clarified brief reached the starting site under one guest allowance. The browser sent two page requests and stopped on a stylesheet address without a CSS filename. No control was reached. A separate start-page diagnostic sent two page requests and found that the stylesheet parameter also fell outside the numeric version rule. In each case the stylesheet request was blocked before dispatch. Neither check used AI, saved a journey or ran a replay. The results leave independent completion open under [#56](https://github.com/coryj627/a11yquest/issues/56).
 
-[#128](https://github.com/coryj627/a11yquest/issues/128) tracks verification of other stylesheet endpoints. Keep the site, request, parameter names, values and raw evidence private.
+**#128 evaluation.** The earlier diagnostic supplied no independent deployment evidence or trusted stylesheet bytes. The [operator rule](#operator-reviewed-stylesheets) therefore leaves the stop in place. No new live request was made. Keep the site, request, parameter names, values and raw evidence private.
 
 ## Restricted one-page check
 

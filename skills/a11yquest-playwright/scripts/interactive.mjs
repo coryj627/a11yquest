@@ -128,7 +128,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
 /* styles */      if (parsed.search && kind === 'stylesheet' && !request.isNavigationRequest()) {
-/* styles */        requireScope(/\.css$/i.test(parsed.pathname), 'stylePath', resource);
+/* styles */        requireScope(/\.css$/i.test(parsed.pathname) || styles.listed(parsed.href), 'stylePath', resource);
 /* styles */        const url = await styles.authorize(request.url());
 /* styles */        const file = await read(url, kind);
 /* styles */        stopped.throwIfAborted();

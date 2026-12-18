@@ -63,11 +63,16 @@ export async function listen(handle) {
 
 if (import.meta.main) {
   const { A11YQUEST_HOME, A11YQUEST_SITES, A11YQUEST_BINDINGS } = process.env;
-  const config = A11YQUEST_SITES ? JSON.parse(readFileSync(A11YQUEST_SITES)) : {};
+  let config = {};
+  if (A11YQUEST_SITES) {
+    try { config = JSON.parse(readFileSync(A11YQUEST_SITES)); }
+    catch { throw new Error('Check the private sites configuration file.'); }
+  }
   const prepared = [...sites, ...(config.sites ?? [])];
   if (new Set(prepared.map(s => s.url)).size !== prepared.length) throw new Error('Use distinct starting addresses.');
   const { url } = await serve(resolve(A11YQUEST_HOME || join(homedir(), '.a11yquest')), {
-    prepared, guestMode: config.guestMode, project: config.project, bindings: A11YQUEST_BINDINGS && resolve(A11YQUEST_BINDINGS),
+    prepared, guestMode: config.guestMode, stylesheetRules: config.stylesheetRules,
+    project: config.project, bindings: A11YQUEST_BINDINGS && resolve(A11YQUEST_BINDINGS),
     provider: process.env.A11YQUEST_PROVIDER,
   });
   console.log('Open this private link on this computer. Keep it out of messages and recordings.\n' + url);

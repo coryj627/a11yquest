@@ -442,6 +442,31 @@ test('keyboard and Virtual review the default interactive visit before a single 
   assert.deepEqual(net.requests, ['/']);
 });
 
+test('keyboard and Virtual disclose operator styles in the same guest decision without revealing the address', async t => {
+  const css = 'label{display:block}';
+  const host = { stylesheetRules: [{ url: start + 'styles?media=screen', sha256: hash('sha256', css) }] };
+  const { net, page, brief, input, press, heading, button } = await guestEditor(t, 1, host);
+  const read = await reader(page);
+  net.body = '<style>label{display:none}</style><label><input type="checkbox">Accessible</label>' +
+    '<link rel="stylesheet" href="/styles?media=screen">';
+  net.styles = { '/styles?media=screen': css };
+  await input.fill('field-station.example.org');
+  await brief.fill('Check the Accessible checkbox');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  const review = await read('Allow guest journey');
+  assert.match(review, /Visit limits[\s\S]*theme or display setting[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  assert.doesNotMatch(review, /media=screen/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  await expect(button('Allow this action')).toHaveCount(0);
+  assert.deepEqual(net.requests, ['/', '/styles?media=screen']);
+  await press('Approve and save plan');
+  await heading('Allow one Playwright run?');
+  await expect(page.getByText(/display setting must match/)).toBeVisible();
+});
+
 test('keyboard and Virtual review identify both list items before permission to follow the replacement', async t => {
   const { net, page, brief, input, press, heading } = await guestEditor(t, 1);
   const read = await reader(page);

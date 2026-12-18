@@ -17,7 +17,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 // The trusted host supplies the browser and environment. The public server
 // always supplies the pinned, offline guest browser. No caller supplies a
 // selector, result, permission scope or browser options.
-export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, onObservation, onComplete }) {
+export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, stylesheetRules, onObservation, onComplete }) {
   let session, last;
 
   async function handle(action, data, disconnect, revision, interpretation) {
@@ -48,7 +48,13 @@ export function exploration(root, { address, open, environment, simulateCart, in
     const controller = new AbortController();
     const { signal } = controller;
     const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
-    const mode = interactive ? { interactive: true, stylePolicy: 1 } : {};
+    const landing = revision?.parent.plan.landing;
+    let styles;
+    if (interactive && stylesheetRules?.size) {
+      const origins = new Set((landing ? [landing] : [url, wwwStart(url)]).filter(Boolean).map(s => new URL(s).origin));
+      styles = new Map([...stylesheetRules].filter(([address]) => origins.has(new URL(address).origin)));
+    }
+    const mode = interactive ? { interactive: true, stylePolicy: styles?.size ? 2 : 1 } : {};
     if (interactive) options.requested = route.actions.map(a => a.name).filter(Boolean);
     let authority;
     const soleHeading = permitsSoleHeading(route, environment);
@@ -234,7 +240,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           mkdirSync(folder, { mode: 0o700 });
           record('started', { permission, ...mode, environment, url, route, limits, until, edit, interpretation });
           commands++;
-          browser = await open(url, counts, signal, interactive, revision?.parent.plan.landing);
+          browser = await open(url, counts, signal, interactive, landing, styles);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;

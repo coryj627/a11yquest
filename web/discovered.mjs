@@ -44,7 +44,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const interactive = source.interactive === true;
   assert.equal(start.interactive, source.interactive);
   assert.equal(start.stylePolicy, source.stylePolicy);
-  if (source.stylePolicy !== undefined) assert(interactive && source.stylePolicy === 1);
+  if (source.stylePolicy !== undefined) assert(interactive && [1, 2].includes(source.stylePolicy));
   if (interactive) assert(environment === 'Public' && start.permission);
   assert(environment === 'Public' || (environment === 'Local' && url === fixtureURL &&
     /^http:\/\/127\.0\.0\.1:\d+\/$/.test(url)));
@@ -64,7 +64,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
   assert.equal(finish.stylePolicy, source.stylePolicy);
-  assert.equal(Array.isArray(finish.styles), source.stylePolicy === 1);
+  assert.equal(Array.isArray(finish.styles), Boolean(source.stylePolicy));
   assert.deepEqual(finish.tasks, tasks);
   assert.deepEqual(finish.forbid, forbid);
   assert.equal(finish.stop, route.stop);
@@ -192,7 +192,8 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
     : reviewed.draft.environment === 'Public'
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
-  if (source.stylePolicy === 1) plan.styles = styles;
+  if (source.stylePolicy) plan.styles = styles;
+  if (source.stylePolicy === 2) plan.stylePolicy = 2;
   if (source.interactive) plan.steps.forEach((step, i) => assert.equal(step.input, checks[i].input));
   return { ...plan, discovered: 1, steps: plan.steps.map((step, i) => ({ ...step, ...checks[i] })) };
 }

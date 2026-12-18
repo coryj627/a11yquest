@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,12 +24,12 @@ const article = `<h1>Sea birds</h1>
 const brief = 'Go to field-station.example.org, focus on Field notes in the top nav, ' +
   'activate “Sea birds” under “Coast”, activate Habitat, activate Estuary, then check the box for Mud flats';
 
-function setup(t) {
+function setup(t, stylesheetRules) {
   const net = transport(t.mock);
   Object.assign(net, { body, article });
   const temp = mkdtempDisposableSync(join(tmpdir(), 'interactive-'));
   const root = temp.path;
-  const app = workspace(root, { allowDiscovery: true });
+  const app = workspace(root, { allowDiscovery: true, stylesheetRules });
   t.after(async () => { await app.close(); temp.remove(); });
   const preview = (text = brief) => app('explorepreview', { url: start, brief: text });
   const allow = ({ token }, signal) => app('exploreallow', { token }, signal);
@@ -537,4 +538,161 @@ test('styles must belong to the current document before any late or injected loa
   assert.equal(result.boundary, 'styleSource');
   assert.deepEqual(net.requests, ['/', cssPath, '/article']);
   assert.equal(result.approve, undefined);
+});
+
+const theme = '/assets/styles?theme=dark';
+const linkedTheme = '<link rel="stylesheet" href="' + theme + '">';
+const reviewed = (path = theme, css = showMap) => ({ url: new URL(path, start).href, sha256: hash('sha256', css) });
+
+test('operator rules require exact public static addresses, closed parameter choices and trusted CSS digests', t => {
+  const root = mkdtempDisposableSync(join(tmpdir(), 'rules-'));
+  t.after(() => root.remove());
+  const create = stylesheetRules => workspace(root.path, { allowDiscovery: true, stylesheetRules });
+  const invalid = ['http://example.org/styles?theme=dark', 'https://user@example.org/styles?theme=dark',
+    'https://127.0.0.1/styles?theme=dark', 'https://*.example.org/styles?theme=dark',
+    '/account/styles?theme=dark', '/submit?theme=dark', '/assets/styles.js?theme=dark', '/theme.css?theme=dark',
+    '/styles', '/styles?v=123456', '/styles?token=dark', '/styles?theme=canary', '/styles?theme=dark#',
+    '/styles?theme=%64ark', '/styles?theme=Dark', '/styles?theme=dark&theme=light', '/styles?theme=dark&secret=canary'];
+  for (const rules of [null, {}, [null], [{}], [reviewed(), reviewed()], Array(17).fill(reviewed()),
+    [{ ...reviewed(), sha256: 'canary' }], [{ ...reviewed(), allowUnknown: true }],
+    ...invalid.map(url => [{ ...reviewed(), url: url.startsWith('/') ? start.slice(0, -1) + url : url }])]) {
+    assert.throws(() => create(rules), { message: 'Check the operator stylesheet rules.' });
+  }
+});
+
+test('the default stops before dispatch, including when a client proposes its own operator rule', async t => {
+  const { net, app, explore } = setup(t);
+  net.body = map + linkedTheme;
+  await assert.rejects(app('explorepreview', { url: start, brief: checkMap, stylesheetRules: [reviewed()] }));
+  const result = await explore(checkMap);
+  assert.equal(result.boundary, 'stylePath');
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('one informed visit checks operator CSS before use and only the observed pair reaches the ZIP', async t => {
+  const rules = [reviewed(), reviewed('/static/theme?theme=light', 'body{color:pink}')];
+  const { app, net, preview, allow, root } = setup(t, rules);
+  net.body = map + linkedTheme;
+  net.styles = { [theme]: showMap };
+  const declined = await preview(checkMap);
+  assert.equal(declined.stylePolicy, 2);
+  await app('explorestop', { id: declined.id });
+  await assert.rejects(allow(declined));
+  const visit = await preview(checkMap);
+  rules[0].sha256 = '0'.repeat(64);
+  rules.pop();
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', result.boundary);
+  await assert.rejects(allow(visit));
+  assert.deepEqual(net.requests, ['/', theme]);
+  assert.equal(result.confirmed[0].check, 'checked');
+  const saved = await app('approve', { token: result.approve });
+  const reopened = workspace(root, { stylesheetRules: [reviewed(theme, 'different')] });
+  assert.equal((await reopened('open', saved)).stylePolicy, 2);
+  const { cwd, contents } = await extract(t, reopened, await reopened('export', saved));
+  const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.deepEqual(record.plan.styles, [{ [hash('sha256', reviewed().url)]: reviewed().sha256 }]);
+  assert.throws(() => render({ ...record.plan, stylePolicy: 3 }));
+  const { stylePolicy, ...earlier } = record.plan;
+  assert.equal(stylePolicy, 2);
+  assert.doesNotMatch(render(earlier), /operatorStyle|listed\(|inventory\?/);
+  for (const data of [visit, result, record, reopened.handoff(saved.key), contents.toString()]) {
+    assert.doesNotMatch(JSON.stringify(data), /assets\/styles|theme=dark|static\/theme|theme=light/);
+    assert(!JSON.stringify(data).includes(hash('sha256', 'body{color:pink}')));
+  }
+  simulateDocuments(cwd, net.body, '', false, net.styles);
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.requests, 2);
+  for (const [mode, html, css, count] of [
+    ['address', map + linkedTheme.replace(theme, '/static/theme?theme=light'), showMap, 1],
+    ['content', net.body, showMap + 'body{color:blue}', 2],
+    ['removed', map + '<style>' + showMap + '</style>', '', 1],
+  ]) {
+    const dir = join(root, mode);
+    mkdirSync(dir, { mode: 0o700 });
+    simulateDocuments(dir, html, '', false, { [theme]: css });
+    const failure = await run(record, 'browser', dir);
+    assert.equal(failure.outcome, 'indeterminate', mode);
+    assert.equal(failure.confirmed, 0);
+    const runs = join(dir, 'runs');
+    const log = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(f => f.endsWith('.json')))));
+    assert.equal(log.requests, count);
+    assert.doesNotMatch(JSON.stringify(log), /assets\/styles|theme=dark|static\/theme|theme=light/);
+  }
+});
+
+test('an operator rule cannot authorize another origin, a new parameter or a script-created request', async t => {
+  const { net, app, allow, preview, explore } = setup(t, [reviewed()]);
+  const elsewhere = await app('explorepreview', { url: 'https://another.example.org/', brief: checkMap });
+  assert.equal(elsewhere.stylePolicy, 1);
+  net.body = linkedTheme + map;
+  assert.equal((await allow(elsewhere)).boundary, 'stylePath');
+  assert.deepEqual(net.requests, ['/']);
+  const grant = await preview(checkMap);
+  assert.equal((await app('exploreallow', { token: grant.token, stylesheetRules: [] })).reason, 'permission');
+  await assert.rejects(allow(grant));
+  assert.deepEqual(net.requests, ['/']);
+  const dynamic = '<script>document.head.append(Object.assign(document.createElement("link"),' +
+    '{rel:"stylesheet",href:"' + theme + '"}))</script>';
+  for (const html of [
+    linkedTheme.replace('dark', 'light'), linkedTheme.replace('dark', 'dark&token=canary'),
+    linkedTheme.replace('dark', 'dark&theme=dark'), linkedTheme.replace('theme=', 'unknown='),
+    linkedTheme.replace('dark', '%64ark'), linkedTheme.replace('/assets/', '/static/'),
+    linkedTheme.replace(theme, 'https://another.example.org' + theme), dynamic,
+    '<style>@import "' + theme + '"</style>', '<script src="' + theme + '"></script>',
+    '<script>location.href="' + theme + '"</script>', '<script>fetch("' + theme + '")</script>',
+  ]) {
+    net.requests.length = 0;
+    net.body = html + map;
+    const outcome = await explore(checkMap);
+    assert.equal(outcome.reason, 'boundary', html);
+    assert.equal(outcome.approve, undefined);
+    assert.deepEqual(net.requests, ['/'], html);
+    assert.doesNotMatch(JSON.stringify(outcome), /theme=|canary|assets\/styles/);
+  }
+  net.requests.length = 0;
+  net.body = linkedTheme + map;
+  net.onRequest = () => {
+    net.status = net.requests.length === 1 ? 301 : 200;
+    net.headers = net.status === 301 ? { location: start.replace('https://', 'https://www.') } : {};
+  };
+  assert.equal((await explore(checkMap)).boundary, 'stylePath');
+  assert.deepEqual(net.requests, ['/', '/']);
+});
+
+test('a listed URL still needs the reviewed bytes, CSS response and visible control', async t => {
+  const hidden = '/static/stylesheet?media=print';
+  const hideMap = 'label{display:none}';
+  const { net, explore } = setup(t, [reviewed(), reviewed(hidden, hideMap)]);
+  net.body = map + linkedTheme;
+  net.styles = { [theme]: showMap + '/*changed*/', [hidden]: hideMap };
+  assert.equal((await explore(checkMap)).boundary, 'styleChanged');
+  net.styles[theme] = showMap;
+  net.onRequest = () => { net.headers = net.requests.at(-1) === theme ? { 'content-type': 'text/html' } : {}; };
+  assert.equal((await explore(checkMap)).boundary, 'response');
+  net.body = map + linkedTheme.replace(theme, hidden);
+  const absent = await explore(checkMap);
+  assert.equal(absent.reason, 'missing');
+  assert.equal(absent.approve, undefined);
+  assert.deepEqual(net.requests, ['/', theme, '/', theme, '/', hidden]);
+});
+
+test('a new page needs its own static declaration even when both kinds of stylesheet are allowed', async t => {
+  const { net, explore } = setup(t, [reviewed()]);
+  net.body = linkedTheme + '<a href="/article">Valley</a>';
+  net.styles = { [theme]: showMap, [cssPath]: 'body{color:black}' };
+  const task = 'Follow Valley, then check the Campsites checkbox';
+  net.article = '<h1>Valley</h1>' + map + stylesheet + linkedTheme;
+  const allowed = await explore(task);
+  assert.equal(allowed.status, 'complete');
+  assert.deepEqual(net.requests.slice(0, 3), ['/', theme, '/article']);
+  assert.deepEqual(net.requests.slice(3).sort(), [cssPath, theme].sort());
+  net.requests.length = 0;
+  net.article = '<h1>Valley</h1>' + map + '<script>document.head.append(Object.assign(document.createElement("link"),' +
+    '{rel:"stylesheet",href:"' + theme + '"}))</script>';
+  const stopped = await explore(task);
+  assert.equal(stopped.boundary, 'styleSource');
+  assert.deepEqual(net.requests, ['/', theme, '/article']);
 });
