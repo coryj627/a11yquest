@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import cards from '../references/evaluation/guest-v1/cards.json' with { type: 'json' };
 import { interpret, interpretation } from './interpret.mjs';
+import { SchemaMismatch } from './proposals.mjs';
 import { confirmsHeading, requirements } from './intent.mjs';
 
 import { cases, part, form, submit, cancel } from '../references/evaluation/interpretations.mjs';
@@ -147,7 +148,10 @@ test('an interpretation cannot turn an ambiguous result or a prohibited effect i
     assert.ok(result.parts.some(part => part.reason));
   }
   for (const id of ['L3-cart', 'L3-accordion', 'L4b-cancel', 'L4b-next']) {
-    const result = interpret([cards[id].brief], { parts: cases[id].brief }, 'Public', undefined, true);
+    assert.throws(() => interpret([cards[id].brief], { parts: cases[id].brief }, 'Public', undefined, true), SchemaMismatch);
+    // Check that the actions themselves are still blocked without a stopping clause.
+    const parts = cases[id].brief.filter(part => part.kind !== 'stop');
+    const result = interpret(parts.map(part => part.source), { parts }, 'Public', undefined, true);
     assert.equal(result.brief, undefined);
     assert.ok(result.parts.some(part => part.reason));
   }
@@ -295,9 +299,36 @@ test('a cart count cannot be offered by dropping another requested change', () =
   }
 });
 
+test('public link edits retain the approved check and can ask about it without proposing a new stop', () => {
+  const original = 'Stop when its main heading appears';
+  const parent = approved(['Follow News link', original], [['News', 'click', 'destination', undefined, 'link', 'text']]);
+  const adapter = { recipient: { provider: 'Synthetic', model: 'test' },
+    encode: (system, context, schema) => ({ system, context, kinds: schema.properties.parts.items.properties.kind.enum }) };
+  const edit = part('link', 'Open Events instead', 'Events');
+  const stop = 'Stop somewhere else';
+  const data = { key: 'private-id', request: edit.source + '. ' + stop };
+  const { body, check } = interpretation(data, adapter, 'Public', parent);
+  assert.ok(body.context.constraints.includes(original));
+  assert.ok(body.kinds.includes('askStop'));
+  assert.deepEqual(body.kinds.filter(kind => kind.startsWith('stop')), []);
+  assert.doesNotMatch(body.system, /then stop for|keep, stop/);
+  assert.match(body.system, /use askStop/);
+  for (const kind of ['stop', 'stopAtPage']) {
+    assert.throws(() => check({ parts: [edit, part(kind, stop)] }), SchemaMismatch);
+  }
+  const result = check({ parts: [edit, part('askStop', stop)] });
+  assert.equal(result.question.source, stop);
+  assert.equal(result.question.text, 'Where should the journey end?');
+  assert.equal(result.request, undefined);
+  assert.equal(result.revised, undefined);
+  const local = interpretation(data, adapter, 'Local', parent).body;
+  assert.ok(local.kinds.includes('stop'));
+  assert.match(local.system, /then stop for its new result/);
+});
+
 test('a no-interaction rule ends at the requested link and survives interpretation and a destination edit', () => {
   const open = part('open', 'Open Winter catalog', 'Winter catalog');
-  const stop = part('stop', 'Stop when the linked page opens');
+  const stop = part('stopAtPage', 'Stop when the linked page opens');
   const rule = part('forbid', 'Do not interact with anything on that page');
   const parts = [open, stop, rule];
   const tasks = [parts.map(p => p.source).join('. ') + '.'];
@@ -320,7 +351,7 @@ test('a no-interaction rule ends at the requested link and survives interpretati
   const question = interpret([open.source + '. ' + unclear.source], { parts: [open, unclear] }, 'Public');
   assert.equal(question.question.source, unclear.source);
   assert.equal(question.brief, undefined);
-  for (const proposal of [[open, stop, { ...rule, kind: 'stop' }],
+  for (const proposal of [[open, stop, { ...rule, kind: 'stopAtPage' }],
     [...parts, part('link', 'Follow Books', 'Books')],
     [open, part('forbid', 'Never click anything except Books')]]) {
     assert.equal(interpret(proposal.map(p => p.source), { parts: proposal }, 'Public').brief, undefined);
@@ -378,13 +409,13 @@ test('link stops bind arrival and the identifying heading to the last requested 
   }
 });
 
-test('a suggested stop must preserve the full heading, method and restrictions or ask about the original quote', () => {
+test('an isolated generic stop must preserve the full heading, method and restrictions or ask about the original quote', () => {
   const open = part('link', 'Take me to Winter catalog', 'Winter catalog');
   const stop = part('stop', 'Finish once I see the heading “Winter catalog”', 'Winter catalog');
   const rule = part('forbid', 'Never interact with that page');
   function suggest(end) {
     const parts = [open, end, rule];
-    return interpret([parts.map(p => p.source).join('. ')], { parts }, 'Public');
+    return interpret([parts.map(p => p.source).join('. ')], { parts }, 'Local');
   }
   const proposal = suggest(stop);
   assert.equal(proposal.brief, 'Follow Winter catalog link\nStop once I see the heading “Winter catalog”\nNever interact with that page');

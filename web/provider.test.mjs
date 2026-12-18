@@ -600,6 +600,38 @@ test('interpretation before visiting is screened, bound to the original, single 
   await assert.rejects(app('providerpreview', draft), /budget/);
 });
 
+test('public link interpretation requires a structured stop or a question before a visit', async t => {
+  const { app, api, send, net, records } = await setup(t, { visit: false });
+  const stop = { kind: 'stop', source: 'Stop when the linked page opens', target: '', value: '' };
+  const input = { url: start, brief: [article.source, stop.source, prohibition.source].join('. ') };
+  const preview = () => app('interpretpreview', input);
+  const review = await preview();
+  const { system, output_config } = JSON.parse(review.body);
+  const kinds = output_config.format.schema.properties.parts.items.properties.kind.enum;
+  assert.deepEqual(kinds.filter(kind => kind.startsWith('stop')),
+    ['stopAtPage', 'stopAtHeading', 'stopAtLinkHeading', 'stopAtNamedHeading']);
+  assert.ok(kinds.includes('askStop'));
+  assert.doesNotMatch(system, /Use stop for/);
+  assert.match(system, /use askStop/i);
+
+  // Even an otherwise valid local stop cannot bypass the public response format.
+  api.data = reply({ parts: [article, stop, prohibition] });
+  await assert.rejects(send(review, input), /verified/);
+  assert.equal(records().find(r => r.failure === 'invalid').invalidReason, 'schema');
+  api.data = reply({ parts: [article, prohibition] });
+  await assert.rejects(send(await preview(), input), /verified/);
+  assert.ok(records().some(r => r.invalidReason === 'source'));
+  api.data = reply({ parts: [article, { ...stop, kind: 'askStop' }, prohibition] });
+  const result = await send(await preview(), input);
+  assert.deepEqual(result.question, { source: stop.source, line: 1, offset: article.source.length + 2,
+    text: 'Where should the journey end?' });
+  assert.equal(result.accept, undefined);
+  assert.equal(result.brief, undefined);
+  assert.equal(api.requests.length, 3);
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+});
+
 test('the local 64-part limit rejects oversized replies before matching the source', async t => {
   const { app, api, net, records, send } = await setup(t, { visit: false });
   // The repeated quotes cannot cover this brief. Only the shorter reply
@@ -684,7 +716,7 @@ test('reopening preserves an older invalid receipt and a start without a finish 
 
 test('keyboard author can decline, clarify one line, approve, change and reopen without a provider', async t => {
   const { root, provider, api, net, configure } = await setup(t, { visit: false, html: '<a href="/events">Events</a>' });
-  configure({ maxCalls: 4, totalCents: 20 });
+  configure({ maxCalls: 5, totalCents: 25, totalMs: 150000 });
   const { url, server } = await serve(root, { provider });
   t.after(() => server.close());
   const browser = await chromium.launch();
@@ -716,6 +748,15 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await press('Edit brief');
   await expect(brief).toBeFocused();
   assert.equal(await brief.evaluate(b => b.value.slice(b.selectionStart, b.selectionEnd)), 'Open one of them');
+  const unclear = { kind: 'askStop', source: 'Stop somewhere', target: '', value: '' };
+  await brief.fill(article.source + '. ' + unclear.source + '. Never submit.');
+  await send([article, unclear, prohibition]);
+  await heading('Where should the journey end?');
+  await expect(page.getByRole('button', { name: 'Use these steps and review visit' })).toHaveCount(0);
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  assert.equal(await brief.evaluate(b => b.value.slice(b.selectionStart, b.selectionEnd)), unclear.source);
+  assert.deepEqual(net.requests, []);
   const stop = { kind: 'stopAtHeading', source: 'Finish with the main heading of that page in view', target: '', value: '' };
   const wording = article.source + '. ' + stop.source + '. Never submit.';
   await brief.fill(wording);
@@ -748,12 +789,13 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await expect(change).toHaveValue(request);
   await expect(change).not.toHaveAttribute('aria-invalid', 'true');
   assert.ok(!(await page.content()).includes('private echo'));
-  assert.equal(api.requests.length, 3);
+  assert.equal(api.requests.length, 4);
   assert.deepEqual(net.requests, ['/', '/article']);
   await send([{ kind: 'link', source: request, target: 'Events', value: '' }]);
   await heading('Does this match your request?');
-  const packet = JSON.parse(api.requests[3].body);
-  assert.doesNotMatch(JSON.stringify(packet.output_config), /stopAtHeading/);
+  const packet = JSON.parse(api.requests.at(-1).body);
+  assert.deepEqual(packet.output_config.format.schema.properties.parts.items.properties.kind.enum
+    .filter(kind => kind.startsWith('stop')), []);
   const context = JSON.parse(packet.messages[0].content);
   assert.deepEqual(context.tasks, [request]);
   assert.match(context.constraints.join(' '), /Prohibited action — Submit/);
@@ -804,7 +846,7 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   for (const file of ['journey.spec.mjs', 'definition.json', 'replay.json']) {
     assert.doesNotMatch(readFileSync(join(dir.path, file), 'utf8'), /this time|Please take me|synthetic-key|provider\.example/);
   }
-  assert.equal(api.requests.length, 4);
+  assert.equal(api.requests.length, 5);
 });
 
 test('a reviewed interpretation cannot establish an effect or rescue a stale destination', async t => {
@@ -1030,11 +1072,11 @@ test('a suggested named heading is a check on the selected link, with no guess o
   const preview = await app('interpretpreview', input);
   assert.match(JSON.parse(preview.body).system, /heading as target/);
   api.data = reply({ parts: [{ ...article, source: 'Take me to Read article' },
-    { kind: 'stop', source: 'Finish once I see the heading “Read article”', target: 'Read article', value: '' }, rule] });
+    { kind: 'stopAtNamedHeading', source: 'Finish once I see the heading “Read article”', target: 'Read article', value: '' }, rule] });
   const result = await send(preview, input);
   assert.ok(result.accept);
   const initial = await app('interpretuse', { token: result.accept });
-  assert.equal(initial.stop, 'Stop once I see the heading “Read article”');
+  assert.equal(initial.stop, 'Stop when the main heading reads “Read article”');
   assert.deepEqual(initial.forbid, ['Use any controls on that page']);
   assert.deepEqual(net.requests, []);
   const link = await app('exploreallow', { token: initial.token });
