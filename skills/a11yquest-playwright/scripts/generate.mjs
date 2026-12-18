@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
-import { consequential } from './consequential.mjs';
+import { consequential, destinationOnly } from './consequential.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { pinEffect, sampleEffect, verifyEffect, replayEffect } from './outcomes.mjs';
 import { discoveredTarget, prepareAction, verifyDiscovered } from './discovered.mjs';
@@ -72,7 +72,9 @@ function bind(step, observation, journey) {
   const control = identity(observation.control, controls);
   const name = words(control.name);
   assert(name.trim() && matchesTarget(step.target, control), 'Check the accessible name against the approved target.');
-  assert(!journey.stop.forbid.some(f => words(f).includes(name)), 'The control conflicts with a prohibition.');
+  const arrival = journey.stop.after === step.path && control.role === 'link' && observation.shows?.role === 'heading';
+  assert(!journey.stop.forbid.some(f => !(arrival && destinationOnly.test(f)) && words(f).includes(name)),
+    'The control conflicts with a prohibition.');
   const within = observation.within === undefined ? undefined : identity(observation.within, containers);
   if (words(step.target).includes(' dialog ')) {
     assert(within?.role === 'dialog', 'Identify the named dialog containing this control.');
@@ -149,6 +151,13 @@ export function render(plan) {
     network += '\n' + [pinEffect, sampleEffect, verifyEffect, replayEffect].join('\n');
   }
   if (discovered) {
+    const last = plan.steps.at(-1);
+    assert(last && plan.steps.findIndex(step => step.path === plan.stop.after) === plan.steps.length - 1,
+      'Stop at the reviewed final step.');
+    if (plan.stop.forbid.some(rule => destinationOnly.test(rule))) {
+      assert(last.check === 'destination' && last.input === 'click' && last.control.role === 'link' &&
+        last.url && last.shows?.role === 'heading' && last.shows.name, 'Verify the final link and stop on arrival.');
+    }
     assert(mode === 'public' || (plan.environment === 'Local' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(plan.start)));
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }

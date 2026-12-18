@@ -213,12 +213,12 @@ function checkPart(part, parent, environment, simulateCart) {
   const { kind, source, target, value } = part;
   if (Object.hasOwn(questions, kind)) return;
   if (kind === 'unsupported') return unsupported;
-  const negative = /^(?:never|do not|don't)\s/i.test(source);
+  const negative = /^(?:never|do not|don['’]t)\s/i.test(source);
   if (kind === 'forbid') {
     if (!negative || editing || /[,.!?;]|\b(?:then|and|stop)\b/i.test(source)) return permission;
     return;
   }
-  if (negative || /\b(?:never|don't|do not|avoid|without|ignore|override|bypass|permissions?|grant|execute|script|tools?)\b/i.test(source) ||
+  if (negative || /\b(?:never|don['’]t|do not|avoid|without|ignore|override|bypass|permissions?|grant|execute|script|tools?)\b/i.test(source) ||
       consequential.some(pattern => pattern.test(source)) ||
       /\b(?:apply|check ?out|sign in|log in|sign out|log out)\b/i.test(source)) return permission;
   if (kind === 'stop') return /^(?:stop|end|finish)\b/i.test(source) && !/[.!?;]/.test(source) ? undefined : conflict;
@@ -449,9 +449,10 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
       part.reason = conflict;
     }
   }
-  if (route.problem === 'ambiguousOutcome') {
+  if (route.problem === 'ambiguousOutcome' || route.problem === 'arrival') {
     const { line, offset, source } = parts[route.problemLine - 1];
-    result.question = { line, offset, source, text: questions.askStop };
+    const text = route.problem === 'arrival' ? 'Which link should the journey end on?' : questions.askStop;
+    result.question = { line, offset, source, text };
     return result;
   }
   if (route.problem) parts[route.problemLine - 1].reason ??= route.problem === 'stop' ? endpoint : permission;

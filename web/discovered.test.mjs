@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { home, start, transport } from '../references/playwright/document-transport.mjs';
+import { extract, replayExtraction } from '../references/playwright/zip.mjs';
+import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { run } from './artifacts.mjs';
 import { sites } from './sites.mjs';
 import { workspace } from './workspace.mjs';
@@ -219,13 +221,27 @@ test('competing edits to one public review cannot both save or borrow a prepared
   assert.equal(net.lookups.length, count);
 });
 
+// Supply synthetic DNS and HTTPS only in the isolated Playwright worker.
+// Leave the exported script, grant and launcher unchanged.
+function simulateDocuments(dir, body, article, block = false) {
+  const transportURL = new URL('../references/playwright/document-transport.mjs', import.meta.url);
+  writeFileSync(join(dir, 'playwright.config.mjs'), [
+    "import { mock } from 'node:test';",
+    'import { transport } from ' + JSON.stringify(transportURL.href) + ';',
+    'const state = transport(mock);',
+    'state.body = ' + JSON.stringify(body) + ';',
+    'state.article = ' + JSON.stringify(article) + ';',
+    block ? "state.onRequest = () => { state.answers = ['127.0.0.1']; };" : '',
+    'export default {};',
+  ].join('\n'));
+}
+
 test('standalone public script follows only the reviewed text link and checks the main heading', async t => {
   const { app, review, root } = setup(t);
   const { key } = await approve(app, await review());
   const revision = JSON.parse(readFileSync(record(root)));
   assert.equal(revision.plan.guestPolicy, 1);
   assert.equal(revision.reviewed.executionAuthorized, false);
-  const transportURL = new URL('../references/playwright/document-transport.mjs', import.meta.url);
   for (const [mode, body, reason, commands] of [
     ['same', home + image + '<h2>Article</h2>', undefined, 2],
     ['cover', image, 'identity', 1],
@@ -234,17 +250,7 @@ test('standalone public script follows only the reviewed text link and checks th
   ]) {
     const dir = join(root, mode);
     mkdirSync(dir, { mode: 0o700 });
-    // Only this isolated test directory has a config. Supply synthetic DNS
-    // and HTTPS in the Playwright worker without changing the script or runner.
-    writeFileSync(join(dir, 'playwright.config.mjs'), [
-      "import { mock } from 'node:test';",
-      'import { transport } from ' + JSON.stringify(transportURL.href) + ';',
-      'const state = transport(mock);',
-      'state.body = ' + JSON.stringify(body) + ';',
-      mode === 'policy' ? "state.onRequest = () => { state.answers = ['127.0.0.1']; };" : '',
-      mode === 'heading' ? "state.article = '<h2>Article</h2><h1>Other</h1>';" : '',
-      'export default {};',
-    ].join('\n'));
+    simulateDocuments(dir, body, mode === 'heading' ? '<h2>Article</h2><h1>Other</h1>' : undefined, mode === 'policy');
     const result = await run(revision, 'browser', dir);
     assert.equal(result.reason, reason, mode);
     assert.equal(result.commands, commands);
@@ -252,4 +258,88 @@ test('standalone public script follows only the reviewed text link and checks th
     assert.equal(result.outcome, reason ? 'indeterminate' : 'completed');
     assert.equal(JSON.parse(readFileSync(join(dir, 'replay.json'))).plan.reviewKey, key);
   }
+});
+
+test('a destination-only original and edit end at the approved link through export and standalone replay', async t => {
+  const { app, net } = setup(t);
+  const links = '<h1>Library</h1><a href="/winter">Winter catalog</a><a href="/article">Article</a>';
+  const controls = '<button>Read</button><a href="/beyond">More</a>';
+  net.onRequest = () => {
+    net.body = net.requests.at(-1) === '/' ? links : '<h1>Winter catalog</h1>' + controls;
+  };
+  net.article = '<h1>Article</h1>' + controls;
+  const brief = 'Open Winter catalog. Stop when the page loads. Never interact with the article. Never follow More.';
+  const stop = { after: 'step-1', forbid: ['Interact with the article', 'Follow More'] };
+  let preview = await app('explorepreview', { url: start, brief });
+  let saved;
+  for (const [name, path] of [['Winter catalog', 'winter'], ['Article', 'article']]) {
+    const prior = net.requests.length;
+    assert.equal(preview.problem, undefined);
+    assert.deepEqual(preview.forbid, stop.forbid);
+    const action = await app('exploreallow', { token: preview.token });
+    assert.deepEqual(net.requests.slice(prior), ['/']);
+    assert.equal(action.step.control.name, name);
+    assert.equal(action.step.url, start + path);
+    assert.equal(action.step.check, 'destination');
+    const review = await app('exploreallow', { token: action.token });
+    assert.equal(review.status, 'complete');
+    assert.deepEqual(review.candidate.stop, stop);
+    assert.equal(review.confirmed.length, 1);
+    assert.equal(review.confirmed[0].shows.name, name);
+    assert.equal(review.commands, 2);
+    await assert.rejects(app('exploreallow', { token: action.token }));
+    saved = await approve(app, review);
+    assert.deepEqual(saved.forbid, stop.forbid);
+    assert.deepEqual(app.handoff(saved.key).stop, stop);
+    if (saved.revision === 1) {
+      await assert.rejects(app('revise', { key: saved.key, request: 'Open Article instead and click Read' }));
+      preview = await app('revise', { key: saved.key, request: 'Open Article instead' });
+    }
+    assert.deepEqual(net.requests.slice(prior), ['/', '/' + path]);
+  }
+  const { cwd } = await extract(t, app, await app('export', saved));
+  const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+  assert.deepEqual(plan.stop, stop);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'definition.json'))).journey.stop, stop);
+  assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /Never do the following.[\s\S]*Interact with the article/);
+  assert.equal(plan.guestPolicy, 1);
+  assert.equal(plan.steps.length, 1);
+  assert.throws(() => render({ ...plan, steps: [...plan.steps, { ...plan.steps[0], path: 'step-2' }] }), /final step/);
+  assert.throws(() => render({ ...plan, steps: [{ ...plan.steps[0], check: 'dialog' }] }), /final link/);
+  simulateDocuments(cwd, links, net.article);
+  const result = await replayExtraction(cwd);
+  assert.equal(result.reviewKey, saved.key);
+  assert.equal(result.commandCount, 2);
+  assert.deepEqual(result.unassisted.confirmed, ['step-1']);
+  assert.equal(result.unassisted.outcome, 'completed');
+  assert.equal(result.modelCalls, 0);
+});
+
+test('destination restrictions refuse further actions, other origins and missing or ambiguous evidence', async t => {
+  const { app, net } = setup(t);
+  const brief = 'Open Winter catalog. Do not interact with the destination.';
+  const preview = async text => app('explorepreview', { url: start, brief: text });
+  const allow = step => app('exploreallow', { token: step.token });
+  for (const text of [brief + ' Click Read.', brief.replace('destination', 'destination unless you click Read')]) {
+    const start = await preview(text);
+    assert.equal(start.problem, 'arrival');
+    assert.equal((await allow(start)).reason, 'arrival');
+  }
+  assert.deepEqual(net.lookups, []);
+  for (const html of ['<button>Winter catalog</button>', '<a href="https://outside.example.org/">Winter catalog</a>']) {
+    net.body = html;
+    const refused = await allow(await preview(brief));
+    assert.equal(refused.status, 'interrupted');
+    assert.equal(refused.commands, 1);
+  }
+  assert.deepEqual(net.requests, ['/', '/']);
+  net.body = '<a href="/article">Winter catalog</a>';
+  for (const html of ['<h2>Winter catalog</h2>', '<h1>Winter catalog</h1><h1>Spring catalog</h1>', '<h1>Other</h1>']) {
+    net.article = html + '<a href="/beyond">Read</a>';
+    const result = await allow(await allow(await preview(brief)));
+    assert.equal(result.reason, 'unconfirmed');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+  }
+  assert.deepEqual(net.requests.slice(2), ['/', '/article', '/', '/article', '/', '/article']);
 });

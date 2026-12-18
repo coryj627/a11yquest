@@ -1,6 +1,6 @@
 import { briefSteps, Problem } from './author.mjs';
 import { text } from '../skills/a11yquest-interview/scripts/route.mjs';
-import { consequential } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
+import { consequential, destinationOnly } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 const lower = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -65,50 +65,77 @@ function clause(line) {
   return [{ kind: type === 'button' ? 'button' : 'open', name }];
 }
 
+// The same destination check serves arrival alone and an explicit stop.
+// Remember a requested content type for the existing heading comparison.
+function linkEndpoint(stop) {
+  const arrival = /^stop when (?:the )?(.+) (?:opens|loads|appears)$/i.exec(stop);
+  const location = /^stop (?:on|at) (?:the )?(.+)$/i.exec(stop);
+  const subject = lower(arrival?.[1] ?? location?.[1] ?? '');
+  if (/^(?:(?:linked|destination|next|new|example) )?page$/.test(subject) ||
+      /^(?:destination|demo|example)$/.test(subject)) return 'page';
+  if (arrival && /^(?:guide|article)$/.test(subject)) return subject;
+  return /^(guide|article|details?) page$/.exec(subject)?.[1];
+}
+
 export function requirements(brief) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];
-  let stop, stopLine, issue;
+  let stop, stopLine, arrivalLine, issue;
   for (const [line, original] of tasks.entries()) {
     let source;
     try { source = text(original.replace(/^\d+[.)]\s*/, '')); }
     catch { throw new Problem('Write one instruction after each number.', 'brief', line + 1); }
     for (const { segment } of sentences.segment(source)) {
       const phrase = segment.trim().replace(/[.!]$/, '');
-      const never = /^(?:never|do not|don't) (.+)$/i.exec(phrase);
-      if (never) {
-        forbid.push(never[1][0].toUpperCase() + never[1].slice(1));
-        // Do not agree to a restriction we cannot enforce.
-        if (!consequential.some(pattern => pattern.test(never[1])) &&
-            !/^(?:apply|check ?out|add .+ to (?:the )?(?:cart|basket))\b/i.test(never[1]) &&
-            !/^(?:open|follow|choose|activate|click) (?!any\b|a\b|the\b).+$/i.test(never[1])) {
-          issue ??= { problem: 'permission', problemLine: line + 1 };
-        }
-        continue;
-      }
-      for (const part of phrase.split(/(?:,\s*|\s+(?:and|then)\s+)(?=(?:open|follow|choose|activate|click|change|enter|expand|stop|use|search)\s)/i)) {
+      // A prohibition owns the rest of its sentence. Never split a second
+      // verb out of a negative clause and treat it as an approved action.
+      const never = /(?:^|,\s*(?:(?:and|but) )?|\s+(?:and|then|but)\s+)(?:never|do not|don['’]t)\s+(.+)$/i.exec(phrase);
+      const positive = never ? phrase.slice(0, never.index) : phrase;
+      for (const part of positive.split(/(?:,\s*|\s+(?:and|then)\s+)(?=(?:open|follow|choose|activate|click|change|enter|expand|stop|use|search)\s)/i)) {
+        if (!part) continue;
+        if (/\b(?:never|do not|don['’]t)\b/i.test(part)) issue ??= { problem: 'permission', problemLine: line + 1 };
         if (/^stop\b/i.test(part)) {
           if (stop || !actions.length) issue ??= { problem: 'stop', problemLine: line + 1 };
           stop = part;
           stopLine = line + 1;
           continue;
         }
+        if (arrivalLine) issue ??= { problem: 'arrival', problemLine: line + 1 };
         if (stop) issue ??= { problem: 'stop', problemLine: line + 1 };
         for (const intent of clause(part)) {
           actions.push({ ...intent, path: 'step-' + (actions.length + 1), line: line + 1, wording: part });
         }
       }
+      if (!never) continue;
+      const rule = never[1];
+      forbid.push(rule[0].toUpperCase() + rule.slice(1));
+      if (destinationOnly.test(rule)) {
+        arrivalLine ??= line + 1;
+        if (!actions.length) issue ??= { problem: 'arrival', problemLine: line + 1 };
+      } else if (/^interact\b/i.test(rule) ||
+          /^(?:click|activate|use|press|follow|open|choose) (?:on )?(?:anything|controls?|buttons?|links?|everything|something|elsewhere|there)\b/i.test(rule)) {
+        issue ??= { problem: 'arrival', problemLine: line + 1 };
+      } else if (/[;,]|\b(?:and|then|except|unless|instead|interact|or|after|before)\b/i.test(rule) ||
+          (!consequential.some(pattern => pattern.exec(rule)?.index === 0) &&
+          !/^(?:apply|check ?out|add .+ to (?:the )?(?:cart|basket))\b/i.test(rule) &&
+          !/^(?:open|follow|choose|activate|click) (?!any\b|a\b|the\b).+$/i.test(rule))) {
+        issue ??= { problem: 'permission', problemLine: line + 1 };
+      }
     }
   }
   let last = actions.at(-1);
-  if (stop && last?.kind === 'unknown' && (pageResult.test(last.wording) || /^the dialog closes$/i.test(last.wording))) {
+  if ((stop || arrivalLine) && last?.kind === 'unknown' && (pageResult.test(last.wording) || /^the dialog closes$/i.test(last.wording))) {
     last = actions.at(-2);
   }
   if (!last) issue ??= { problem: 'stop', problemLine: 1 };
-  else if (stop) {
-    const navigation = /^(?:stop when (?:the )?(article|page|guide) opens|stop on (?:the )?(?:(guide|article|details?) )?page)$/i.exec(stop);
+  else if (stop || arrivalLine) {
+    const navigation = stop ? linkEndpoint(stop) : 'page';
     const reveal = /^stop when (?:the )?(.+?) appears?$/i.exec(stop);
-    if (last.kind === 'expand' && reveal) {
+    if (arrivalLine && !['link', 'open'].includes(last.kind)) {
+      issue ??= { problem: 'arrival', problemLine: arrivalLine };
+    } else if (arrivalLine && !navigation) {
+      issue ??= { problem: 'stop', problemLine: stopLine };
+    } else if (last.kind === 'expand' && reveal) {
       last.endpoint = 'reveal';
       last.subject = reveal[1];
       if (/\b(?:or|and|then)\b/i.test(last.subject)) issue ??= { problem: 'ambiguousOutcome', problemLine: stopLine };
@@ -121,7 +148,7 @@ export function requirements(brief) {
       last.endpoint = 'cart';
     } else if (['link', 'open'].includes(last.kind) && navigation) {
       last.kind = 'link';
-      last.endpoint = lower(navigation[1] ?? navigation[2] ?? 'page');
+      last.endpoint = navigation;
     } else if (last.kind !== 'cancel' || !/^stop when (?:the )?dialog closes$/i.test(stop)) {
       issue ??= { problem: 'stop', problemLine: stopLine };
     }
@@ -144,7 +171,7 @@ export function capability(route, environment, simulateCart) {
 }
 
 export function forbidden({ name }, rules) {
-  return Boolean(name && rules.some(rule => lower(rule).includes(lower(name))));
+  return Boolean(name && rules.some(rule => !destinationOnly.test(rule) && lower(rule).includes(lower(name))));
 }
 
 export const identity = ({ role, name }) => ({ role, name });
