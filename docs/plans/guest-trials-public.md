@@ -2,6 +2,27 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## AI interpretation on 18 December 2026
+
+**Sonnet identified the requested link, stopping instruction and prohibition. The app still needed clarification.** The model returned three separate parts in order. The link matched the private check. The stopping instruction and restriction preserved the author's words.
+
+The [local interpreter](../../web/interpret.mjs) accepted all three source quotes. For a stop, the response format carries the quote and an optional heading name. The [local rules](../../web/intent.mjs) still have to translate the wording into something the browser can verify. They could not do that here. The app asked “Where should the journey end?” and offered no journey for approval. The model did not ask a question.
+
+| Measurement | H1 original only |
+| --- | --- |
+| Provider and reported model | Anthropic Messages, `claude-sonnet-5-5` |
+| Requested effort | Medium |
+| Provider calls and wait | 1 call, 1,942 ms |
+| Reported usage | 1,155 input tokens, 103 output tokens |
+| Estimated cost | US$0.003340 at the [configured rates](specs/provider-requests.md#limits-and-private-records) |
+| Intervention | One local question, no answer or correction |
+
+### Scope and evidence
+
+- On [build `e213d28`](https://github.com/coryj627/a11yquest/tree/e213d28a753b9caf5437850096dd774dafd08571), the [frozen reservation](specs/guest-cases-v1.md#version-and-independent-site) and case tree matched. The reviewed 3,995-byte request matched the released body byte for byte. The original wording, including the link label, went to the provider with the public guest constraints and response format. The address, destination paths, private checks, edit and earlier attempts stayed local.
+- Permission covered one interpretation with a 30-second limit, 1,024 output tokens and US$0.05 reserved locally. The audit matched the start and finish records to the checked interpretation. No retry, fallback, tool use or second transfer occurred. Active author time was unmeasured.
+- This separate measurement leaves the [three earlier attempts](#result-on-18-december-2026) intact. No site request, browser action, save, edit, validation or replay took place. Public completion remains unverified under [#55](https://github.com/coryj627/a11yquest/issues/55).
+
 ## Result on 18 December 2026
 
 **H1 stopped again at local review.** After [PR #85](https://github.com/coryj627/a11yquest/pull/85), the app retained the prohibition on further interaction but still could not turn the stopping instruction into a destination check. It never opened the site. Availability, the destination and browser behavior remain untested.

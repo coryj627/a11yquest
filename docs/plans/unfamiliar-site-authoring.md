@@ -57,6 +57,8 @@ The [17 December trial](guest-trials-sonnet.md) verified all seven assisted orig
 
 The [17 December public follow-up](guest-trials-public.md#result-on-17-december-2026) recognized the restriction on further interaction. The [18 December trial](guest-trials-public.md#result-on-18-december-2026) after [PR #85](https://github.com/coryj627/a11yquest/pull/85) reached the same stopping-point error during local review. Neither made a site request or saved an original. The edit required a saved original, so independent public completion remains unverified.
 
+The [separate H1 interpretation](guest-trials-public.md#ai-interpretation-on-18-december-2026) matched the requested link and preserved the stop and prohibition. The app still asked where to end the journey. Only the original wording was tested with Sonnet 5.5 at medium effort. No site visit or replay was authorized in that trial.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.
