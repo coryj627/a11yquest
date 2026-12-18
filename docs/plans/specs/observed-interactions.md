@@ -26,6 +26,22 @@ The [interpreter](../../../web/intent.mjs) uses native English sentence segmenta
 
 Match by role, accessible name, scope, presentation and available method. A text title and an image can share a name and address. Explicit wording narrows the choice. Otherwise ask one question with distinct alternatives. Repeated instructions require confirmation. Stop if there is no observable distinction. An optional [provider request](provider-requests.md) requires separate review and release of the current clause, screened alternatives, relevant observations and author restrictions. A suggestion cannot choose an answer, add a control, change a value or dispatch a command.
 
+## One public link
+
+For [#100](https://github.com/coryj627/a11yquest/issues/100), focus the native control checks only when the [parsed route](../../../web/intent.mjs) contains exactly one public link action. The starting address check, other actions, longer routes and local fixtures keep the full inventory. The host takes the name from the requested action. An author or provider cannot pass a selector, destination or observation filter.
+
+The [observer](../../../web/observations.mjs) still indexes the full accessibility snapshot of the page or dialog on each read. The 128-item limit, frame and dialog checks, heading list and nested scopes stay in force. Only the subsequent Playwright role lookups narrow to links whose names can match. Playwright's exact-name lookup alone would lose case and whitespace variants and possible cover images. The observer and resolver share the name comparison. Only the resolver can accept a cover alias after observing image presentation.
+
+- Keep all potential alternatives, including duplicates, disabled links, unsupported methods and different destinations. Resolve the requested presentation and restrictions from the observed controls. Never infer a destination from wording. A filtered count cannot describe the whole page, so the author sees no page-wide count for this view.
+- Require two consistent reads for the initial decision. Repeat them before accepting an answer or dispatching a click. Compare the complete decision with the reviewed one and recheck the selected element. A changed alternative invalidates the decision. The focused observation cannot resolve another name or grant a visit.
+- After the click, verify the actual destination, page scope and a single identifying main heading with fresh evidence. The same name filter only limits native link lookups on that page. It never filters headings or supplies a result. Approval, saving, reader handoff and [standalone replay](discovered-replay.md) keep their separate checks.
+
+### Controlled comparison
+
+The [observation tests](../../../web/observations.test.mjs) remove an unrelated button between the snapshot and the native check. A full inventory stops. The focused check still requires two reads and stops if the requested link disappears. A different destination, disabled state, container, new alternative, heading, dialog or URL also interrupts confirmation.
+
+On a synthetic page with 43 links, both approaches offered the same three choices, the same two text titles and the same single cover. One local comparison took 113 ms for the full inventory and 14 ms for the focused read, each including confirmation. Timing varies by machine and page. The [journey tests](../../../web/discovered.test.mjs) use simulated DNS and HTTPS to exercise ambiguity, refusal, approval, a revision and a separately authorized ZIP replay. These results cannot explain the [earlier H1 stop](../guest-trials-public.md#h1-public-browser-trial-after-the-accepted-interpretation) or establish public completion under [#55](https://github.com/coryj627/a11yquest/issues/55).
+
 ## Stop on arrival
 
 For [#78](https://github.com/coryj627/a11yquest/issues/78), an author can write “Open Winter catalog. Stop when the linked page opens. Do not interact with anything on that page.” The restriction alone can also end the journey after the link. Name the link before the restriction. To change just the destination, ask “Open Summer catalog instead.” Review the new destination before allowing the visit and link separately.

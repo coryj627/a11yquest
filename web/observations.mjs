@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { fields, lines, text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
+import { matchesName } from './intent.mjs';
 
 const methods = new Map([['link', 'click'], ['button', 'click'], ['searchbox', 'fill'], ['textbox', 'fill'],
   ['combobox', 'selectOption'], ['checkbox', 'check'], ['radio', 'check']]);
@@ -133,7 +134,7 @@ function indexTree(tree, target, heading) {
   return { headings, groups };
 }
 
-async function inspect(page, { target, heading }, samples, signal) {
+async function inspect(page, { target, heading, linkName }, samples, signal) {
   const url = page.url();
   const origin = new URL(url).origin;
   const dialogs = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ visible: true });
@@ -160,6 +161,9 @@ async function inspect(page, { target, heading }, samples, signal) {
   const causes = new Set();
   for (const { item, count } of groups.values()) {
     signal?.throwIfAborted();
+    // Keep the full index for the evidence limit, headings and nested
+    // scopes. Narrow only the native lookups, never by URL or method.
+    if (linkName && (item.role !== 'link' || !item.name || !matchesName(item.name, linkName, true))) continue;
     if (!item.name || item.within.some(s => s.name === null)) {
       for (let i = 0; i < count; i++) controls.push({ ...item, method: null });
       continue;
@@ -194,11 +198,15 @@ async function inspect(page, { target, heading }, samples, signal) {
 
 // A confirmation read must agree on the relevant evidence. Waiting is
 // optional and only for an explicit, initially absent role or heading.
-export async function observe(page, { visit, target, heading, samples = [], waitMs = 0, signal }) {
+export async function observe(page, { visit, target, heading, linkName, samples = [], waitMs = 0, signal }) {
   const start = performance.now();
   const id = randomUUID();
   text(visit);
   lines(samples);
+  if (linkName !== undefined) {
+    text(linkName);
+    if (target || heading) throw new Error('Link discovery requires all candidate links and headings.');
+  }
   if (heading !== undefined) text(heading);
   if (target !== undefined) {
     fields(target, ['role', 'name', 'within', 'presentation', 'destination']);
@@ -210,7 +218,7 @@ export async function observe(page, { visit, target, heading, samples = [], wait
     }
     for (const key of ['name', 'presentation', 'destination']) if (key in target) text(target[key]);
   }
-  const question = structuredClone({ target, heading });
+  const question = structuredClone({ target, heading, linkName });
   screen([question, samples]);
   const reasons = ['inspect'];
   const read = () => inspect(page, question, samples, signal);

@@ -36,6 +36,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#47](https://github.com/coryj627/a11yquest/issues/47) | Freeze seven task cards, test fixtures and separate evaluator checks. Reserve an unfamiliar site. | #46 |
 | [#48](https://github.com/coryj627/a11yquest/issues/48) | Enforce a limited guest visit to a new origin and show that refusal prevents access. | #46 |
 | [#49](https://github.com/coryj627/a11yquest/issues/49) | Observe an unfamiliar page, distinguish controls and detect relevant changes without a model. | #47, #48 |
+| [#100](https://github.com/coryj627/a11yquest/issues/100) | [Test focused observation of a single public link](specs/observed-interactions.md#one-public-link). Preserve every plausible alternative, fresh review and independent destination checks. | #49, #55 findings |
 | [#50](https://github.com/coryj627/a11yquest/issues/50) | Send approved text to the operator-configured provider API and validate a bounded, tool-free proposal. | #46 |
 | [#51](https://github.com/coryj627/a11yquest/issues/51) | Resolve the next interaction from observed evidence, or ask one useful question and stop. | #49, #50 |
 | [#52](https://github.com/coryj627/a11yquest/issues/52) | Use the web app to clarify, decline, correct and review a new route independently. | #51 |

@@ -677,7 +677,8 @@ function explore(draft, interpretation) {
       if (state.lastView) {
         const { name, count, role } = state.lastView;
         work.append(el('p', 'Last verified view — ' + (role === 'page' ? 'page' : 'dialog') +
-          (name ? ' “' + name + '”' : '') + ' with ' + count + (count === 1 ? ' control.' : ' controls.')));
+          (name ? ' “' + name + '”' : '') +
+          (count === undefined ? '.' : ' with ' + count + (count === 1 ? ' control.' : ' controls.'))));
       }
       if (state.stoppedAt) work.append(el('h2', 'First unconfirmed instruction'), el('p', requirement(state.stoppedAt)));
       if (state.unreached?.length) work.append(el('h2', 'Not reached'), list(state.unreached.map(requirement)));
