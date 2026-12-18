@@ -60,6 +60,8 @@ The [17 December public follow-up](guest-trials-public.md#result-on-17-december-
 
 The [separate H1 interpretation](guest-trials-public.md#ai-interpretation-on-18-december-2026) matched the requested link and preserved the stop and prohibition. The app still asked where to end the journey. Only the original wording was tested with Sonnet 5.5 at medium effort. No site visit or replay was authorized in that trial.
 
+The [repeat H1 interpretation](guest-trials-public.md#h1-interpretation-after-structured-stops) offered four structured link checks. Sonnet chose the generic stop again. The app asked the same question and withheld the visit preview. The trial covered interpretation only. Independent public completion remains unverified.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.

@@ -2,6 +2,24 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 interpretation after structured stops
+
+**On 18 December 2026, Sonnet selected the generic `stop` option again.** The [four new link checks](specs/ai-context.md#structured-link-stops) were present in both the instructions and response format. The model returned `link`, `stop` and `forbid` in order. The link matched the private check, and the stopping instruction and restriction retained the author's wording.
+
+The [local interpreter](../../web/interpret.mjs) accepted the source quotes but could not turn the generic stop into a destination check. It asked “Where should the journey end?” and withheld the visit preview. The checked proposal and local question matched the [earlier interpretation](#ai-interpretation-on-18-december-2026) exactly. This attempt did not exercise a structured link check or establish why the model chose the generic option.
+
+| Measurement | H1 original after [PR #89](https://github.com/coryj627/a11yquest/pull/89) |
+| --- | --- |
+| Reported model and requested effort | `claude-sonnet-5-5`, medium |
+| Provider calls and wait | 1 call, 2,403 ms |
+| Reported usage | 1,368 input tokens, 103 output tokens |
+| Estimated cost | US$0.003766 at the [configured rates](specs/provider-requests.md#limits-and-private-records) |
+| Intervention | One local question, no answer or correction |
+
+The trial used [merged build `22de774`](https://github.com/coryj627/a11yquest/tree/22de7744a41dbbccb9a68d4e7c1e13c9954af588) and the unchanged [frozen reservation and case tree](specs/guest-cases-v1.md#version-and-independent-site). The task and guest constraints matched the previous request. The instructions and schema changed. The 4,692-byte release matched the newly approved body byte for byte. The audit matched one fresh pair of provider receipts to the local interpretation. The site address, destinations, private checks, edit and earlier responses stayed local.
+
+Approval covered one interpretation with a 30-second timeout, 1,024 output tokens and US$0.05 reserved locally. There was no retry, fallback, tool use, site request, save, edit, validation or replay. Active author time was unmeasured. The 86 local tests passed separately. Independent public completion remains open under [#55](https://github.com/coryj627/a11yquest/issues/55).
+
 ## AI interpretation on 18 December 2026
 
 **Sonnet identified the requested link, stopping instruction and prohibition. The app still needed clarification.** The model returned three separate parts in order. The link matched the private check. The stopping instruction and restriction preserved the author's words.
