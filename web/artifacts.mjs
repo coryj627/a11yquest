@@ -129,7 +129,9 @@ export async function bundle(revision, attempts, exportLabel) {
       'Start at ' + plan.start + ' in ' + plan.environment + '. ' + plan.conditions.join('. '),
       plan.guestPolicy === 2 && 'The first page must open at ' + plan.landing +
         '. Allow only the reviewed guest actions and same-site scripts and styles. Unexpected actions stop the run.',
-      plan.styles && 'Only same-site stylesheets declared in a page may include a short version number. Replay checks their addresses and contents against the reviewed visit and stops on changes.',
+      plan.stylePolicy === 2
+        ? 'Replay checks same-site stylesheets with a version, theme or display setting against each reviewed page. A changed address, changed file or missing stylesheet stops the run. No operator settings file is needed.'
+        : plan.styles && 'Only same-site stylesheets declared in a page may include a short version number. Replay checks their addresses and contents against the reviewed visit and stops on changes.',
       manual, plan.stop.forbid.length ? 'Stop after the last result. Never do the following.' : 'Stop after the last result.',
       ...plan.stop.forbid,
       plan.discovered && 'This ZIP contains one reviewed browser journey. No matching screen reader script is available.',

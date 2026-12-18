@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 import { publicAddress } from './public-guest.mjs';
+import { operatorStyle } from './operator-style.mjs';
 
 // Embedded in the standalone test too. A URL parser alone accepts arbitrary
 // parameters, duplicates and encodings. Check the exact spelling before DNS.
@@ -47,9 +48,15 @@ export function stylesheetPolicy(page, signal, requireScope) {
   // independent loads for deterministic replay and reset at every navigation.
   const pins = [];
   let current, expected;
+/* rules */  let inventory;
+/* rules */  const listed = input => (expected
+/* rules */    ? current?.reviewed && Object.hasOwn(current.reviewed, hash('sha256', input))
+/* rules */    : inventory?.has(input)) && operatorStyle(input);
   const check = (ok, reason = 'styleChanged') => requireScope(ok, reason, 'stylesheet');
   return {
     pins,
+/* rules */    listed,
+/* rules */    configure(entries) { inventory = entries; },
     expect(reviewed) { expected = reviewed; },
     document(url, body) {
       check(!current || current.sealed);
@@ -59,7 +66,7 @@ export function stylesheetPolicy(page, signal, requireScope) {
       pins.push(files);
     },
     async authorize(input) {
-      const url = versionedStyle(input);
+      const url = versionedStyle(input) || listed(input);
       const doc = current;
       check(url, 'query');
       check(doc && !doc.sealed, 'styleSource');
@@ -76,6 +83,7 @@ export function stylesheetPolicy(page, signal, requireScope) {
     loaded(url, body) {
       const key = hash('sha256', url.href);
       const value = hash('sha256', body);
+/* rules */      if (inventory?.has(url.href)) check(inventory.get(url.href) === value);
       check(!current.reviewed || current.reviewed[key] === value);
       current.files[key] = value;
       current.pending--;

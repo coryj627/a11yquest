@@ -30,7 +30,8 @@ test('operator configuration selects the guest policy before a visit without a c
   for (const guestMode of [undefined, 'interactive', 'restricted']) {
     const root = folder(t);
     const config = join(root, 'sites.json');
-    writeFileSync(config, JSON.stringify({ guestMode }));
+    const stylesheetRules = guestMode && [{ url: start + 'styles?media=print', sha256: 'a'.repeat(64) }];
+    writeFileSync(config, JSON.stringify({ guestMode, stylesheetRules }));
     const child = spawn(process.execPath, ['server.mjs'], {
       cwd: import.meta.dirname, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'],
       env: { A11YQUEST_HOME: root, A11YQUEST_SITES: config, SystemRoot: process.env.SystemRoot },
@@ -47,6 +48,8 @@ test('operator configuration selects the guest policy before a visit without a c
       assert.equal(response.status, 200);
       const review = await response.json();
       assert.equal(review.interactive, guestMode === 'restricted' ? undefined : true);
+      assert.equal(review.stylePolicy, guestMode === 'restricted' ? undefined : guestMode ? 2 : 1);
+      assert.doesNotMatch(JSON.stringify(review), /media=print|a{64}/);
       assert.equal(review.problem, guestMode === 'restricted' ? 'interaction' : undefined);
     } finally {
       lines.close();

@@ -4,6 +4,7 @@ import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
 import { protectGuest, publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
 import { protectInteractive, wwwStart, unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { operatorStyle } from '../skills/a11yquest-playwright/scripts/operator-style.mjs';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { observe } from './observations.mjs';
@@ -14,7 +15,22 @@ const expired = 'This visit is no longer available. Check the address again.';
 const timeoutMs = 30000;
 const validMs = 5 * 60_000;
 
-async function openGuest(url, counts, signal, interactive = false, landing) {
+// Take a private snapshot at startup. No host pattern, arbitrary parameter
+// or operator rule is ever supplied by the author or learned from the page.
+export function stylesheetInventory(rules = []) {
+  const entries = new Map();
+  const invalid = () => new Error('Check the operator stylesheet rules.');
+  if (!Array.isArray(rules) || rules.length > 16) throw invalid();
+  for (const rule of rules) {
+    if (!rule || Object.keys(rule).length !== 2 || !operatorStyle(rule.url) ||
+        typeof rule.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(rule.sha256) ||
+        entries.has(rule.url)) throw invalid();
+    entries.set(rule.url, rule.sha256);
+  }
+  return entries;
+}
+
+async function openGuest(url, counts, signal, interactive = false, landing, styles) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -26,6 +42,7 @@ async function openGuest(url, counts, signal, interactive = false, landing) {
       javaScriptEnabled: interactive, offline: true, storageState: { cookies: [], origins: [] } });
     const guard = interactive ? await protectInteractive(page, url, counts, signal, landing)
       : await protectGuest(page, url, counts, restrictRequests, signal);
+    if (interactive && styles) guard.styles.configure(styles);
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
     guard.confirm();
@@ -50,9 +67,9 @@ async function visit(id, url, counts, signal) {
 
 // Each workspace owns at most one pending or running visit. No browser,
 // account, path, request headers or execution steps come from the client.
-export function discovery(root, prepared, onObservation, onComplete, interactive) {
+export function discovery(root, prepared, onObservation, onComplete, interactive, stylesheetRules) {
   const known = new Set(prepared.map(site => new URL(site.url).origin));
-  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', interactive, onObservation, onComplete });
+  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', interactive, stylesheetRules, onObservation, onComplete });
   let pending, active;
 
   function address(input) {

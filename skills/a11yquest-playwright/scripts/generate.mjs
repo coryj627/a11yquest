@@ -174,6 +174,8 @@ export function render(plan) {
   const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
   const interactive = plan.guestPolicy === 2;
   const styles = Object.hasOwn(plan, 'styles');
+  const rules = Object.hasOwn(plan, 'stylePolicy');
+  if (rules) assert(styles && plan.stylePolicy === 2);
   if (styles) {
     const digest = /^[a-f0-9]{64}$/;
     assert(interactive && Array.isArray(plan.styles) &&
@@ -192,7 +194,13 @@ export function render(plan) {
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
       const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/^import .+\n/gm, '');
-      network += '\n' + guest + (styles ? embed('static-styles.mjs') : '') + withStyles(embed('interactive.mjs'));
+      // Only the new policy can use operator-reviewed resources. Keep the
+      // prior version-only runner byte-for-byte for existing approvals.
+      const resources = (styles ? embed('static-styles.mjs') : '') + withStyles(embed('interactive.mjs'));
+      network += '\n' + guest + (rules
+        ? embed('operator-style.mjs') + resources.replace(/^\/\* rules \*\//gm, '')
+        : resources.replace(/^\/\* rules \*\/.*\n/gm, '')
+          .replace(' || listed(input)', '').replace(' || styles.listed(parsed.href)', ''));
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
       network += 'const pointerPositions = new WeakMap();\n';
       network += [interactiveTarget, prepareInteractive, verifyInteractive].join('\n');
