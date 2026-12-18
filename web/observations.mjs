@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { fields, lines, text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
+import { observedContainers } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 import { publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
 import { matchesName } from './intent.mjs';
 
 const methods = new Map([['link', 'click'], ['button', 'click'], ['searchbox', 'fill'], ['textbox', 'fill'],
   ['combobox', 'selectOption'], ['checkbox', 'check'], ['radio', 'check']]);
 const roles = new Set([...methods.keys(), 'switch', 'tab', 'menuitem', 'listbox', 'spinbutton', 'slider']);
-const containers = new Set(['banner', 'complementary', 'contentinfo', 'form', 'group', 'main',
-  'navigation', 'region', 'search', 'article', 'listitem', 'toolbar']);
+const containers = new Set(observedContainers);
 export const byRole = (root, { role, name }) => root.getByRole(role, { name, exact: true });
 const evidenceLimit = 128;
 const observed = value => ({ state: 'observed', value });

@@ -1,3 +1,8 @@
+// Observation and public link generation must agree on the named ancestors
+// that can identify a control. Dialogs are handled separately as page scope.
+export const observedContainers = Object.freeze(['banner', 'complementary', 'contentinfo', 'form', 'group',
+  'main', 'navigation', 'region', 'search', 'article', 'listitem', 'toolbar']);
+
 // Shared by exploration and standalone replay. Keep these functions self-contained.
 export function discoveredTarget(page, scope, step, byRole) {
   const target = byRole(scope, step.control);

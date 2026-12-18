@@ -7,7 +7,7 @@ import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { pinEffect, sampleEffect, verifyEffect, replayEffect } from './outcomes.mjs';
-import { discoveredTarget, prepareAction, verifyDiscovered, soleHeadingMatches } from './discovered.mjs';
+import { discoveredTarget, observedContainers, prepareAction, verifyDiscovered, soleHeadingMatches } from './discovered.mjs';
 import { selectProject, versionDirectory } from './project.mjs';
 import { checkStartingState, verify } from '../../a11yquest-interview/scripts/review.mjs';
 import { screen } from '../../a11yquest-interview/scripts/share.mjs';
@@ -22,6 +22,7 @@ function identity(item, roles) {
 }
 
 const containers = ['dialog', 'region', 'group', 'form', 'navigation', 'main'];
+const publicLinkScopes = ['dialog', ...observedContainers];
 const results = [...containers, 'heading', 'status', 'button', 'link', 'list'];
 const controls = ['button', 'link', 'combobox', 'textbox', 'searchbox'];
 const words = s => ' ' + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
@@ -66,7 +67,7 @@ function operation(step, { role, name }) {
   return 'click';
 }
 
-function bind(step, observation, journey) {
+function bind(step, observation, journey, linkScopes) {
   fields(observation, ['path', 'control', 'within', 'shows', 'hides', 'url']);
   assert(step.path === observation.path, 'Missing, reordered or substituted step.');
   const control = identity(observation.control, controls);
@@ -75,7 +76,8 @@ function bind(step, observation, journey) {
   const arrival = journey.stop.after === step.path && control.role === 'link' && observation.shows?.role === 'heading';
   assert(!journey.stop.forbid.some(f => !(arrival && destinationOnly.test(f)) && words(f).includes(name)),
     'The control conflicts with a prohibition.');
-  const within = observation.within === undefined ? undefined : identity(observation.within, containers);
+  const scopes = control.role === 'link' ? linkScopes : containers;
+  const within = observation.within === undefined ? undefined : identity(observation.within, scopes);
   if (words(step.target).includes(' dialog ')) {
     assert(within?.role === 'dialog', 'Identify the named dialog containing this control.');
   }
@@ -212,7 +214,11 @@ function repair(plan, prior) {
   plan.repairOf = { run: prior.run, scriptSha256: prior.scriptSha256 };
 }
 
-export function compile(reviewed, observed, previous, options = {}, catalog) {
+export function compile(reviewed, observed, previous, limits = {}, catalog) {
+  return compilePlan(reviewed, observed, { previous, limits, catalog });
+}
+
+function compilePlan(reviewed, observed, { previous, limits, catalog, linkScopes = containers }) {
   verify(reviewed);
   const selection = selectProject(reviewed.draft, catalog);
   const { definition, environment } = reviewed.draft;
@@ -236,7 +242,7 @@ export function compile(reviewed, observed, previous, options = {}, catalog) {
   let dialog;
   const steps = actions.map((step, i) => {
     try {
-      const bound = bind(step, observed.steps[i], journey);
+      const bound = bind(step, observed.steps[i], journey, linkScopes);
       if (dialog) assert(bound.within?.role === 'dialog' && bound.within.name === dialog,
         'Keep the interaction inside the dialog just opened.');
       if (bound.shows?.role === 'dialog') dialog = bound.shows.name;
@@ -248,16 +254,16 @@ export function compile(reviewed, observed, previous, options = {}, catalog) {
     }
   });
   const plan = { journey: { id, revision }, reviewKey, ...selection, environment, start: url.href, conditions: start.conditions,
-    stop: journey.stop, steps, limits: budgets(options, previous?.limits), maxSteps: steps.length, repairDepth: 0 };
+    stop: journey.stop, steps, limits: budgets(limits, previous?.limits), maxSteps: steps.length, repairDepth: 0 };
   if (plan.login) assert(plan.limits.maxCommands >= 2, 'Allow commands for sign-in and the starting visit.');
   if (previous !== undefined) repair(plan, previous);
   return plan;
 }
 
 // Selected by the trusted host, never by page data or a missing catalog entry.
-export function compileGuest(reviewed, observed, limits) {
+export function compileGuest(reviewed, observed, limits = {}) {
   assert(observed && !reviewed.draft.project && !reviewed.draft.account);
-  const plan = { ...compile(reviewed, observed, undefined, limits), guestPolicy: 1 };
+  const plan = { ...compilePlan(reviewed, observed, { limits, linkScopes: publicLinkScopes }), guestPolicy: 1 };
   validateGuest(plan);
   return plan;
 }

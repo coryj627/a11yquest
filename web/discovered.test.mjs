@@ -260,6 +260,46 @@ test('standalone public script follows only the reviewed text link and checks th
   }
 });
 
+test('a public link keeps its named list item through save, handoff and independent replay', async t => {
+  const { app, net, root } = setup(t);
+  const within = { role: 'listitem', name: 'Reading shelf' };
+  const anchor = '<a href="/article">Atlas</a>';
+  const item = '<li aria-label="Reading shelf">' + anchor + '</li>';
+  net.body = '<h1>Library</h1><ul>' + item + '</ul>';
+  net.article = '<h2>Atlas</h2>';
+  const allow = step => app('exploreallow', { token: step.token });
+  const visit = await app('explorepreview', { url: start, brief: 'Follow Atlas. Stop when the linked page opens.' });
+  const review = await allow(await allow(visit));
+  assert.equal(review.status, 'complete');
+  assert.deepEqual(review.confirmed[0].within, within);
+  const saved = await approve(app, review);
+  const offline = workspace(root);
+  assert.deepEqual(offline.handoff(saved.key).steps[0].within, within);
+  const { cwd } = await extract(t, offline, await offline('export', saved));
+  const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+  assert.deepEqual(plan.steps[0].within, within);
+  assert.equal(plan.steps[0].headingLevel, 2);
+  simulateDocuments(cwd, net.body, net.article);
+  const result = await replayExtraction(cwd);
+  assert.equal(result.unassisted.outcome, 'completed');
+  assert.equal(result.modelCalls, 0);
+  const revision = JSON.parse(readFileSync(record(root)));
+  for (const [mode, body] of [
+    ['moved', net.body.replace(anchor, 'Other') + anchor],
+    ['renamed', net.body.replace('Reading shelf', 'Reading shelf B')],
+    ['role', '<div role="group" aria-label="Reading shelf">' + anchor + '</div>'],
+    ['ambiguous', net.body.replace(item, item + item)],
+  ]) {
+    const dir = join(root, mode);
+    mkdirSync(dir, { mode: 0o700 });
+    simulateDocuments(dir, body, net.article);
+    const replay = await run(revision, 'browser', dir);
+    assert.equal(replay.commands, 1, mode);
+    assert.equal(replay.confirmed, 0, mode);
+    assert.equal(replay.outcome, 'indeterminate', mode);
+  }
+});
+
 test('a focused public link retains ambiguity, unsupported methods and missing evidence', async t => {
   const { app, net } = setup(t);
   const request = { url: start, brief: 'Follow Article' };
