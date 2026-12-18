@@ -17,6 +17,14 @@ The [workspace](../../../web/workspace.mjs) keeps the review for 30 minutes at m
 - Existing `j-` files keep their prepared-site checks. Missing catalog entries never trigger discovery. A discovered route cannot borrow an account, prepared reader or prepared export by matching a site or label.
 - On a mismatch, withhold the run and preserve the files and earlier attempts. **Start a separate review** carries forward readable original instructions for the author to check again. An unreadable record requires a new brief or restoration of the original files.
 
+### Named scope of a public link
+
+For [#107](https://github.com/coryj627/a11yquest/issues/107), consider a link called “Atlas” inside a list item called “Reading shelf”. Approval preserves both the list item’s role and its exact name. The reader handoff and Playwright script keep that context. If the link moves outside the item, the item changes role or name, or two items match, replay stops before clicking. It never searches the whole page for a replacement.
+
+The [observer](../../../web/observations.mjs) and [public link compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) share the [supported ancestor roles](../../../skills/a11yquest-playwright/scripts/discovered.mjs). Only a named scope can narrow a link. These roles do not grant permission to activate a container or use it as an arrival check. Prepared scripts, link presentation, exact destination and [heading checks](observed-interactions.md#one-identifying-heading-on-arrival) keep their existing requirements.
+
+The [synthetic ZIP test](../../../web/discovered.test.mjs) verifies the saved scope, successful replay and each refusal. The [generator tests](../../../references/playwright/generation.test.mjs) check the boundary between scopes, actions and results. The [public trial that exposed the mismatch](../guest-trials-public.md#h1-public-trial-with-a-verified-arrival) remains a failed save.
+
 ## One run
 
 **Allow one run** consumes a fresh permission for this revision, target and attempt count. The [runner](../../../web/replay.mjs) issues a separate private scope for the exact script, origin, environment and ordered paths. No retries, repairs or AI calls occur. The browser has up to 30 seconds and 64 commands including the starting visit, with at most two uses of an action.

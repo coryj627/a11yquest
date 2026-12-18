@@ -78,6 +78,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#98 — Diagnose unstable observations](https://github.com/coryj627/a11yquest/issues/98) · [Private checks](specs/guest-observations.md#diagnosing-an-unstable-read)
 - [#103 — Diagnose interrupted transitions](https://github.com/coryj627/a11yquest/issues/103) · [Private transition stages](specs/observed-interactions.md#diagnosing-an-interrupted-transition)
 - [#105 — Verify a sole lower-level heading on arrival](https://github.com/coryj627/a11yquest/issues/105) · [Eligibility and replay](specs/observed-interactions.md#one-identifying-heading-on-arrival)
+- [#107 — Preserve the named scope of a public link](https://github.com/coryj627/a11yquest/issues/107) · [Approval and replay](specs/discovered-replay.md#named-scope-of-a-public-link)
 
 ## Earlier research
 

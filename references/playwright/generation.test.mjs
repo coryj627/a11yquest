@@ -366,6 +366,26 @@ test('public guest generation is explicit, limited to documents and leaves prepa
   }
 });
 
+test('only the public link scope accepts additional named observation roles', () => {
+  const data = buttonTask(start, 'Read article');
+  data.draft.environment = 'Public';
+  const [step] = data.steps;
+  step.control.role = 'link';
+  step.url = start + 'article';
+  for (const role of ['article', 'banner', 'complementary', 'contentinfo', 'listitem', 'search', 'toolbar']) {
+    step.within = { role, name: 'Library' };
+    assert.throws(() => compile(...inputs(data)), /Unsupported control or context/);
+    assert.deepEqual(compileGuest(...inputs(data)).steps[0].within, step.within);
+  }
+  for (const within of [{ role: 'link', name: 'Library' }, { role: 'listitem', name: '' }]) {
+    step.within = within;
+    assert.throws(() => compileGuest(...inputs(data)));
+  }
+  delete step.within;
+  step.shows = { role: 'listitem', name: 'Library' };
+  assert.throws(() => compileGuest(...inputs(data)), /Unsupported control or context/);
+});
+
 test('standalone public replay pins each authorized link and rejects a changed address', async t => {
   const data = buttonTask(start, 'Read article');
   data.publicGuest = true;
