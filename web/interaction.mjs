@@ -56,16 +56,23 @@ export async function dispatch({ page, guard }, step, previous, signal, record, 
   } finally { await action.dispose(); }
 }
 
-export async function verifyTransition({ page, guard }, step, options, pin) {
-  if (step.url) await page.waitForURL(url => url.href === step.url, { timeout });
+export async function verifyTransition({ page, guard }, step, options, pin, transition) {
+  if (step.url) {
+    transition.stage = 'url';
+    await page.waitForURL(url => url.href === step.url, { timeout });
+  }
+  transition.stage = 'effect';
   if (step.check === 'reveal') {
     await locate(page, step).and(page.locator('[aria-expanded=true]')).waitFor({ state: 'visible', timeout });
   } else if (step.check === 'review') {
     await byRole(page, step.within).waitFor({ state: 'hidden', timeout });
+    transition.stage = 'heading';
     await page.getByRole('heading', { name: /^review\b/i }).first().waitFor({ state: 'visible', timeout });
   } else if (step.check === 'cart') {
+    transition.stage = 'heading';
     await page.getByRole('heading', { name: /\bcart\b.*\d/i }).first().waitFor({ state: 'visible', timeout });
   } else if (step.check === 'home' || step.check === 'results' || step.check === 'destination') {
+    transition.stage = 'heading';
     await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible', timeout });
   } else if (step.shows) {
     await byRole(page, step.shows).waitFor({ state: 'visible', timeout });
@@ -74,9 +81,12 @@ export async function verifyTransition({ page, guard }, step, options, pin) {
   } else {
     await verifyValue(page, step);
   }
+  transition.stage = 'guard';
   guard.confirm();
+  transition.stage = 'observation';
   const after = await observe(page, options);
   await observeEffect(page, step, after, true, pin);
+  transition.stage = 'guard';
   guard.confirm();
   return after;
 }

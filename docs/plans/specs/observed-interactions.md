@@ -95,6 +95,25 @@ The private `exploration-<id>` directory contains exclusive records for the star
 
 A completed result contains the candidate and the last verified stopping point. The host can offer a one-use approval for that review. Only an explicit decision saves the plan. An interruption preserves confirmed actions, the first unresolved requirement, the untouched remainder and any uncertainty about a dispatched action. Starting again needs a new decision and a new record.
 
+## Diagnosing an interrupted transition
+
+For [#103](https://github.com/coryj627/a11yquest/issues/103), inspect the private `<step>-after.json` receipt alongside the dispatch and send receipts. A dispatch means the command was attempted. A send means the command returned. Neither establishes arrival. An interrupted action records the active check in `transition.stage`. Only an explicit timeout exception adds `transition.timedOut` with value `true`. The separate session limit and cancellation reasons still take precedence.
+
+| Stage | Check in progress |
+| --- | --- |
+| `dispatch` | Carry out the approved action on the checked element. |
+| `url` | Wait for the exact reviewed address. |
+| `heading` | Wait for the required visible heading. |
+| `effect` | Check an input value or wait for a panel, form or dialog change. |
+| `guard` | Verify that the browser still meets the visit restrictions. |
+| `observation` | Collect fresh evidence. When available, check the [read diagnostic](guest-observations.md#diagnosing-an-unstable-read). |
+| `confirmation` | Compare the observed result with the requested transition. |
+| `revision` | Check the effect against the approved parent and requested change. |
+
+The diagnostic contains no browser error text, selectors, addresses or new page content. Successful receipts omit it. The author sees the existing interruption. Nothing in this field authorizes another action or reaches a provider, handoff or ZIP. The [earlier H1 interruption](../guest-trials-public.md#h1-public-trial-with-focused-link-checks) predates these fields. Timing alone cannot identify the stage.
+
+The [local exploration tests](../../../web/exploration.test.mjs) distinguish a failed URL wait, a timed-out heading wait, multiple main headings, unavailable observation evidence and a contradictory heading. They verify that a successful navigation adds no diagnostic and a consumed grant cannot send another request.
+
 ## Verification
 
 Use the [pinned dependencies](../workflow-controls.md#verification) and run from the repository root.
