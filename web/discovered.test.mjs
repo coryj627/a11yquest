@@ -331,6 +331,49 @@ test('a focused public link retains ambiguity, unsupported methods and missing e
   assert.deepEqual(net.requests, Array(6).fill('/'));
 });
 
+test('a link choice retains the reviewed stop and scope through revision and ZIP replay', async t => {
+  const { app, net, root } = setup(t);
+  const links = '<h1>Reading list</h1><nav aria-label="Guides">' +
+    '<a href="/plants">Plants</a><a href="/article">Wild birds</a></nav>';
+  net.onRequest = () => { net.body = net.requests.at(-1) === '/' ? links : '<h1>Plants</h1>'; };
+  net.article = '<h1>Wild birds</h1>';
+  const stop = 'Stop when its main heading appears';
+  const brief = 'Follow Plants. ' + stop + '. Never interact with the destination.';
+  const allow = step => app('exploreallow', { token: step.token });
+  const review = await allow(await allow(await app('explorepreview', { url: start, brief })));
+  const saved = await approve(app, review);
+  const edit = request => app('revise', { key: saved.key, request });
+  for (const request of [
+    'Choose Wild birds or Insects instead', 'Choose Wild birds button instead',
+    'Choose Wild birds using the cover instead', 'Choose Wild birds, then open Insects instead',
+    'Choose Wild birds instead and follow Insects', 'Select Wild birds instead',
+    'Choose Wild birds instead. Keep the same stop except on Sundays',
+    'Choose Wild birds instead. Keep the same Group', 'Choose Wild birds instead. Still cancel',
+  ]) await assert.rejects(edit(request));
+  const preview = await edit('Choose the Wild birds link instead and keep the same stopping point');
+  assert.equal(preview.stop, stop);
+  assert.deepEqual(preview.forbid, saved.forbid);
+  assert.deepEqual(net.requests, ['/', '/plants']);
+  const link = await allow(preview);
+  assert.equal(link.step.control.name, 'Wild birds');
+  assert.deepEqual(link.step.within, { role: 'navigation', name: 'Guides' });
+  const updated = await approve(app, await allow(link));
+  assert.equal(updated.revision, 2);
+  assert.deepEqual(net.requests, ['/', '/plants', '/', '/article']);
+  const offline = workspace(root);
+  const first = offline.handoff(saved.key);
+  const second = offline.handoff(updated.key);
+  assert.deepEqual(second.stop, first.stop);
+  assert.deepEqual(second.steps[0].within, first.steps[0].within);
+  assert.equal(first.steps[0].control.name, 'Plants');
+  assert.equal(second.steps[0].control.name, 'Wild birds');
+  const { cwd } = await extract(t, offline, await offline('export', updated));
+  simulateDocuments(cwd, links, net.article);
+  const result = await replayExtraction(cwd);
+  assert.equal(result.unassisted.outcome, 'completed');
+  assert.equal(result.modelCalls, 0);
+});
+
 test('a destination-only original and edit end at the approved link through export and standalone replay', async t => {
   const { app, net, root } = setup(t);
   const links = '<h1>Library</h1><a href="/winter">Winter catalog</a><a href="/article">Article</a>';

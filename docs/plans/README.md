@@ -79,6 +79,7 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#103 — Diagnose interrupted transitions](https://github.com/coryj627/a11yquest/issues/103) · [Private transition stages](specs/observed-interactions.md#diagnosing-an-interrupted-transition)
 - [#105 — Verify a sole lower-level heading on arrival](https://github.com/coryj627/a11yquest/issues/105) · [Eligibility and replay](specs/observed-interactions.md#one-identifying-heading-on-arrival)
 - [#107 — Preserve the named scope of a public link](https://github.com/coryj627/a11yquest/issues/107) · [Approval and replay](specs/discovered-replay.md#named-scope-of-a-public-link)
+- [#110 — Review a link choice against the approved journey](https://github.com/coryj627/a11yquest/issues/110) · [Choice and stopping rule](specs/discovered-revisions.md#choosing-a-different-link)
 
 ## Earlier research
 

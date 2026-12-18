@@ -64,6 +64,8 @@ If the app cannot verify a suggestion, choose **Return to your change** or **Ret
 3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. You decide before each action. A change to an unrelated control can stop the edit.
 4. Review the differences and stopping point. **Approve and save plan** creates the next revision. The original version keeps its results. Each version needs separate permission to run.
 
+If the journey follows just one link, try “Choose the Wild birds link instead and keep the same stopping point.” Check the new link name and the exact rule for when to stop. If that rule names the old heading, decide whether you still need that heading before you continue.
+
 On a controlled test site, you can also ask for one value change, such as “Change Topic to Events.” For a search, include the term and the title to open, such as “Search for mugs instead and use the title of Blue mug.” Public sites support same-site links only. Start a separate journey to change the route or restrictions.
 
 ## Check a new address

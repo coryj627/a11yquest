@@ -76,7 +76,8 @@ const editInstructions = publicLinks => 'Interpret the requested change to an ap
   'A title given in the task is already identified even if absent from the previous results. ' +
   'For a replacement link use link, textLink or imageLink with target only, omitting articles and method words. ' +
   (publicLinks
-    ? 'Keep the approved stopping rule when replacing a link. For a changed or unclear stopping rule use askStop with the exact clause. '
+    ? 'Keep the approved stopping rule when replacing a link. Use keep for an explicit reminder to retain that rule. ' +
+      'For a changed or unclear stopping rule use askStop with the exact clause. '
     : 'For a section use expand with target, then stop for its new result. ') +
   'For a typed field use enter, for a selection use select, for an item count use quantity. ' +
   'Give the field or item as target and the new sample or count as value. Leave an implied selection or item target empty. ' +
@@ -452,7 +453,10 @@ function editRequest(changed, parent) {
       return 'Open ' + first.target + ' instead';
     }
     case 'enter': case 'select':
-      if (!first.target) return 'Choose ' + first.value + ' instead';
+      if (!first.target) {
+        if (first.kind !== 'select' || !parent.plan.steps.some(s => s.input === 'selectOption')) return;
+        return 'Choose ' + first.value + ' instead';
+      }
       if (!parent.plan.steps.some(s => same(s.control.name, first.target) &&
           s.input === (first.kind === 'enter' ? 'fill' : 'selectOption'))) return;
       return 'Change ' + first.target + ' to ' + first.value;
@@ -514,8 +518,11 @@ function reviewEdit(result, parent, environment, simulateCart) {
 
   const reminders = parts.filter(p => p.kind === 'keep' || p.kind === 'cancel');
   const reminder = reminders[0];
+  const keepQuestion = last.check === 'destination'
+    ? 'Should the link keep the approved stopping rule? A different rule needs a separate journey.'
+    : 'Which approved field or cancellation should stay the same?';
   if (reminder && (reminders.length !== 1 || !/^(?:still cancel|keep (?:the )?same .+)$/i.test(reminder.source))) {
-    return clarify(reminder, 'Which approved field or cancellation should stay the same?');
+    return clarify(reminder, keepQuestion);
   }
   const request = editRequest(changed, parent);
   if (!request) return clarify(focus, question);
@@ -528,7 +535,7 @@ function reviewEdit(result, parent, environment, simulateCart) {
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
     if (error.message === permission || error.message === unsupported) result.blocked = error.message;
-    else if (reminder) return clarify(reminder, 'Which approved field or cancellation should stay the same?');
+    else if (reminder) return clarify(reminder, keepQuestion);
     else return clarify(focus, question);
   }
   return result;
