@@ -63,6 +63,10 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 
+**The [H1 trial after #115](guest-trials-public.md#h1-original-and-edit-both-completed) completed the independent public requirement.** The browser verified both links in the same list and each version retained its exact approved item. Both versions passed all four runs, including clean ZIP replays. [#55](https://github.com/coryj627/a11yquest/issues/55) remains open for the [live assisted direct link pair](guest-trials-edits.md#separate-offline-check-after-the-trial). The history below keeps earlier outcomes separate.
+
+### Earlier technical trials
+
 The [17 December trial](guest-trials-sonnet.md) verified all seven assisted originals and one edit. The independent case stopped before a visit. The [separate revision trial](guest-trials-edits.md) verified five of seven pairs. Two local questions stopped the other edits. The later offline checks leave those first outcomes unchanged.
 
 The [17 December public follow-up](guest-trials-public.md#result-on-17-december-2026) recognized the restriction on further interaction. The [18 December trial](guest-trials-public.md#result-on-18-december-2026) after [PR #85](https://github.com/coryj627/a11yquest/pull/85) reached the same stopping-point error during local review. Neither made a site request or saved an original. The edit required a saved original, so independent public completion remains unverified.

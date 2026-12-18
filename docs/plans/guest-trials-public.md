@@ -2,6 +2,39 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 original and edit both completed
+
+**On 18 December 2026, the original and its edit each passed the first validation and three independent replays, including a clean ZIP replay.** This completes the independent public requirement for [#55](https://github.com/coryj627/a11yquest/issues/55) on [merged build `af64dc8`](https://github.com/coryj627/a11yquest/tree/af64dc86c0ce3fae6dd2a2c4105fcf01508157e3). The [previous attempt](#h1-edit-at-the-index) stopped before the edited click. All eight results below come from this new series.
+
+### How the edit was verified
+
+The original and the requested replacement were in differently named items. The browser [verified that they shared one visible list](specs/discovered-revisions.md#another-item-in-the-same-list) before offering the replacement. The review identified both items and the proposed destination. After separate click permission, the browser verified the same list again before dispatch. The index observations agreed across two reads at each decision.
+
+Each visit confirmed one click, the exact reserved address and a single matching level-three heading on arrival. Both versions stopped there. Independent scoring verified each candidate before save and checked its compiled plan again. Revision 2 retained the original journey and step identities, parent reference, restrictions and stopping rule. Each [reader handoff](specs/discovered-revisions.md#local-reader-handoff) and ZIP kept its own exact item, link, destination and heading level. No screen reader ran.
+
+| First authoring attempt | Exploration | Browser work within exploration | Save | Confirmed actions |
+| --- | ---: | ---: | ---: | ---: |
+| Original, revision 1 | 523 ms | 501 ms | 3 ms | 1 of 1 |
+| Edit, revision 2 | 430 ms | 413 ms | 3 ms | 1 of 1 |
+
+### Independent runs of both versions
+
+| Fresh guest run | Original runner time | Original wall time | Edit runner time | Edit wall time |
+| --- | ---: | ---: | ---: | ---: |
+| First validation | 303 ms | 911 ms | 302 ms | 926 ms |
+| Workspace replay 1 | 284 ms | 883 ms | 311 ms | 892 ms |
+| Workspace replay 2 | 284 ms | 898 ms | 302 ms | 902 ms |
+| Clean ZIP replay | 293 ms | 1,334 ms | 310 ms | 1,266 ms |
+
+Each exploration and each run used two commands and two document requests. Across ten fresh guest sessions that totals 20 requests, zero blocked and no unreached actions. The [audit](specs/guest-trials.md#independent-runs) verified separate consumed permissions, matching scripts and plans within each version, receipt hashes, ZIP checksums and inventories. Both extracted projects installed offline from their lockfiles and refused execution without a grant before the authorized replay.
+
+### Trial conditions and remaining work
+
+- The tracked checkout was clean. The [case tree and private reservation digest](specs/guest-cases-v1.md#version-and-independent-site) matched. The environment used Node 24.19.0, Playwright 1.66.0 and Chromium 160.0.8195.19. Browser setup took 182 ms.
+- A fresh workspace with no prepared entries reused the [locally checked interpretation](#h1-interpretation-with-the-unchanged-request) for the original. The local editor received only the saved review key and frozen edit. Scripted decisions used the reserved checks to withhold out-of-scope actions. No clarification, intervention, retry, repair or new model call occurred. Active author time was unmeasured.
+- Permission covered only the index and each version’s reserved link. Site scripts, forms, accounts and interaction with the examples were excluded. This series used the full visit allowance.
+- Keep the seven local cases and two prepared controls separate. The [live assisted direct link pair](guest-trials-edits.md#separate-offline-check-after-the-trial) still needs a fresh evaluation. Keep #55 and Milestone 6 open. The [independent author sessions](https://github.com/coryj627/a11yquest/issues/56) remain separate.
+
 ## H1 edit at the index
 
 **On 18 December 2026 the original passed all four runs. The edit reached the index and stopped before a click.** The [previous attempt](#h1-public-trial-with-four-original-runs) declined the edit locally. This time the [editor](specs/discovered-revisions.md#choosing-a-different-link) accepted the change and kept the stopping rule and prohibitions. The public pair remains incomplete.
