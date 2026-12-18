@@ -48,7 +48,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     const controller = new AbortController();
     const { signal } = controller;
     const options = { visit: id, samples: route.actions.map(a => a.value).filter(Boolean), signal };
-    const mode = interactive ? { interactive: true } : {};
+    const mode = interactive ? { interactive: true, stylePolicy: 1 } : {};
     if (interactive) options.requested = route.actions.map(a => a.name).filter(Boolean);
     let authority;
     const soleHeading = permitsSoleHeading(route, environment);
@@ -120,7 +120,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           stop: { after: steps.at(-1).path, forbid: route.forbid } };
       }
       try {
-        if (commands) record('finished', result);
+        if (commands) record('finished', interactive && !interrupted ? { ...result, styles: browser.guard.styles.pins } : result);
       } catch {
         result.receiptMissing = true;
         result.status = 'interrupted';

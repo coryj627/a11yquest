@@ -1,0 +1,92 @@
+import { hash } from 'node:crypto';
+import { publicAddress } from './public-guest.mjs';
+
+// Embedded in the standalone test too. A URL parser alone accepts arbitrary
+// parameters, duplicates and encodings. Check the exact spelling before DNS.
+export function versionedStyle(input) {
+  if (input.length > 2048) return;
+  const url = URL.parse(input);
+  if (!url || !/\.css$/i.test(url.pathname) || url.href !== input ||
+      !/^\?(?:v|ver|version)=(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){0,2}$/.test(url.search)) return;
+  // Reuse all document address checks, including credentials and sensitive
+  // paths. Keep the original URL for dispatch, including the query bytes.
+  const base = input.slice(0, input.indexOf('?'));
+  try {
+    if (publicAddress(base).href + url.search === input) return url;
+  } catch {}
+}
+
+// Use Chromium's HTML parser on the response, never the live page's mutable
+// DOM. Offline, scriptless and isolated even on the second or later document.
+async function declaredStyles(page, document, signal) {
+  signal.throwIfAborted();
+  const parser = await page.context().browser().newPage({
+    javaScriptEnabled: false, offline: true, serviceWorkers: 'block', acceptDownloads: false,
+  });
+  const close = () => parser.close().catch(() => {});
+  signal.addEventListener('abort', close, { once: true });
+  try {
+    signal.throwIfAborted();
+    const links = await parser.evaluate(html => {
+      const template = window.document.createElement('template');
+      template.innerHTML = html;
+      return Array.from(template.content.querySelectorAll('link[rel="stylesheet" i][href]:not([disabled])'),
+        el => el.closest('noscript') ? '' : el.getAttribute('href'));
+    }, new TextDecoder('utf-8', { fatal: true }).decode(document.body));
+    return new Set(links.filter(href => href.includes('?') && href.length <= 2048 &&
+      !/[\s\\#%]/.test(href) && !/(?:^|\/)\.{1,2}\//.test(href))
+      .map(href => URL.parse(href, document.url)?.href));
+  } finally {
+    signal.removeEventListener('abort', close);
+    await close();
+  }
+}
+
+export function stylesheetPolicy(page, signal, requireScope) {
+  // Keep only address and content digests in the reviewed script. Sort
+  // independent loads for deterministic replay and reset at every navigation.
+  const pins = [];
+  let current, expected;
+  const check = (ok, reason = 'styleChanged') => requireScope(ok, reason, 'stylesheet');
+  return {
+    pins,
+    expect(reviewed) { expected = reviewed; },
+    document(url, body) {
+      check(!current || current.sealed);
+      const files = {};
+      current = { url, body, files, reviewed: expected?.[pins.length], pending: 0 };
+      check(!expected || current.reviewed);
+      pins.push(files);
+    },
+    async authorize(input) {
+      const url = versionedStyle(input);
+      const doc = current;
+      check(url, 'query');
+      check(doc && !doc.sealed, 'styleSource');
+      const key = hash('sha256', input);
+      check(!doc.reviewed || Object.hasOwn(doc.reviewed, key));
+      check(!Object.hasOwn(doc.files, key), 'query');
+      doc.files[key] = null;
+      doc.pending++;
+      doc.links ??= declaredStyles(page, doc, signal);
+      check((await doc.links).delete(input), 'styleSource');
+      signal.throwIfAborted();
+      return url;
+    },
+    loaded(url, body) {
+      const key = hash('sha256', url.href);
+      const value = hash('sha256', body);
+      check(!current.reviewed || current.reviewed[key] === value);
+      current.files[key] = value;
+      current.pending--;
+    },
+    confirm() {
+      check(current && !current.pending);
+      if (current.sealed) return;
+      if (current.reviewed) check(Object.keys(current.files).length === Object.keys(current.reviewed).length);
+      pins[pins.length - 1] = Object.fromEntries(Object.entries(current.files).sort());
+      current.sealed = true;
+      current.body = current.links = undefined;
+    },
+  };
+}

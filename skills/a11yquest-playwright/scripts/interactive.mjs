@@ -1,4 +1,5 @@
 import { destination, documentBytes, publicAddress } from './public-guest.mjs';
+import { stylesheetPolicy } from './static-styles.mjs';
 import { consequential } from './consequential.mjs';
 
 // Also embedded in the standalone script. The browser stays offline. Only
@@ -42,6 +43,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       throw new Error('Outside guest scope');
     }
   }
+/* styles */  const styles = stylesheetPolicy(page, stopped, requireScope);
   signal?.throwIfAborted();
   signal?.addEventListener('abort', stop, { once: true });
   page.once('close', stop);
@@ -125,6 +127,14 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         !request.redirectedFrom(), 'request', resource);
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
+/* styles */      if (parsed.search && kind === 'stylesheet' && !request.isNavigationRequest()) {
+/* styles */        requireScope(/\.css$/i.test(parsed.pathname), 'stylePath', resource);
+/* styles */        const url = await styles.authorize(request.url());
+/* styles */        const file = await read(url, kind);
+/* styles */        stopped.throwIfAborted();
+/* styles */        styles.loaded(url, file.body);
+/* styles */        return await route.fulfill({ status: 200, ...file });
+/* styles */      }
       requireScope(!parsed.search, 'query', resource);
       let target;
       try { target = publicAddress(request.url()); }
@@ -141,6 +151,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       }
       response ??= await read(target, kind);
       stopped.throwIfAborted();
+/* styles */      if (kind === 'document') styles.document(target.href, response.body);
       await route.fulfill({ status: 200, ...response });
     } catch { outside('unverified', resource); }
   });
@@ -166,7 +177,9 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     confirm() {
       stopped.throwIfAborted();
       requireScope(!pending && expected && page.url() === expected);
+/* styles */      styles.confirm();
     },
+/* styles */    styles,
     stop,
   };
 }

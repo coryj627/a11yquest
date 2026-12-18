@@ -600,6 +600,7 @@ function explore(draft, interpretation) {
         state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
+        'A stylesheet listed by the page can include a short version number. Other address parameters stop the visit.',
         'A private record keeps your request, page addresses, control names and results on this computer. Saving the plan, sharing with AI and running a test are separate choices.',
         'Allow within 5 minutes. The browser has 30 seconds and up to 64 actions, including opening the page. It can make up to 64 requests and load up to 12 MB in total.',
       ]), el('h2', 'Your request'), original());
@@ -715,12 +716,15 @@ function explore(draft, interpretation) {
         el('p', 'This plan is incomplete. No journey was saved.'));
       if (state.reason === 'boundary') {
         const rules = {
-          origin: 'It points outside the allowed site.', query: 'Its address contains a query.',
+          origin: 'It points outside the allowed site.', query: 'Its address includes parameters outside this visit.',
           path: 'The address may contain private data or an action that needs separate permission.',
           type: 'Only script and style files can load with the page.',
           navigation: 'The browser did not expect this page to open.',
           response: 'The site returned an unsupported response.',
           redirect: 'The site redirected to a different address than allowed.',
+          stylePath: 'Only a file ending in .css can include a stylesheet version.',
+          styleSource: 'The page did not declare this stylesheet when it opened.',
+          styleChanged: 'A stylesheet changed or could not be verified before the next step.',
           size: 'The site exceeded the download limit.', limit: 'The visit reached the request limit.',
           address: 'The site’s network addresses changed during the visit.',
         };
@@ -934,6 +938,7 @@ function permit(s, reader = false) {
     if (s.landing) work.append(el('p', 'The first page must open at ' + s.landing +
       '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.'));
     else if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
+    if (s.stylePolicy) work.append(el('p', 'Versioned stylesheets must match the ones checked when you saved this journey.'));
   }
   if (s.account) work.append(el('p', 'This includes sending the prepared test credentials to the site and checking the signed-in account.'));
   route(s);

@@ -188,6 +188,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
       await action();
       command.dispatch = 'sent';
       stage = 'outcome';
+/* styles */      if (current?.url) await page.waitForURL(url => url.href === current.url, { waitUntil: 'load' });
       await check();
 /* public */      guard.confirm();
       if (current?.value !== undefined) command.confirmedValue = current.value;
@@ -202,6 +203,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* prepared */    await restrictRequests(page, origin, run);
 /* classic *//* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
 /* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
+/* styles */    guard.styles.expect(plan.styles);
     stage = 'starting state';
     const context = page.context();
     if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();

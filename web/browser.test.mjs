@@ -430,7 +430,7 @@ test('keyboard and Virtual review the default interactive visit before a single 
   await brief.fill('Focus on Trails in the top nav, then check the box for Accessible');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Trails[\s\S]*Accessible[\s\S]*Visit limits[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  assert.match(await read('Allow guest journey'), /Trails[\s\S]*Accessible[\s\S]*Visit limits[\s\S]*short version number[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
   assert.deepEqual(net.requests, []);
   await press('Allow guest journey');
   await heading('Review your new plan');
@@ -438,6 +438,7 @@ test('keyboard and Virtual review the default interactive visit before a single 
   await expect(page.getByText('The checkbox changes to checked.')).toBeVisible();
   await press('Approve and save plan');
   await heading('Allow one Playwright run?');
+  await expect(page.getByText(/Versioned stylesheets must match/)).toBeVisible();
   assert.deepEqual(net.requests, ['/']);
 });
 
