@@ -51,6 +51,28 @@ test('address review is local, explicit and separate from accounts, study and re
   assert.deepEqual(net.requests, []);
 });
 
+test('a domain is shorthand only when preparing a public HTTPS review', async t => {
+  const net = transport(t.mock);
+  const app = host(folder(t));
+  const domain = new URL(start).hostname;
+  const brief = 'Open Read article';
+  const view = await app('explorepreview', { url: domain, brief });
+  assert.equal(view.url, start);
+  assert.deepEqual(view.tasks, [brief]);
+  await app('explorestop', { id: view.id });
+  const { token, url } = await preview(app, domain.toUpperCase() + '/');
+  assert.equal(url, start);
+  await assert.rejects(app('visitallow', { token, url: domain }));
+  await assert.rejects(app('visitallow', { token, url }));
+  for (const value of ['127.0.0.1', 'host.internal', 'user@a.org', '//a.org', 'a.org:443',
+    'http://a.org', 'a.org?q=x', 'a.org/#secret', 'a.org/../', 'a.org//', 'a.org\\', 'a.org.',
+    'xn--a.org', 'a..org', 'a.org\n', [domain], 'books.toscrape.com']) {
+    await assert.rejects(preview(app, value), e => e.field === 'url');
+  }
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+});
+
 test('expired, superseded, foreign and mismatched choices never dispatch', async t => {
   const net = transport(t.mock);
   const root = folder(t);
@@ -231,8 +253,24 @@ test('a keyboard user can decline, stop an outstanding visit and keep the draft 
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
-  await page.getByLabel('Starting URL').fill(start);
+  const address = page.getByLabel('Starting URL');
+  const domain = new URL(start).hostname;
+  await address.fill('books.toscrape.com');
+  await draft.fill('Open Travel');
+  await button('Review plan').press('Enter');
+  await expect(heading('Review your plan')).toBeFocused();
+  await button('Edit brief').press('Enter');
+  await address.fill(domain);
+  await expect(address).toHaveAccessibleDescription(/domain uses HTTPS/);
+  assert.equal(await address.evaluate(field => field.validity.valid), true);
   await draft.fill('Keep these steps private');
+  await button('Review new site').press('Enter');
+  await expect(heading('Allow the starting visit?')).toBeFocused();
+  await expect(page.getByText(start, { exact: true })).toBeVisible();
+  await button('Return without visiting').press('Enter');
+  await expect(draft).toBeFocused();
+  await expect(address).toHaveValue(domain);
+  await expect(draft).toHaveValue('Keep these steps private');
   await button('Review a guest visit').press('Enter');
   await expect(heading('Allow one guest visit?')).toBeFocused();
   await expect(page.getByText(start, { exact: true })).toBeVisible();

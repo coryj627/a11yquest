@@ -7,6 +7,7 @@ import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { observe } from './observations.mjs';
 import { exploration } from './exploration.mjs';
+import { startingAddress } from './guided.js';
 
 const expired = 'This visit is no longer available. Check the address again.';
 const timeoutMs = 30000;
@@ -55,10 +56,10 @@ export function discovery(root, prepared, onObservation, onComplete) {
   function address(input) {
     let target;
     try {
-      target = publicAddress(input);
+      target = publicAddress(startingAddress(input));
       screen(target.href);
     } catch {
-      throw new Problem('Use a public https:// address with a simple path. Leave out sign-in links, private data, queries and fragments.', 'url');
+      throw new Problem('Enter a public domain or a full https:// address with a simple path. Leave out sign-in links, private data, queries and fragments.', 'url');
     }
     if (known.has(target.origin)) throw new Problem('Use the prepared journey for this site.', 'url');
     return target.href;

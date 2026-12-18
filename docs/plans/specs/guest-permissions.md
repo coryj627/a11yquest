@@ -8,6 +8,14 @@ The local app can check whether one public HTML document opens. Review the start
 
 The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. The [exploration workflow](observed-interactions.md) uses this same network boundary in a separate visit and requires a new decision for each link.
 
+## Entering a domain
+
+The author-selected follow-up to [#56](https://github.com/coryj627/a11yquest/issues/56) stopped at the address field before any visit. [#120](https://github.com/coryj627/a11yquest/issues/120) lets an author enter a public domain with or without a trailing slash. A domain alone lacks the scheme required by the browser’s URL input and URL parser. The editor accepts text with a URL keyboard. The [shared helper](../../../web/guided.js) adds HTTPS and lowercases a bare ASCII domain. Enter a full address for a path.
+
+The host applies the existing address policy before showing the destination. Prepared addresses stay on their prepared route. Refusing a new visit retains the typed domain and instructions. The page check requires the exact reviewed URL on approval. Exploration binds that URL to its single-use decision. A domain never authorizes a redirect or a different host.
+
+The [address tests](../../../web/discovery.test.mjs) cover local review, no DNS before permission, invalid input, exact approval and keyboard recovery. The [provider tests](../../../web/provider.test.mjs) check that the same observed page still matches after switching between the domain and full address.
+
 ## One decision per visit
 
 The [server](../../../web/server.mjs) exposes discovery through the same authenticated local transport as authoring. The [workspace](../../../web/workspace.mjs) opts in only for the interactive host. A [visit handler](../../../web/discovery.mjs) belongs to one workspace instance. It receives no project credentials, provider configuration or sign-in bindings.
