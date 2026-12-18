@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { station } from '../references/evaluation/guest-v1/fixture.mjs';
 import { observe, recheck } from './observations.mjs';
+import { requirements, resolve } from './intent.mjs';
 
 let browser;
 before(async () => { browser = await chromium.launch(); });
@@ -200,8 +201,54 @@ test('a delayed heading needs two consistent reads, and a changing destination s
   });
   const unstable = await recheck(page, previous);
   assert.equal(unstable.status, 'unstable');
+  assert.deepEqual(unstable.instability, { read: 2, causes: ['controls'] });
   assert.equal(unstable.reuse.valid, false);
   assert.ok(unstable.reuse.reasons.includes('unstable'));
+});
+
+test('private instability codes distinguish the failing check and read without saving new page text', async t => {
+  const { page } = await setup(t);
+  const snapshot = page.ariaSnapshotJSON.bind(page);
+  const html = '<h1>Library</h1><a href="/pools">Tide pools</a><button>More</button>';
+  let change;
+  t.mock.method(page, 'ariaSnapshotJSON', async options => {
+    const tree = await snapshot(options);
+    await change();
+    return tree;
+  });
+  for (const [cause, mutation, at] of [
+    ['controlCount', () => document.querySelector('button').remove(), 1],
+    ['url', () => history.replaceState(null, '', '/new-path'), 1],
+    ['dialogCount', () => document.body.insertAdjacentHTML('beforeend', '<dialog open>Private</dialog>'), 1],
+    ['controlCount', () => document.querySelector('a').remove(), 2],
+  ]) {
+    await page.setContent(html);
+    let reads = 0;
+    change = async () => { if (++reads === at) await page.evaluate(mutation); };
+    const result = await read(page);
+    assert.equal(result.status, 'unstable', cause);
+    assert.deepEqual(result.instability, { read: at, causes: [cause] });
+    assert.equal(result.reads, at);
+    assert.deepEqual(result.reasons, at === 1 ? ['inspect'] : ['inspect', 'confirm']);
+  }
+  change = () => {};
+  await page.setContent(html);
+  const stable = await read(page);
+  assert.equal(stable.status, 'observed');
+  assert.equal(Object.hasOwn(stable, 'instability'), false);
+});
+
+test('an exact target read can miss alternatives to a public link decision', async t => {
+  const { page } = await setup(t);
+  await page.setContent('<a href="/pools">Tide pools</a>' +
+    '<a href="/cover"><img alt="Cover of Tide pools"></a><a href="/more">TIDE POOLS</a>');
+  const exact = await read(page, article);
+  assert.equal(exact.status, 'matched');
+  assert.equal(state(exact).controls.length, 1);
+  const route = requirements('Follow Tide pools');
+  const inventory = await read(page);
+  const decision = resolve(route.actions[0], inventory, route, 'Public');
+  assert.equal(decision.options.length, 3);
 });
 
 test('reject unsafe fields and unsupported destinations without retaining their contents', async t => {

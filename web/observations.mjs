@@ -146,7 +146,9 @@ async function inspect(page, { target, heading }, samples, signal) {
   const tree = await root.ariaSnapshotJSON({ timeout: 3000, signal });
   if (count) {
     const [dialog] = tree;
-    if (!['dialog', 'alertdialog'].includes(dialog?.role)) return { state, status: 'unstable' };
+    if (!['dialog', 'alertdialog'].includes(dialog?.role)) {
+      return { state, status: 'unstable', causes: ['dialogSnapshot'] };
+    }
     Object.assign(scope, { role: dialog.role, name: label(dialog.name) });
     if (!scope.name) return { state, status: 'unsupported' };
   }
@@ -155,7 +157,7 @@ async function inspect(page, { target, heading }, samples, signal) {
   const { headings, groups } = index;
   state.headings = headings;
 
-  let unstable = false;
+  const causes = new Set();
   for (const { item, count } of groups.values()) {
     signal?.throwIfAborted();
     if (!item.name || item.within.some(s => s.name === null)) {
@@ -164,7 +166,7 @@ async function inspect(page, { target, heading }, samples, signal) {
     }
     const matches = await matchesInScope(root, item, groups, samples);
     if (matches.length !== count) {
-      unstable = true;
+      causes.add('controlCount');
       continue;
     }
     for (const detail of matches) {
@@ -178,9 +180,11 @@ async function inspect(page, { target, heading }, samples, signal) {
   const focus = { tag: ['body', 'html', 'a', 'button', 'select', 'input', 'textarea', 'dialog'].includes(tag) ? tag : 'other' };
   const active = controls.findIndex(item => item.focused);
   for (const item of controls) delete item.focused;
+  if (page.url() !== url) causes.add('url');
+  if (await dialogs.count() !== count) causes.add('dialogCount');
+  if (causes.size) return { state, status: 'unstable', causes: [...causes], focus, active };
   let status = 'observed';
-  if (unstable || page.url() !== url || await dialogs.count() !== count) status = 'unstable';
-  else if (target && !roles.has(target.role)) status = 'unsupported';
+  if (target && !roles.has(target.role)) status = 'unsupported';
   else if ((heading && headings.length > 1) || (target && controls.length > 1)) status = 'ambiguous';
   else if ((heading && !headings.length) || (target && !controls.length)) status = 'missing';
   else if (target && (!controls[0].method || controls[0].disabled)) status = 'unsupported';
@@ -229,6 +233,11 @@ export async function observe(page, { visit, target, heading, samples = [], wait
     reasons.push('confirm');
     const check = await read();
     if (current.status !== check.status || !isDeepStrictEqual(current.state, check.state)) {
+      // Keep the first evidence. Only fixed categories from the failing
+      // read belong in the private diagnostic, never the changed values.
+      current.causes = check.causes ?? ['url', 'origin', 'scope', 'headings', 'controls']
+        .filter(key => !isDeepStrictEqual(current.state[key], check.state[key]));
+      if (!current.causes.length) current.causes.push('status');
       current.status = 'unstable';
     } else {
       current = check;
@@ -240,6 +249,7 @@ export async function observe(page, { visit, target, heading, samples = [], wait
   if (active >= 0) focus.ref = state.controls[active].ref;
   return { id, visit, at: new Date().toISOString(), source: 'Playwright', question, status,
     elapsedMs: Math.round(performance.now() - start), reads: reasons.length, reasons,
+    ...(current.causes && { instability: { read: reasons.length, causes: current.causes } }),
     browserState: observed(state), domFocus: focus ? observed(focus) : { state: 'missing', reason: 'Unresolved scope' },
     readerPosition: noReader, readerOutput: noReader };
 }

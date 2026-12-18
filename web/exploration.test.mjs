@@ -556,6 +556,27 @@ test('substituting the control stops before dispatch and preserves all remaining
   assert.deepEqual(await app('explorestatus', { id: result.id }), result);
 });
 
+test('an unstable pre-click read explains the private stop without a click or an author-visible diagnostic', async t => {
+  const { app, first, page, root, requests } = await local(t, 'L1-link');
+  const snapshot = page.ariaSnapshotJSON.bind(page);
+  t.mock.method(page, 'ariaSnapshotJSON', async options => {
+    const tree = await snapshot(options);
+    await page.getByRole('link', { name: first.step.control.name, exact: true }).evaluate(el => el.remove());
+    return tree;
+  });
+  const result = await allow(app, first);
+  assert.equal(result.reason, 'changed');
+  assert.equal(result.commands, 1);
+  assert.equal(result.approve, undefined);
+  assert.deepEqual(requests, ['/']);
+  assert.doesNotMatch(JSON.stringify(result), /instability|controlCount/);
+  const dir = join(root, 'exploration-' + result.id);
+  const file = join(dir, first.step.path + '-changed.json');
+  const { observation } = JSON.parse(readFileSync(file));
+  assert.deepEqual(observation.instability, { read: 1, causes: ['controlCount'] });
+  assert.ok(!readdirSync(dir).some(name => name.endsWith('-dispatch.json')));
+});
+
 test('a real change is required before Cancel and must still hold at dispatch', async t => {
   const { app, first, page } = await local(t, 'L4a-modal');
   let step = first;
