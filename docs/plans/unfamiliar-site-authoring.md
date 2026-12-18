@@ -44,6 +44,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#54](https://github.com/coryj627/a11yquest/issues/54) | Make a plain-language edit, verify its ZIP in isolation and check the reader handoff. | #53 |
 | [#55](https://github.com/coryj627/a11yquest/issues/55) | Report fidelity, edits and independent replays. Compare first attempts with the later AI-assisted series. | #54, then #67–70 for the follow-up |
 | [#56](https://github.com/coryj627/a11yquest/issues/56) | Observe independent keyboard and screen reader authoring and receipt of the requested revision. | #54 |
+| [#118](https://github.com/coryj627/a11yquest/issues/118) | [Reduce repeated confirmations](unfamiliar-site-sessions.md#what-changes-next) for routine guest actions and separate the saved version from an optional test run. | #56 findings |
 | [#67](https://github.com/coryj627/a11yquest/issues/67) | Pin Sonnet 5.5 medium for new AI work and document the requirements for an exception. | #50 |
 | [#68](https://github.com/coryj627/a11yquest/issues/68) | Ground suggestions in current observations, progress and constraints. | #67 |
 | [#69](https://github.com/coryj627/a11yquest/issues/69) | Interpret an ordinary brief or edit before a limited parser can reject it. | #67 |
@@ -64,6 +65,8 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials.md) track discovery, edits and independent replay. The reserved public site stays out of development.
 
 **The [technical trial for #55](guest-trials-edits.md#technical-decision-for-55) met its acceptance criteria.** The [live assisted direct link](guest-trials-edits.md#live-direct-link-pair-on-18-december-2026) and [independent public journey](guest-trials-public.md#h1-original-and-edit-both-completed) each completed four runs per version, including clean ZIP replays. The earlier seven-case trial verified search and both cancellations. The cart edit still lacks live confirmation. Keep the milestone open for [independent author sessions](https://github.com/coryj627/a11yquest/issues/56).
+
+The [two local author sessions](unfamiliar-site-sessions.md) exposed repeated approvals and a gap between correcting a draft and receiving a saved revision. One participant tried both access methods. The directed tasks leave independent authoring unverified. Keep [#56](https://github.com/coryj627/a11yquest/issues/56) open for an author-selected site and ordinary goal. Track the approval burden in [#118](https://github.com/coryj627/a11yquest/issues/118).
 
 ### Earlier technical trials
 

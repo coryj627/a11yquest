@@ -139,7 +139,9 @@ The [AI-assisted trial procedure](guest-trials.md#ai-assisted-authoring) superse
 
 ## Author trial
 
-[#56 — Independent author sessions](https://github.com/coryj627/a11yquest/issues/56) · [Previous protocol](independent-authoring.md)
+[#56 — Independent author sessions](https://github.com/coryj627/a11yquest/issues/56) · [Protocol](independent-authoring.md#unfamiliar-site-sessions-for-56) · [Findings](../unfamiliar-site-sessions.md)
+
+For the follow-up, let the author choose the site, task and ordinary change. Accept their own wording without a template or modeled route. Record where the existing tool first succeeds or stops. Make any product changes against general examples. Keep the original request intact for reassessment and label a post-change run separately. A previously modeled site cannot establish fresh generalization. Measure approval burden under [#118](https://github.com/coryj627/a11yquest/issues/118) alongside independent completion.
 
 Use fresh workspaces and a resettable, unconfigured site. Keep the previous visit-disabled study intact. Obtain consent separately for participation, measurement and anonymous reporting. Limit all visits and transfers to the approved test scope. Use synthetic inputs and avoid recording keys, private content, raw speech or screenshots.
 
