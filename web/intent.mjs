@@ -124,11 +124,13 @@ export function linkEndpoint(stop, name) {
 
 // These are requests for a particular interaction. A link with the same
 // name cannot satisfy them. Keep the full phrase, including any scope.
+const checkboxVerbs = 'check|uncheck|toggle|select|deselect|tick|untick|clear';
+const checkboxRequest = new RegExp(String.raw`^(?:${checkboxVerbs})\s+(?:(?:the )?box(?: for\b|$)|.*\bcheck ?box\b)`, 'i');
 export function unavailableInteraction(source) {
   const request = source.replace(/^please\s+/i, '');
   if (/^(?:focus|(?:move|set) (?:the )?focus)\s+\S/i.test(request)) return 'focus';
   if (/^hover\s+\S/i.test(request)) return 'hover';
-  if (/^(?:un)?check\s+(?:(?:the )?box(?: for\b|$)|.*\bcheck ?box\b)/i.test(request)) return 'checkbox';
+  if (checkboxRequest.test(request)) return 'checkbox';
 }
 
 // Splitting for display must never make a new clause executable. Use the
@@ -137,7 +139,7 @@ export function unavailableInteraction(source) {
 const verbs = 'open|follow|choose|activate|click|change|enter|expand|stop|use|search';
 const separator = new RegExp(String.raw`(?:,\s*|\s+(?:and|then)\s+)(?=(?:${verbs})\s)`, 'i');
 const reviewSeparator = new RegExp(String.raw`(?:,\s*(?:(?:and|then) )?|\s+(?:and|then)\s+)` +
-  String.raw`(?=(?:please )?(?:${verbs}|go to|focus|(?:move|set) (?:the )?focus|hover|select|check|uncheck)\s)`, 'i');
+  String.raw`(?=(?:please )?(?:${verbs}|${checkboxVerbs}|go to|focus|(?:move|set) (?:the )?focus|hover)\s)`, 'i');
 function clauses(positive) {
   const review = positive.split(reviewSeparator);
   return review.some(part => !pageResult.test(part) && unavailableInteraction(part)) ? review : positive.split(separator);
