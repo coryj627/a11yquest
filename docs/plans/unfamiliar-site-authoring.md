@@ -55,7 +55,7 @@ The [frozen cases](specs/guest-cases-v1.md) and [technical results](guest-trials
 
 The [17 December trial](guest-trials-sonnet.md) verified all seven assisted originals and one edit. The independent case stopped before a visit. The [separate revision trial](guest-trials-edits.md) verified five of seven pairs. Two local questions stopped the other edits. The later offline checks leave those first outcomes unchanged.
 
-The [independent public follow-up](guest-trials-public.md) recognized the restriction on further interaction. Local review still could not determine what to verify at the destination. No site request was made, so the original and edit remain unverified.
+The [17 December public follow-up](guest-trials-public.md#result-on-17-december-2026) recognized the restriction on further interaction. The [18 December trial](guest-trials-public.md#result-on-18-december-2026) after [PR #85](https://github.com/coryj627/a11yquest/pull/85) reached the same stopping-point error during local review. Neither made a site request or saved an original. The edit required a saved original, so independent public completion remains unverified.
 
 ## When to close the milestone
 
