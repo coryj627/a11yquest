@@ -68,6 +68,8 @@ In the [H1 interpretation after #92](guest-trials-public.md#h1-interpretation-wi
 
 The [H1 repeat after #95](guest-trials-public.md#h1-interpretation-with-the-unchanged-request) used the same request and produced the same checked parts. The updated local check accepted the original stopping point without clarification. The visit preview was cancelled with zero site requests. Browser verification, saving, revision and replay remain open under [#55](https://github.com/coryj627/a11yquest/issues/55).
 
+The [H1 browser trial](guest-trials-public.md#h1-public-browser-trial-after-the-accepted-interpretation) continued the accepted interpretation without another model call. The first index read contained the requested link, but the observer marked the page evidence unstable before a click could be offered. One request was made. No version was saved, so the edit and independent runs were ineligible. [#55](https://github.com/coryj627/a11yquest/issues/55) remains open.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.
