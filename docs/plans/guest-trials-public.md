@@ -2,6 +2,41 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 public trial with focused link checks
+
+**On 18 December 2026, a11yQuest sent the approved click and stopped because it could not verify arrival.** The [earlier trial](#h1-public-browser-trial-after-the-accepted-interpretation) stopped at the index. This time, [focused observation](specs/observed-interactions.md#one-public-link) found one enabled link. Two reads agreed at review and two more agreed immediately before dispatch. Both decisions matched the reserved name and destination. No [instability code](specs/guest-observations.md#diagnosing-an-unstable-read) appeared.
+
+| Version | First attempt | Validation and replays |
+| --- | --- | --- |
+| Original | Two commands and two requests, zero blocked. The click was sent. Its effect was uncertain. No action was confirmed or saved. | Ineligible |
+| Edit | Authorized. Without a saved original the edit could not start. | Ineligible |
+
+### Where verification stopped
+
+The initial observation took 41 ms and the pre-click observation took 11 ms. The private records show distinct permissions for opening the index and activating the link. The click and its send receipt matched the reviewed action. The final check recorded `unconfirmed` 3,003 ms after the send receipt, with no destination observation. Exploration took 3,537 ms, including 3,514 ms of browser work. Active author time was unmeasured.
+
+The [transition code](../../web/interaction.mjs) waits for the exact URL and then for one visible level-one heading before recording the destination view. Each wait allows three seconds. The record does not identify which check failed. The [original availability check](specs/guest-cases-v1.md#version-and-independent-site) matched the heading by role and name without requiring a level. It cannot establish the current page structure.
+
+Five separate synthetic cases used the same link and guest workflow with [simulated DNS and HTTPS](../../references/playwright/document-transport.mjs). Only the destination markup changed.
+
+| Synthetic destination | Observation saved after click | Result |
+| --- | --- | --- |
+| Matching level-one heading | Yes | Confirmed |
+| Matching level-three heading | No | Unconfirmed after 3,000 ms |
+| No heading | No | Unconfirmed after 3,001 ms |
+| Different level-one heading | Yes | Unconfirmed after 10 ms |
+| Two level-one headings | No | Unconfirmed after 10 ms |
+
+A lower-level heading and a missing heading both reproduced the timing and lack of a destination observation. Neither establishes the cause on the public site. A useful next diagnostic would distinguish the URL wait, heading wait and subsequent observation in private records while retaining independent [arrival checks](specs/observed-interactions.md#stop-on-arrival).
+
+### Scope and decision
+
+- The [merged build `095d599`](https://github.com/coryj627/a11yquest/tree/095d599fd0d4898baa1d42f0893fc159d8644070) matched the tree that passed all 230 local tests. The tracked checkout was clean. The reservation digest and frozen case tree matched. The environment was Node 24.19.0, Playwright 1.66.0 and Chromium 160.0.8195.19.
+- This browser trial continued the [accepted interpretation](#h1-interpretation-with-the-unchanged-request). The frozen original, request bytes, locally rechecked parts, generated brief and starting preview agreed with the prior trial. A new workspace with no prepared entries received the same URL and generated brief. No new AI call, clarification, correction or retry occurred.
+- Fresh permission covered one guest exploration per version and [four independent runs](specs/guest-trials.md#independent-runs) per verified version, including a clean ZIP replay. Only the index and each version's reserved link were in scope. No site scripts, forms, accounts or interaction with the example were allowed. No reader handoff, validation run or ZIP was produced.
+
+Keep [#55](https://github.com/coryj627/a11yquest/issues/55) and Milestone 6 open. This attempt establishes stable link selection and dispatch. The public original and edit remain incomplete. The separate live assisted direct link pair also remains open. Any further public trial requires fresh permission.
+
 ## H1 public browser trial after the accepted interpretation
 
 **On 18 December 2026, a11yQuest opened the public index and stopped before clicking.** The first read contained one enabled link with the requested name and reserved destination. The [observer](../../web/observations.mjs) marked the page evidence `unstable` during that read. The [resolver](../../web/intent.mjs) requires stable evidence before it offers a click. The destination page and its heading remain unverified.
