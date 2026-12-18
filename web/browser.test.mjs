@@ -513,6 +513,24 @@ test('new site keyboard and Virtual review distinguish choosing, allowing and ke
   assert.deepEqual(net.requests, ['/', '/article']);
 });
 
+test('keyboard and Virtual review expose unsupported actions in order before offering a visit', async t => {
+  const { net, page, brief, input, press, heading, button } = await guestEditor(t);
+  const read = await reader(page);
+  const line = 'Focus on Poetry in the sidebar, activate Read under Recommendations, then check the box for Audio.';
+  const text = 'Open Library\n' + line + '\nNever submit.';
+  await input.fill(start);
+  await brief.fill(text);
+  await press('Review new site');
+  await heading('Some actions are unavailable');
+  await expect(button('Allow starting visit')).toHaveCount(0);
+  assert.match(await read('Edit brief'), /No page was requested[\s\S]*Poetry in the sidebar[\s\S]*move focus[\s\S]*Read under Recommendations[\s\S]*Audio[\s\S]*checkbox[\s\S]*Never submit/);
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(text);
+  assert.equal(await brief.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), line);
+  assert.deepEqual(net.lookups, []);
+});
+
 test('blocked instructions, a failed preview and a different result retain the original and remaining lines', async t => {
   const { net, page, key, brief, input, press, heading } = await guestEditor(t);
   const read = await reader(page);

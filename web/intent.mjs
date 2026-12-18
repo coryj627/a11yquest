@@ -37,6 +37,10 @@ export function repeatedResult(intent, previous, observation) {
 // Interpret complete clauses only. An unrecognized clause keeps its place
 // in the brief. No substring, page text or model reply creates an action.
 function clause(line) {
+  const requires = unavailableInteraction(line);
+  // A result such as “Focus heading appears” still needs the preceding
+  // transition, a live heading match and the author's explicit agreement.
+  if (requires && !pageResult.test(line)) return [{ kind: 'unknown', requires }];
   const search = /^search for (.+?) using (?:the )?(.+) button$/i.exec(line);
   if (search) return [{ kind: 'query', value: search[1] }, { kind: 'search', name: search[2], query: search[1] }];
   const menu = /^use (?:the )?(.+?)(?: menu)? to open (.+)$/i.exec(line);
@@ -118,6 +122,29 @@ export function linkEndpoint(stop, name) {
   }
 }
 
+// These are requests for a particular interaction. A link with the same
+// name cannot satisfy them. Keep the full phrase, including any scope.
+const checkboxVerbs = 'check|uncheck|toggle|select|deselect|tick|untick|clear';
+const checkboxRequest = new RegExp(String.raw`^(?:${checkboxVerbs})\s+.*\b(?:check ?box\b|box(?=$|[.,!?;]|\s+for\b))`, 'i');
+export function unavailableInteraction(source) {
+  const request = source.replace(/^please\s+/i, '');
+  if (/^(?:focus|(?:move|set) (?:the )?focus)\s+\S/i.test(request)) return 'focus';
+  if (/^hover\s+\S/i.test(request)) return 'hover';
+  if (checkboxRequest.test(request)) return 'checkbox';
+}
+
+// Splitting for display must never make a new clause executable. Use the
+// extra boundaries only for an interrupted request. Otherwise preserve the
+// existing parsing of labels, values and saved evidence.
+const verbs = 'open|follow|choose|activate|click|change|enter|expand|stop|use|search';
+const separator = new RegExp(String.raw`(?:,\s*|\s+(?:and|then)\s+)(?=(?:${verbs})\s)`, 'i');
+const reviewSeparator = new RegExp(String.raw`(?:,\s*(?:(?:and|then) )?|\s+(?:and|then)\s+)` +
+  String.raw`(?=(?:please )?(?:${verbs}|${checkboxVerbs}|go to|focus|(?:move|set) (?:the )?focus|hover)\s)`, 'i');
+function clauses(positive) {
+  const review = positive.split(reviewSeparator);
+  return review.some(part => !pageResult.test(part) && unavailableInteraction(part)) ? review : positive.split(separator);
+}
+
 export function requirements(brief) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];
@@ -132,7 +159,7 @@ export function requirements(brief) {
       // verb out of a negative clause and treat it as an approved action.
       const never = /(?:^|,\s*(?:(?:and|but) )?|\s+(?:and|then|but)\s+)(?:never|do not|don['’]t)\s+(.+)$/i.exec(phrase);
       const positive = never ? phrase.slice(0, never.index) : phrase;
-      for (const part of positive.split(/(?:,\s*|\s+(?:and|then)\s+)(?=(?:open|follow|choose|activate|click|change|enter|expand|stop|use|search)\s)/i)) {
+      for (const part of clauses(positive)) {
         if (!part) continue;
         if (/\b(?:never|do not|don['’]t)\b/i.test(part)) issue ??= { problem: 'permission', problemLine: line + 1 };
         if (/^stop\b/i.test(part)) {
@@ -211,6 +238,8 @@ export function permitsSoleHeading(route, environment) {
 
 // Only an operator supplies the isolated host and its separate cart opt-in.
 export function capability(route, environment, simulateCart) {
+  const interaction = route.actions.find(a => a.requires);
+  if (interaction) return { problem: 'interaction', problemLine: interaction.line };
   const action = route.actions.find(a => a.kind === 'quantity' || a.kind === 'add' ||
     (environment !== 'Local' && ['home', 'review', 'reveal'].includes(a.endpoint)));
   if (action && (environment !== 'Local' || simulateCart !== true)) {

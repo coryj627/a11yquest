@@ -568,6 +568,19 @@ function explore(draft, interpretation) {
   }
 
   function start(state) {
+    if (state.problem === 'interaction') {
+      display(2, 'Some actions are unavailable');
+      const limits = {
+        focus: 'a11yQuest cannot move focus as a separate step yet.',
+        hover: 'a11yQuest cannot hover over a control yet.',
+        checkbox: 'a11yQuest cannot change a checkbox yet.',
+      };
+      work.append(el('p', 'No page was requested. Keep the actions you need. Rewording them won’t make them available.'),
+        el('h2', 'Requested actions in order'),
+        list(state.remaining.map(item => requirement(item) + (item.requires ? ' — ' + limits[item.requires] : '')), true),
+        el('h2', 'Your original request'), original());
+      return actions(button('Edit brief', () => leave(state, true), true));
+    }
     display(2, state.problem ? 'Check your instructions' : 'Allow the starting visit?');
     work.append(el('p', state.url, 'lead'));
     if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change),

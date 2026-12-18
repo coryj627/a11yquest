@@ -612,6 +612,36 @@ test('the workspace separates guest visits, approvals and the first unknown rout
   assert.deepEqual((await app('home')).saved, []);
 });
 
+test('the review keeps ordered actions and rejects an unavailable method before any visit', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true });
+  const clauses = ['Go to the library', 'focus on Topics in the main navigation', 'select Poems',
+    'activate Read under Staff picks', 'activate Filters', 'check the box for Audio'];
+  const brief = clauses.slice(0, -1).join(', ') + ', then ' + clauses.at(-1) + '. Never submit.';
+  const preview = await app('explorepreview', { url: start, brief });
+  assert.deepEqual(preview.tasks, [brief]);
+  assert.deepEqual(preview.remaining.map(action => action.wording), clauses);
+  assert.deepEqual(preview.remaining.map(action => action.requires), [undefined, 'focus', undefined,
+    undefined, undefined, 'checkbox']);
+  assert.deepEqual(preview.forbid, ['Submit']);
+  assert.equal(preview.problemLine, 1);
+  assert.equal((await allow(app, preview)).reason, 'interaction');
+  for (const instruction of ['Open Books, then hover over Events', 'Open News and check the Audio checkbox',
+    'Move focus to History', 'Uncheck the box for Archived', 'Open News, then toggle the Sports checkbox',
+    'Open Books and select the checkbox for Audio', 'Open Readings, check the Audio box']) {
+    const view = await app('explorepreview', { url: start, brief: instruction });
+    assert.equal(view.problem, 'interaction', instruction);
+    assert.equal((await allow(app, view)).commands, 0);
+  }
+  const safe = await app('explorepreview', { url: start, brief: 'Follow Focus. Never check the box for Audio.' });
+  assert.equal(safe.problem, 'permission');
+  assert.equal(safe.remaining.length, 1);
+  assert.deepEqual(safe.forbid, ['Check the box for Audio']);
+  await app('explorestop', { id: safe.id });
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+});
+
 test('a disconnected request stops exploration without repeating the guest request', async t => {
   const net = transport(t.mock);
   const app = workspace(folder(t), { allowDiscovery: true });
