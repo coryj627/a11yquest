@@ -2,6 +2,24 @@
 
 [Milestone 6](unfamiliar-site-authoring.md) · [Technical trial #55](https://github.com/coryj627/a11yquest/issues/55) · [Destination restrictions #78](https://github.com/coryj627/a11yquest/issues/78) · [Protocol](specs/guest-trials.md#separate-authoring-from-scoring)
 
+## H1 interpretation without the generic stop
+
+**On 18 December 2026, Sonnet chose `stopAtPage`. The app still asked “Where should the journey end?”** The model returned `link`, `stopAtPage` and `forbid` in order. The link matched the private check. The three source quotes and the restriction matched the [previous interpretation](#h1-interpretation-after-structured-stops). Sonnet did not request clarification.
+
+The [local interpreter](../../web/interpret.mjs) translated the selected check to “Stop when the linked page opens”. An offline check of the saved proposal confirmed that the [route parser](../../web/intent.mjs) understood this wording as one link, arrival on its page and one prohibition. The interpreter also checks whether the original phrase supports the selected condition. Neither its known arrival phrases nor its more general page reference check recognized the author's wording. That local check raised the same question on the same phrase and withheld the visit preview. Browser verification remains untested for H1.
+
+| Measurement | H1 original after [PR #92](https://github.com/coryj627/a11yquest/pull/92) |
+| --- | --- |
+| Reported model and requested effort | `claude-sonnet-5-5`, medium |
+| Provider calls and wait | 1 call, 2,080 ms |
+| Reported usage | 1,411 input tokens, 107 output tokens |
+| Estimated cost | US$0.003892 at the [configured rates](specs/provider-requests.md#limits-and-private-records) |
+| Intervention | One local question, no answer or correction |
+
+The trial used [merged build `347de2c`](https://github.com/coryj627/a11yquest/tree/347de2ccd902f4d6284281afe0ddb2804d7c42b9) and the unchanged [frozen reservation and case tree](specs/guest-cases-v1.md#version-and-independent-site). The task and guest constraints were identical to the previous request. The [public instructions and response format](specs/ai-context.md#structured-link-stops) removed the generic choice. The 4,817-byte request matched the approved body byte for byte. One new pair of receipts matched the checked interpretation. The site address, paths, private checks, earlier responses and edit stayed local.
+
+Approval covered one original interpretation with a 30-second limit, 1,024 output tokens and US$0.05 reserved locally. There was no retry, fallback, tool use, site request, save, edit or replay. Active author time was unmeasured. All 88 local tests passed separately. [Issue #55](https://github.com/coryj627/a11yquest/issues/55) remains open.
+
 ## H1 interpretation after structured stops
 
 **On 18 December 2026, Sonnet selected the generic `stop` option again.** The [four new link checks](specs/ai-context.md#structured-link-stops) were present in both the instructions and response format. The model returned `link`, `stop` and `forbid` in order. The link matched the private check, and the stopping instruction and restriction retained the author's wording.

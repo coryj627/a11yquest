@@ -63,6 +63,8 @@ The [separate H1 interpretation](guest-trials-public.md#ai-interpretation-on-18-
 
 The [repeat H1 interpretation](guest-trials-public.md#h1-interpretation-after-structured-stops) offered four structured link checks. Sonnet chose the generic stop again. The app asked the same question and withheld the visit preview. The trial covered interpretation only. Independent public completion remains unverified.
 
+In the [H1 interpretation after #92](guest-trials-public.md#h1-interpretation-without-the-generic-stop), Sonnet selected `stopAtPage` and retained the restriction. The app recognized its own arrival instruction but could not verify that the author's phrase meant the same thing. It asked for clarification before any visit. Independent public completion remains open under [#55](https://github.com/coryj627/a11yquest/issues/55).
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.
