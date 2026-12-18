@@ -6,6 +6,8 @@ import test from 'node:test';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { run } from './artifacts.mjs';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
+import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
+import { versionedStyle } from '../skills/a11yquest-playwright/scripts/static-styles.mjs';
 import { workspace } from './workspace.mjs';
 
 const body = `<header><nav aria-label="Primary">
@@ -265,7 +267,7 @@ test('screened resource stops distinguish a different site, a query and an unrec
   const { net, explore } = setup(t);
   for (const [url, reason] of [
     ['https://other.example.org/hidden-name.css', 'origin'], ['/hidden-name.css?private=yes', 'query'],
-    ['/hidden-name', 'type'],
+    ['/hidden-name', 'type'], ['/hidden-name?v=1', 'stylePath'],
   ]) {
     net.body = '<link rel="stylesheet" href="' + url + '">' + body;
     net.requests.length = 0;
@@ -347,4 +349,192 @@ test('review expires before DNS and operators can keep document-only exploration
   assert.equal(blocked.problem, 'interaction');
   assert.equal(blocked.interactive, undefined);
   assert.deepEqual(net.lookups, []);
+});
+
+const cssPath = '/layouts/trail-map.css?ver=2.14.7';
+const stylesheet = '<link rel="stylesheet" href="' + cssPath + '">';
+const map = '<style>label{display:none}</style><label><input type="checkbox">Campsites</label>';
+const showMap = 'label{display:block}';
+const checkMap = 'Check the Campsites checkbox';
+
+test('a declared stylesheet loads with its exact version under one grant and changes visible controls', async t => {
+  const { app, net, preview, allow, root } = setup(t);
+  net.body = map;
+  const omitted = await allow(await preview(checkMap));
+  assert.equal(omitted.reason, 'missing');
+  net.body = map + stylesheet;
+  net.styles = { [cssPath]: showMap };
+  const visit = await preview(checkMap);
+  assert.deepEqual(net.requests, ['/']);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', result.boundary);
+  assert.deepEqual(net.requests, ['/', '/', cssPath]);
+  assert.equal(result.commands, 2);
+  assert.equal(net.connections.at(-1).headers.Accept, 'text/css');
+  assert.equal(net.connections.at(-1).headers.Cookie, undefined);
+  const saved = await app('approve', { token: result.approve });
+  const offline = workspace(root);
+  const { cwd, contents } = await extract(t, offline, await offline('export', saved));
+  for (const text of [JSON.stringify(result), JSON.stringify(offline.handoff(saved.key)), contents.toString()]) {
+    assert.doesNotMatch(text, /trail-map|2\.14\.7/);
+  }
+  simulateDocuments(cwd, net.body, '', false, net.styles);
+  const run = await replayExtraction(cwd);
+  assert.equal(run.unassisted.outcome, 'completed');
+  assert.equal(run.requests, 2);
+  assert.doesNotMatch(JSON.stringify(run), /trail-map|2\.14\.7/);
+});
+
+test('only exact bounded numeric style versions qualify, never private or ambiguous parameters', () => {
+  const css = start + 'theme.css?';
+  for (const suffix of ['v=0', 'version=1.25', 'ver=12.0.3']) {
+    assert.equal(versionedStyle(css + suffix).href, css + suffix);
+  }
+  for (const suffix of ['', 'v=', 'v=-1', 'v=01', 'v=1234', 'v=10.0.0.1', 'v=123456789',
+    'v=20260510', 'v=1e3', 'v=2.', 'V=1', 'id=1', 'token=123', 'v=private', 'v=test@example.org',
+    'v=1&v=1', 'v=1&ver=3', 'v=1&', 'v=1;id=4', 'v=1?x', 'v=1%26key=2', 'v=%31', '%76=1',
+    'v=1#', 'v=1#test', 'v=1+2', 'v=1\n', 'ver=2&secret=x']) {
+    assert.equal(versionedStyle(css + suffix), undefined, suffix);
+  }
+  for (const path of ['theme.js', 'secret/theme.css', '../theme.css', 'a%2fb.css', 'theme', 'theme.css/other']) {
+    assert.equal(versionedStyle(start + path + '?v=1'), undefined);
+  }
+  for (const url of ['http://example.org/theme.css?v=1', 'https://user@example.org/a.css?v=1',
+    'https://127.0.0.1/a.css?v=1', 'https://example.org:8443/a.css?v=1']) {
+    assert.equal(versionedStyle(url), undefined);
+  }
+});
+
+test('a stylesheet query does not authorize other sites, dynamic parameters, scripts or data requests', async t => {
+  const { net, explore } = setup(t);
+  const dynamic = '<script>const el=document.createElement("link"); el.rel="stylesheet"; el.href="' +
+    cssPath + '"; document.head.append(el)</script>';
+  const invalid = [
+    stylesheet.replace(cssPath, 'https://other.example.org' + cssPath),
+    stylesheet.replace(cssPath, '/auth/theme.css?v=1'),
+    stylesheet.replace('ver=2.14.7', 'ver=12345678'),
+    stylesheet.replace('ver=2.14.7', 'ver=2&token=canary'),
+    stylesheet.replace('ver=2.14.7', 'unknown=12'),
+    stylesheet.replace('ver=2.14.7', 'ver=2&ver=3'),
+    '<script src="/bundle.js?v=1"></script>',
+    '<script>fetch("' + cssPath + '")</script>',
+    '<script>location.href="' + cssPath + '"</script>',
+    '<style>@import "' + cssPath + '";</style>',
+    '<!--' + stylesheet + '-->' + dynamic,
+    '<noscript>' + stylesheet + '</noscript>' + dynamic,
+    '<script type="text/plain">' + stylesheet + '</script>' + dynamic,
+    dynamic,
+  ];
+  for (const html of invalid) {
+    net.requests.length = 0;
+    net.body = html + map;
+    const result = await explore(checkMap);
+    assert.equal(result.reason, 'boundary', html);
+    assert.equal(result.commands, 1);
+    assert.deepEqual(net.requests, ['/']);
+    assert.doesNotMatch(JSON.stringify(result), /trail-map|canary|12345678/);
+    assert.equal(result.approve, undefined);
+  }
+  assert(net.lookups.every(host => host === new URL(start).hostname + '.'));
+});
+
+test('query-bearing styles still require CSS and a stable visible control', async t => {
+  const { net, explore } = setup(t);
+  net.body = stylesheet + map;
+  net.styles = { [cssPath]: 'label{display:none}' };
+  const hidden = await explore(checkMap);
+  assert.equal(hidden.reason, 'missing');
+  assert.equal(hidden.commands, 1);
+  for (const headers of [{ 'content-type': 'text/html' }, { location: start + 'other' }, { refresh: '1' }]) {
+    net.requests.length = 0;
+    net.onRequest = () => { net.headers = net.requests.at(-1) === cssPath ? headers : {}; };
+    const result = await explore(checkMap);
+    assert.equal(result.reason, 'boundary');
+    assert.deepEqual(net.requests, ['/', cssPath]);
+    assert.equal(result.approve, undefined);
+  }
+});
+
+test('the same policy is applied to each document and version drift stops replay before the control', async t => {
+  const { app, net, explore, root } = setup(t);
+  net.body = '<a href="/article">Valley</a>';
+  net.article = '<h1>Valley</h1>' + map + stylesheet;
+  net.styles = { [cssPath]: showMap };
+  const result = await explore('Follow Valley, then check the Campsites checkbox');
+  assert.equal(result.status, 'complete', result.reason);
+  assert.deepEqual(net.requests, ['/', '/article', cssPath]);
+  await app('approve', { token: result.approve });
+  const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.equal(record.plan.styles.length, 2);
+  assert.equal(Object.keys(record.plan.styles[0]).length, 0);
+  assert.equal(Object.keys(record.plan.styles[1]).length, 1);
+  for (const [mode, html, styles] of [
+    ['version', net.article.replace('2.14.7', '2.14.8'), { [cssPath.replace('7', '8')]: showMap }],
+    ['removed', net.article.replace(stylesheet, '<style>' + showMap + '</style>'), {}],
+    ['changed', net.article, { [cssPath]: showMap + 'body{color:navy}' }],
+    ['identical', net.article, net.styles],
+  ]) {
+    const dir = join(root, mode);
+    mkdirSync(dir, { mode: 0o700 });
+    simulateDocuments(dir, net.body, html, false, styles);
+    const replay = await run(record, 'browser', dir);
+    const same = mode === 'identical';
+    assert.equal(replay.outcome, same ? 'completed' : 'indeterminate', mode);
+    assert.equal(replay.commands, same ? 3 : 2, mode);
+    const folder = join(dir, 'runs');
+    const log = JSON.parse(readFileSync(join(folder, readdirSync(folder).find(f => f.endsWith('.json')))));
+    if (!same) assert.equal(log.boundary, 'styleChanged');
+    assert.equal(log.requests, ['version', 'removed'].includes(mode) ? 2 : 3, mode);
+    assert.doesNotMatch(JSON.stringify(log), /trail-map|2\.14\.[78]/);
+  }
+});
+
+test('cancelling a pending versioned stylesheet consumes the visit without any control interaction', async t => {
+  const { net, preview, allow } = setup(t);
+  net.body = stylesheet + map;
+  const held = Promise.withResolvers();
+  net.onRequest = () => { if (net.requests.at(-1) === cssPath) net.hold = held.resolve; };
+  const grant = await preview(checkMap);
+  const stop = new AbortController();
+  const active = allow(grant, stop.signal);
+  await held.promise;
+  stop.abort();
+  const result = await active;
+  assert.equal(result.reason, 'cancelled');
+  assert.equal(result.commands, 1);
+  await assert.rejects(allow(grant));
+  assert.deepEqual(net.requests, ['/', cssPath]);
+});
+
+test('a previous interactive script keeps its query ban and malformed stylesheet checks fail closed', async t => {
+  const { app, net, explore, root } = setup(t);
+  net.body = map + '<style>' + showMap + '</style>';
+  const result = await explore(checkMap);
+  await app('approve', { token: result.approve });
+  const saved = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.deepEqual(saved.plan.styles, [{}]);
+  for (const styles of [null, [], [{}, {}], [{ 'raw-url': 'value' }], [{ ['b'.repeat(64)]: 'value' }]]) {
+    assert.throws(() => render({ ...saved.plan, styles }));
+  }
+  delete saved.plan.styles;
+  const dir = join(root, 'previous');
+  mkdirSync(dir, { mode: 0o700 });
+  simulateDocuments(dir, stylesheet + map, '', false, { [cssPath]: showMap });
+  const replay = await run(saved, 'browser', dir);
+  assert.equal(replay.outcome, 'indeterminate');
+  assert.equal(replay.commands, 1);
+  assert.doesNotMatch(readFileSync(join(dir, 'journey.spec.mjs'), 'utf8'), /stylesheetPolicy|versionedStyle/);
+});
+
+test('styles must belong to the current document before any late or injected load', async t => {
+  const { net, explore } = setup(t);
+  net.styles = { [cssPath]: showMap };
+  net.body = stylesheet + '<a href="/article">Ridge</a>';
+  net.article = '<h1>Ridge</h1><script>document.head.append(Object.assign(document.createElement("link"),' +
+    '{rel:"stylesheet",href:"' + cssPath + '"}))</script>' + map;
+  const result = await explore('Follow Ridge, then check the Campsites checkbox');
+  assert.equal(result.reason, 'boundary');
+  assert.equal(result.boundary, 'styleSource');
+  assert.deepEqual(net.requests, ['/', cssPath, '/article']);
+  assert.equal(result.approve, undefined);
 });

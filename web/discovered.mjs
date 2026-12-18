@@ -43,6 +43,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const { url, environment, route } = start;
   const interactive = source.interactive === true;
   assert.equal(start.interactive, source.interactive);
+  assert.equal(start.stylePolicy, source.stylePolicy);
+  if (source.stylePolicy !== undefined) assert(interactive && source.stylePolicy === 1);
   if (interactive) assert(environment === 'Public' && start.permission);
   assert(environment === 'Public' || (environment === 'Local' && url === fixtureURL &&
     /^http:\/\/127\.0\.0\.1:\d+\/$/.test(url)));
@@ -61,6 +63,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert(!route.problem && !capability(route, environment, simulateCart, interactive));
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
+  assert.equal(finish.stylePolicy, source.stylePolicy);
+  assert.equal(Array.isArray(finish.styles), source.stylePolicy === 1);
   assert.deepEqual(finish.tasks, tasks);
   assert.deepEqual(finish.forbid, forbid);
   assert.equal(finish.stop, route.stop);
@@ -176,10 +180,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     draft.clarifications = [...(draft.clarifications ?? []),
       ...original.tasks.map(line => 'Original wording — ' + line)];
   }
-  return { source, draft, observations, checks, ...(interactive && { landing }), name: new URL(url).hostname, key: preview(draft).key };
+  return { source, draft, observations, checks, ...(interactive && { landing }),
+    ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -187,6 +192,7 @@ export function compileDiscovered({ key, source, observations, checks, landing }
     : reviewed.draft.environment === 'Public'
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
+  if (source.stylePolicy === 1) plan.styles = styles;
   if (source.interactive) plan.steps.forEach((step, i) => assert.equal(step.input, checks[i].input));
   return { ...plan, discovered: 1, steps: plan.steps.map((step, i) => ({ ...step, ...checks[i] })) };
 }

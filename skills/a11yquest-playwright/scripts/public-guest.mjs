@@ -79,8 +79,8 @@ async function documentBytes(url, address, signal, counts, readResponse) {
   const response = await new Promise((resolve, reject) => {
     const req = https.request({
       hostname: address, port: 443, servername: url.hostname, rejectUnauthorized: true,
-      agent: false, method: 'GET', path: url.pathname, signal,
-      headers: { Host: url.hostname, Accept: 'text/html', 'Accept-Encoding': 'identity' },
+      agent: false, method: 'GET', path: url.pathname + url.search, signal,
+      headers: { Host: url.hostname, Accept: url.search ? 'text/css' : 'text/html', 'Accept-Encoding': 'identity' },
     }, resolve);
     req.on('error', reject);
     req.once('socket', socket => socket.once('secureConnect', () => {
