@@ -95,13 +95,16 @@ test('a suggestion cannot turn a focus, hover or checkbox requirement into navig
   const ordinary = part('link', 'Open Focus', 'Focus');
   assert.ok(interpret([ordinary.source], { parts: [ordinary] }, 'Public').brief);
   for (const [source, target] of [['Toggle the Audio checkbox', 'Audio checkbox'],
-    ['Select the checkbox for Audio', 'Audio'], ['Clear the check box for Audio', 'Audio']]) {
+    ['Select the checkbox for Audio', 'Audio'], ['Clear the check box for Audio', 'Audio'],
+    ['Check the Audio box', 'Audio box']]) {
     const result = interpret([source], { parts: [part('link', source, target)] }, 'Public');
     assert.equal(result.brief, undefined);
     assert.match(result.parts[0].reason, /unavailable/);
   }
-  const select = part('link', 'Select Audio', 'Audio');
-  assert.ok(interpret([select.source], { parts: [select] }, 'Public').brief);
+  for (const name of ['Audio', 'Box Office']) {
+    const select = part('link', 'Select ' + name, name);
+    assert.ok(interpret([select.source], { parts: [select] }, 'Public').brief);
+  }
   const repeated = requirements('Open Focus. Focus heading appears.');
   assert.deepEqual(repeated.actions[1], { kind: 'unknown', path: 'step-2', line: 1, wording: 'Focus heading appears' });
   const split = [part('link', 'Focus', 'Focus'), part('link', 'on Latest', 'Latest')];

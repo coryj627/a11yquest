@@ -125,7 +125,7 @@ export function linkEndpoint(stop, name) {
 // These are requests for a particular interaction. A link with the same
 // name cannot satisfy them. Keep the full phrase, including any scope.
 const checkboxVerbs = 'check|uncheck|toggle|select|deselect|tick|untick|clear';
-const checkboxRequest = new RegExp(String.raw`^(?:${checkboxVerbs})\s+(?:(?:the )?box(?: for\b|$)|.*\bcheck ?box\b)`, 'i');
+const checkboxRequest = new RegExp(String.raw`^(?:${checkboxVerbs})\s+.*\b(?:check ?box\b|box(?=$|[.,!?;]|\s+for\b))`, 'i');
 export function unavailableInteraction(source) {
   const request = source.replace(/^please\s+/i, '');
   if (/^(?:focus|(?:move|set) (?:the )?focus)\s+\S/i.test(request)) return 'focus';

@@ -628,7 +628,7 @@ test('the review keeps ordered actions and rejects an unavailable method before 
   assert.equal((await allow(app, preview)).reason, 'interaction');
   for (const instruction of ['Open Books, then hover over Events', 'Open News and check the Audio checkbox',
     'Move focus to History', 'Uncheck the box for Archived', 'Open News, then toggle the Sports checkbox',
-    'Open Books and select the checkbox for Audio']) {
+    'Open Books and select the checkbox for Audio', 'Open Readings, check the Audio box']) {
     const view = await app('explorepreview', { url: start, brief: instruction });
     assert.equal(view.problem, 'interaction', instruction);
     assert.equal((await allow(app, view)).commands, 0);
