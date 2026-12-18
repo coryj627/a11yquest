@@ -1147,3 +1147,30 @@ test('a suggested stop that drops a literal heading asks about its quote without
   assert.deepEqual(net.requests, []);
   assert.deepEqual((await app('home')).saved, []);
 });
+
+test('a distinct quoted heading needs both the selected link destination and the literal observed heading', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false });
+  const stop = { kind: 'stopAtNamedHeading', source: 'Finish with “Story archive” as the main heading',
+    target: 'Story archive', value: '' };
+  const input = { url: start, brief: article.source + '. ' + stop.source };
+  api.data = reply({ parts: [article, stop] });
+  for (const heading of ['Read article', 'Story archive']) {
+    net.article = '<h1>' + heading + '</h1>';
+    const offer = await send(await app('interpretpreview', input), input);
+    assert.ok(offer.accept);
+    const first = await app('interpretuse', { token: offer.accept });
+    const link = await app('exploreallow', { token: first.token });
+    assert.equal(link.step.control.name, 'Read article');
+    assert.equal(link.step.url, start + 'article');
+    assert.equal(link.remaining[0].heading, stop.target);
+    const result = await app('exploreallow', { token: link.token });
+    if (heading !== stop.target) {
+      assert.equal(result.reason, 'unconfirmed');
+      assert.equal(result.approve, undefined);
+    } else {
+      const saved = await app('approve', { token: result.approve });
+      assert.equal(app.handoff(saved.key).steps[0].transition.shows.name, stop.target);
+    }
+  }
+  assert.deepEqual(net.requests, ['/', '/article', '/', '/article']);
+});

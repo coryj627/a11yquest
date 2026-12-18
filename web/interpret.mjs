@@ -54,6 +54,7 @@ const instructions = 'Interpret the ordered tasks, even when the runner cannot d
   'stopAtHeading for its identifying main heading, stopAtLinkHeading for a heading required to match the full link name, ' +
   'or stopAtNamedHeading for a literal heading in the stop quote. Only for stopAtNamedHeading copy the full heading as target. ' +
   'For these checks leave value empty, and target empty unless the author names the heading. ' +
+  'A heading different from the link name must be explicitly enclosed in double quotes by the author. ' +
   'Verification requires the selected destination and one visible main heading identifying it. ' +
   'Never infer a name from the link or claim the result occurred. ' +
   'Use stop for other checks including article, guide and details pages. Keep a ban on further interaction as a separate forbid. ' +
@@ -235,7 +236,10 @@ const conflict = 'Check this wording. The proposed action, method or value may c
 // result. The author still compares the proposed check with the source.
 function supportsLinkStop({ kind, source, target }, last) {
   if (last?.kind !== 'link' || !last.endpoint) return false;
-  if (target && (last.heading !== target || !same(target, last.name))) return false;
+  if (target && last.heading !== target) return false;
+  // Quotation marks added to the proposed wording are not author evidence.
+  const literal = target && ['“' + target + '”', '"' + target + '"'].find(label => source.includes(label));
+  if (target && !literal && !same(target, last.name)) return false;
 
   // Preserve an independently understood condition. Unfamiliar phrasing
   // can still propose a check without matching the local sentence grammar.
@@ -247,7 +251,6 @@ function supportsLinkStop({ kind, source, target }, last) {
   // whole label, not a convenient substring of another requested heading.
   let rest = source;
   if (target) {
-    const literal = ['“' + target + '”', '"' + target + '"'].find(label => source.includes(label));
     if (literal) rest = source.replace(literal, '');
     else {
       const [before, after, extra] = source.split(target);

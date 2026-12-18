@@ -36,9 +36,9 @@ For [#88](https://github.com/coryj627/a11yquest/issues/88), a new brief can use 
 | `stopAtPage` | Arrive at the linked page | Identifies the destination under the existing page check |
 | `stopAtHeading` | See the main heading | Identifies the selected link by name or subject |
 | `stopAtLinkHeading` | Match the link name | Matches the full accessible name of the selected link |
-| `stopAtNamedHeading` | See a particular heading | Matches the complete `target` quoted in the stop and agreed with the final link |
+| `stopAtNamedHeading` | See a particular heading | Matches the complete `target` from the stop. A different name must appear inside the author’s double quotes. |
 
-For example, “Follow Read atlas. Finish with the main heading of that page in view.” can yield `stopAtHeading`. The author sees “Stop when its main heading appears” beside the original phrase. An observed “Atlas” can identify “Read atlas”. A full link-name match would require “Read atlas”.
+For example, “Follow Read atlas. Finish with the main heading of that page in view.” can yield `stopAtHeading`. The author sees “Stop when its main heading appears” beside the original phrase. An observed “Atlas” can identify “Read atlas”. A full link-name match would require “Read atlas”. To require a different literal, put the heading in double quotes, as in the [arrival examples](observed-interactions.md#stop-on-arrival). The model cannot supply those quotes for the author.
 
 The [interpreter](../../../web/interpret.mjs) checks source coverage, scope and consistency. It translates the selected kind into a fixed instruction that the existing editor, observation checks and evidence reconstruction understand. Only the host writes that instruction. Unknown fields, invented names and missing source text cannot authorize a visit. Conflicting names, extra actions and ambiguous checks require clarification. The author reviews the interpretation and grants the visit and action separately. Other outcomes, including a specific article or guide, keep the existing `stop` path. A revision retains the approved check through the [existing edit rules](#reviewing-an-edit).
 

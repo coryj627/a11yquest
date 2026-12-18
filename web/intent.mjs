@@ -93,15 +93,20 @@ export function linkEndpoint(stop, name) {
   if (!opened && /^(?:main |primary )?heading$/.test(heading)) return { endpoint: 'heading' };
 
   if (!name) return;
-  const named = /^(?:the |its )?(?:main |page )?heading (?:reads|says|is) (.+)$/i.exec(timing)?.[1] ??
+  const stated = /^(?:the |its )?(?:main |page )?heading (?:reads|says|is) (.+)$/i.exec(timing)?.[1];
+  const named = stated ??
     /^(?:the )?page (?:headed|with (?:the )?(?:main )?heading) (.+)$/i.exec(subject)?.[1] ??
     /^(?:the )?(.+) page$/i.exec(subject)?.[1] ??
     (!opened && (/^(?:the )?(?:main |page )?heading (?:for )?(.+)$/i.exec(subject)?.[1] ??
       /^(?:the )?(.+) heading$/i.exec(subject)?.[1]));
   if (!named) return;
-  const label = /^(?:"(.+)"|“(.+)”)$/.exec(named);
+  const label = /^(?:"([^"“”]+)"|“([^"“”]+)”)$/.exec(named);
   const literal = label?.[1] ?? label?.[2] ?? named;
-  if (lower(literal) === lower(name)) return { endpoint: 'heading', heading: literal };
+  // A separately quoted heading can differ from the link label. The exact
+  // observed link destination and the full literal must both be verified.
+  if (lower(literal) === lower(name) || (stated && label && literal.trim())) {
+    return { endpoint: 'heading', heading: literal };
+  }
 }
 
 export function requirements(brief) {

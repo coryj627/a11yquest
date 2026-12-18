@@ -540,3 +540,26 @@ test('a structured check cannot hide a name, another result, an action or a rest
     assert.throws(() => interpret([link.source, stop.source], { parts: [link, invalid] }, 'Public'));
   }
 });
+
+test('a distinct heading needs the entire author-quoted label and stays fixed when the link changes', () => {
+  const link = part('link', 'Follow Read atlas', 'Read atlas');
+  const check = source => interpret([link.source, source], {
+    parts: [link, part('stopAtNamedHeading', source, 'Atlas archive')],
+  }, 'Public');
+  for (const source of ['Finish with “Atlas archive” as the main heading',
+    'Stop when the main heading reads "Atlas archive"']) {
+    const result = check(source);
+    assert.ok(result.brief, source);
+    const route = requirements(result.brief);
+    assert.equal(route.actions[0].name, 'Read atlas');
+    assert.equal(route.actions[0].heading, 'Atlas archive');
+    const parent = approved(route.tasks, [['Read atlas', 'click', 'destination', undefined, 'link', 'text']]);
+    const edit = part('link', 'Open Maps instead', 'Maps');
+    const next = interpret([edit.source], { parts: [edit] }, 'Public', parent);
+    assert.deepEqual(next.revised, ['Follow Maps link', 'Stop when the main heading reads “Atlas archive”']);
+  }
+  for (const source of ['Stop when the heading reads Atlas archive', 'Finish with “Atlas archive today” as its heading',
+    'End with the heading “Atlas archive” or “Maps”']) {
+    assert.equal(check(source).brief, undefined, source);
+  }
+});

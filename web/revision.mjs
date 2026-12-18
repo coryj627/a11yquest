@@ -62,8 +62,8 @@ export function revise(parent, request) {
     replace(intent, wording.slice(0, offset) + name + wording.slice(offset + intent.name.length));
     // Only a literal bound to the full original link name may move with it.
     // Reparse below to catch any change in the meaning of the stopping rule.
-    if (intent.heading) {
-      valid(same(intent.heading, intent.name) && stop.split(intent.heading).length === 2);
+    if (intent.heading && same(intent.heading, intent.name)) {
+      valid(stop.split(intent.heading).length === 2);
       replaceStop(stop.replace(intent.heading, () => name));
       intent.heading = name;
     }

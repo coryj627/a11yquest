@@ -30,7 +30,7 @@ Use a public site you have permission to visit. You can save a plan that follows
 
 If the app cannot verify the saved plan, **Start a separate review** leaves the original files in place. Check the address and wording again. If the plan itself is unreadable, enter them again or ask the person who set up a11yQuest to restore the original files. See [how approval and replay work](specs/discovered-replay.md).
 
-For a link, try “Open Winter catalog. Stop when its main heading appears. Do not interact with that page.” You do not need to know the heading in advance. If the words matter, you can say “Stop when the main heading reads Winter catalog.” Use the full link name. When you change the link, check the revised heading and restrictions before allowing a visit. [How the app checks arrival](specs/observed-interactions.md#stop-on-arrival).
+For a link, try “Open Winter catalog. Stop when its main heading appears. Do not interact with that page.” You do not need to know the heading in advance. If the words matter, you can say “Stop when the main heading reads Winter catalog.” If the heading differs from the link, put it in double quotes. For example, `Follow Read atlas. Stop when the main heading reads “Atlas archive”.` When you change the link, check the revised heading and restrictions before allowing a visit. [How the app checks arrival](specs/observed-interactions.md#stop-on-arrival).
 
 If “The News heading appears” repeats a check the browser already verified, you can explicitly keep that check and count the line as the same result. Your original line stays in the review. If you meant something else, choose **Edit brief**. Keep any requirement that has not been verified.
 
