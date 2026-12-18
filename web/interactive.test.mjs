@@ -8,7 +8,7 @@ import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { run } from './artifacts.mjs';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
-import { versionedStyle } from '../skills/a11yquest-playwright/scripts/static-styles.mjs';
+import { stylesheetPolicy, versionedStyle } from '../skills/a11yquest-playwright/scripts/static-styles.mjs';
 import { workspace } from './workspace.mjs';
 
 const body = `<header><nav aria-label="Primary">
@@ -567,6 +567,19 @@ test('the default stops before dispatch, including when a client proposes its ow
   const result = await explore(checkMap);
   assert.equal(result.boundary, 'stylePath');
   assert.deepEqual(net.requests, ['/']);
+});
+
+test('replay recognizes only the current document’s reviewed addresses at the first stylesheet check', () => {
+  const recorded = reviewed();
+  const other = reviewed('/static/theme?theme=light');
+  const guard = stylesheetPolicy(undefined, undefined, assert);
+  guard.expect([{}, { [hash('sha256', recorded.url)]: recorded.sha256 }]);
+  guard.document(start, Buffer.alloc(0));
+  assert(!guard.listed(recorded.url));
+  guard.confirm();
+  guard.document(start + 'article', Buffer.alloc(0));
+  assert(guard.listed(recorded.url));
+  assert(!guard.listed(other.url));
 });
 
 test('one informed visit checks operator CSS before use and only the observed pair reaches the ZIP', async t => {

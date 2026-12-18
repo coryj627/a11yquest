@@ -49,7 +49,9 @@ export function stylesheetPolicy(page, signal, requireScope) {
   const pins = [];
   let current, expected;
 /* rules */  let inventory;
-/* rules */  const listed = input => (expected || inventory?.has(input)) && operatorStyle(input);
+/* rules */  const listed = input => (expected
+/* rules */    ? current?.reviewed && Object.hasOwn(current.reviewed, hash('sha256', input))
+/* rules */    : inventory?.has(input)) && operatorStyle(input);
   const check = (ok, reason = 'styleChanged') => requireScope(ok, reason, 'stylesheet');
   return {
     pins,
