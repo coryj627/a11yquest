@@ -82,6 +82,28 @@ test('a proposal cannot reinterpret a method, value, restriction, unsupported ac
   assert.equal(blocked.brief, undefined);
 });
 
+test('a suggestion cannot turn a focus, hover or checkbox requirement into navigation', () => {
+  for (const source of ['Focus on Latest', 'Move focus to Latest', 'Hover over Latest',
+    'Check the box for Latest', 'Please uncheck the box for Latest']) {
+    const result = interpret([source], { parts: [part('link', source, 'Latest')] }, 'Public');
+    assert.equal(result.brief, undefined, source);
+    assert.match(result.parts[0].reason, /unavailable/);
+    const ask = interpret([source], { parts: [part('askMethod', source)] }, 'Public');
+    assert.equal(ask.question.source, source);
+    assert.equal(ask.brief, undefined);
+  }
+  const ordinary = part('link', 'Open Focus', 'Focus');
+  assert.ok(interpret([ordinary.source], { parts: [ordinary] }, 'Public').brief);
+  const repeated = requirements('Open Focus. Focus heading appears.');
+  assert.deepEqual(repeated.actions[1], { kind: 'unknown', path: 'step-2', line: 1, wording: 'Focus heading appears' });
+  const split = [part('link', 'Focus', 'Focus'), part('link', 'on Latest', 'Latest')];
+  const changed = interpret(['Focus on Latest'], { parts: split }, 'Public');
+  assert.equal(changed.brief, undefined);
+  assert.match(changed.blocked, /unavailable/);
+  const scoped = part('link', 'Activate Stories under Community', 'Stories');
+  assert.equal(interpret([scoped.source], { parts: [scoped] }, 'Public').brief, undefined);
+});
+
 test('an explicit title method survives ambiguous local parsing and a rejected method cannot replace it', () => {
   const source = 'Use the title link for Blue mug';
   const result = interpret([source], { parts: [part('textLink', source, 'Blue mug')] }, 'Public');

@@ -46,7 +46,9 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#56](https://github.com/coryj627/a11yquest/issues/56) | Observe independent keyboard and screen reader authoring and receipt of the requested revision. | #54 |
 | [#118](https://github.com/coryj627/a11yquest/issues/118) | [Reduce repeated confirmations](unfamiliar-site-sessions.md#what-changes-next) for routine guest actions and separate the saved version from an optional test run. | #56 findings |
 | [#120](https://github.com/coryj627/a11yquest/issues/120) | [Accept a domain at local review](specs/guest-permissions.md#entering-a-domain) and show the exact HTTPS address before a guest visit. | #56 findings |
-| [#121](https://github.com/coryj627/a11yquest/issues/121) | Preserve the scope, method and order of each instruction in a multi-action brief. [Reassess the original separately](specs/independent-authoring.md#follow-up-after-the-directed-exercises). | #56 findings |
+| [#121](https://github.com/coryj627/a11yquest/issues/121) | [Show unsupported interactions in order](specs/guided-discovery.md#reviewing-an-unavailable-interaction) and prevent substitution of a link for an explicit method. | #56 findings |
+| [#123](https://github.com/coryj627/a11yquest/issues/123) | Evaluate a separate, bounded guest browser for scripted navigation, named sections and filter state. [Reassess the original separately](specs/independent-authoring.md#follow-up-after-the-directed-exercises). | #56 findings, #121 |
+| [#124](https://github.com/coryj627/a11yquest/issues/124) | Keep an optional journey name visible during local review, revision and export selection. Keep it separate from instructions and shared data. | #56 findings |
 | [#67](https://github.com/coryj627/a11yquest/issues/67) | Pin Sonnet 5.5 medium for new AI work and document the requirements for an exception. | #50 |
 | [#68](https://github.com/coryj627/a11yquest/issues/68) | Ground suggestions in current observations, progress and constraints. | #67 |
 | [#69](https://github.com/coryj627/a11yquest/issues/69) | Interpret an ordinary brief or edit before a limited parser can reject it. | #67 |

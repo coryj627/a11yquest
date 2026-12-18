@@ -24,6 +24,16 @@ The [plain-language descriptions](../../../web/guided.js) use text nodes for sit
 - Preserve applicable earlier choices as reminders when editing. A changed address or preceding instruction clears dependent reminders. A fresh visit always requires fresh evidence, choices and permission.
 - An unused preview can be replaced if its response was lost. An active visit must stop first. The session ID can cancel a pending request even after its next decision is in transit. It cannot authorize an action. Read the existing result after a lost response. Never repeat the browser command automatically.
 
+## Reviewing an unavailable interaction
+
+In the [author-selected follow-up](independent-authoring.md#follow-up-after-the-directed-exercises), a multi-action sentence produced a compound control name. [#121](https://github.com/coryj627/a11yquest/issues/121) covers the local review of explicit focus, hover and checkbox instructions.
+
+The [interpreter](../../../web/intent.mjs) uses the existing sentence boundaries and excludes prohibitions before separating requests. A sentence can contain several actions. When a phrase requires one of these unavailable methods, keep it with its requested scope and show the actions in order. Extra separators apply only to a blocked review. The host refuses even a direct attempt to allow that visit. The editor shows the original request, names each recognized limitation and returns focus to the affected line. A repeated heading still needs the existing result check.
+
+The [AI response checks](../../../web/interpret.mjs) examine both individual quotes and the full source. A matching label cannot turn a focus request into navigation, even if a suggestion splits the method and target into separate links. An explicit question can still reach the author. No model request is needed to see the local limitation.
+
+Test with unrelated examples in the [host](../../../web/exploration.test.mjs), [keyboard and virtual reader](../../../web/browser.test.mjs) and [interpretation](../../../web/interpret.test.mjs) suites. Check that ordered wording, negative instructions and scope survive, permission cannot override the interruption, and no lookup occurs. A displayed phrase alone proves neither general language understanding nor the existence of a matching control. [#123](https://github.com/coryj627/a11yquest/issues/123) tracks browser support separately.
+
 ## Verification
 
 Run the [full suite](../web-authoring.md#verification-and-limits) or these focused checks with the pinned dependencies.

@@ -4,7 +4,7 @@ import { modelContext } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { consequential } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 import { briefSteps, Problem } from './author.mjs';
 import { actionText } from './guided.js';
-import { capability, forbidden, linkEndpoint, pageReference, requirements } from './intent.mjs';
+import { capability, forbidden, linkEndpoint, pageReference, requirements, unavailableInteraction } from './intent.mjs';
 import { SchemaMismatch, SourceMismatch } from './proposals.mjs';
 import { revise } from './revision.mjs';
 
@@ -334,7 +334,7 @@ function checkPart(part, parent, environment, simulateCart) {
   const editing = Boolean(parent);
   const { kind, source, target, value } = part;
   if (Object.hasOwn(questions, kind)) return;
-  if (kind === 'unsupported') return unsupported;
+  if (kind === 'unsupported' || unavailableInteraction(source)) return unsupported;
   const negative = /^(?:never|do not|don['’]t)\s/i.test(source);
   if (kind === 'forbid') {
     if (!negative || editing || /[,.!?;]|\b(?:then|and|stop)\b/i.test(source)) return permission;
@@ -557,6 +557,13 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
     if (Object.hasOwn(questions, part.kind)) {
       result.question ??= { line: part.line, offset: part.offset, source: part.source, text: questions[part.kind] };
     }
+  }
+  // A model could split an explicit method across otherwise valid quotes
+  // and turn each fragment into a link. Check the original boundaries too.
+  if (!result.question && !parts.some(p => p.reason) &&
+      requirements(tasks.join('\n')).actions.some(action => action.requires)) {
+    result.blocked = unsupported;
+    return result;
   }
   if (parent) return reviewEdit(result, parent, environment, simulateCart);
   if (result.question) return result;
