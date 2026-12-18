@@ -347,6 +347,9 @@ function interpretationReview(draft, result, display, back) {
   for (const part of parts) {
     const item = el('li');
     item.append(el('strong', part.wording), el('p', 'Line ' + part.line + ' — “' + part.source + '”', 'hint'));
+    if (part.kind === 'stopAtPage' || part.kind === 'stopAtHeading') {
+      item.append(el('p', 'The linked page must have one visible main heading that identifies it.'));
+    }
     if (part.reason) item.append(el('p', part.reason));
     items.append(item);
   }

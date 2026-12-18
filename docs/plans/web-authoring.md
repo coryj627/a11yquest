@@ -30,7 +30,7 @@ Use a public site you have permission to visit. You can save a plan that follows
 
 If the app cannot verify the saved plan, **Start a separate review** leaves the original files in place. Check the address and wording again. If the plan itself is unreadable, enter them again or ask the person who set up a11yQuest to restore the original files. See [how approval and replay work](specs/discovered-replay.md).
 
-For a link, try “Open Winter catalog. Stop when its main heading appears. Do not interact with that page.” You do not need to know the heading in advance. If the words matter, you can say “Stop when the main heading reads Winter catalog.” Use the full link name. When you change the link, check the revised heading and restrictions before allowing a visit. [How the app checks arrival](specs/observed-interactions.md#stop-on-arrival).
+For a link, try “Open Winter catalog. Stop when its main heading appears. Do not interact with that page.” You do not need to know the heading in advance. If the words matter, you can say “Stop when the main heading reads Winter catalog.” If the heading differs from the link, put it in double quotes. For example, `Follow Read atlas. Stop when the main heading reads “Atlas archive”.` When you change the link, check the revised heading and restrictions before allowing a visit. [How the app checks arrival](specs/observed-interactions.md#stop-on-arrival).
 
 If “The News heading appears” repeats a check the browser already verified, you can explicitly keep that check and count the line as the same result. Your original line stays in the review. If you meant something else, choose **Edit brief**. Keep any requirement that has not been verified.
 
@@ -48,6 +48,8 @@ For a new site, you can write instructions in your own words. For a saved journe
 2. Choose **Return without sharing** to keep editing. **Send once for a suggestion** shares the reviewed text with that provider. The app keeps a private copy of your wording and the checked suggestion on this computer. Stopping a request cannot recall text already sent.
 3. Compare each proposed part with the words beside it. For example, “Enter Blue for Team and North for Site” should show two entries. Check the order, method, values, anything forbidden and where to stop. If the app asks a question, choose **Edit brief** or **Edit change**. It selects the unclear words. Clarify them and review again. Each new request needs your permission.
 4. Choose **Use these steps and review visit** only if the suggestion matches. You still decide whether to visit and which actions to allow. If a required action or result is unavailable, keep it in your request. A public visit can follow links on the same site only. The AI cannot change that limit.
+
+For a link, compare the suggested stopping point with your words. “Finish with the main heading of that page in view” can become “Stop when its main heading appears”. The heading must identify the linked page. If the exact words matter, include them in your brief and check the full name before allowing a visit. [How the app checks the result](specs/ai-context.md#structured-link-stops).
 
 If the AI asks about a change this computer already understands, compare **Local interpretation** with your words. **Review local change** checks those words again without sending anything. You still decide whether to visit. If the readings disagree or a name is unclear, choose **Edit change**. The app selects the phrase to clarify. Keep any instruction that still matters.
 

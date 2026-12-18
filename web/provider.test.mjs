@@ -716,13 +716,18 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await press('Edit brief');
   await expect(brief).toBeFocused();
   assert.equal(await brief.evaluate(b => b.value.slice(b.selectionStart, b.selectionEnd)), 'Open one of them');
-  await brief.fill(interpretDraft.brief);
-  await send([article, prohibition]);
+  const stop = { kind: 'stopAtHeading', source: 'Finish with the main heading of that page in view', target: '', value: '' };
+  const wording = article.source + '. ' + stop.source + '. Never submit.';
+  await brief.fill(wording);
+  await send([article, stop, prohibition]);
   await heading('Does this match your request?');
+  await expect(page.locator('#work')).toContainText(stop.source);
+  await expect(page.locator('#work')).toContainText('Stop when its main heading appears');
+  await expect(page.locator('#work')).toContainText('one visible main heading that identifies it');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   await press('Use these steps and review visit');
   await heading('Allow the starting visit?');
-  await expect(page.locator('#work')).toContainText(interpretDraft.brief);
+  await expect(page.locator('#work')).toContainText(wording);
   assert.deepEqual(net.requests, []);
   await press('Allow starting visit');
   await press('Allow this action');
@@ -748,9 +753,11 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await send([{ kind: 'link', source: request, target: 'Events', value: '' }]);
   await heading('Does this match your request?');
   const packet = JSON.parse(api.requests[3].body);
+  assert.doesNotMatch(JSON.stringify(packet.output_config), /stopAtHeading/);
   const context = JSON.parse(packet.messages[0].content);
   assert.deepEqual(context.tasks, [request]);
   assert.match(context.constraints.join(' '), /Prohibited action — Submit/);
+  assert.ok(context.constraints.includes('Stop when its main heading appears'));
   assert.match(context.observations[0], /Read article/);
   assert.doesNotMatch(packet.messages[0].content, /Please take|field-station|\/article|step-1/);
   await press('Use these steps and review visit');
@@ -772,6 +779,7 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   const edited = await reopened('open', { key: saved.find(s => s.revision === 2).key });
   assert.ok(!edited.blocked);
   assert.deepEqual(edited.forbid, ['Submit']);
+  assert.equal(reopened.handoff(edited.key).steps[0].transition.shows.name, 'Events');
   assert.ok(edited.clarifications.includes('Original wording — ' + request));
   const bundle = await reopened('export', { key: edited.key });
   assert.ok(bundle.inventory.every(name => !/provider|interpretation/.test(name)));
@@ -1037,4 +1045,132 @@ test('a suggested named heading is a check on the selected link, with no guess o
   assert.equal(miss.approve, undefined);
   assert.deepEqual(net.requests, ['/', '/article']);
   assert.equal(api.requests.length, 1);
+});
+
+test('a proposed link-name match needs one observed main heading with the full accessible name', async t => {
+  const { app, api, net, send, configure } = await setup(t, { visit: false });
+  configure({ maxCalls: 5, totalCents: 25, totalMs: 150000 });
+  const stop = { kind: 'stopAtLinkHeading', source: 'End with a heading identical to the link text', target: '', value: '' };
+  const input = { url: start, brief: article.source + '. ' + stop.source };
+  const allow = view => app('exploreallow', { token: view.token });
+  for (const html of ['<h2>Read article</h2>', '<h1>Read article</h1><h1>Other</h1>',
+    '<h1>Other</h1>', '<h1>Article</h1>', '<h1>Read article</h1>']) {
+    const before = net.requests.length;
+    net.article = html + '<a href="/extra">More</a>';
+    const preview = await app('interpretpreview', input);
+    const { system, output_config } = JSON.parse(preview.body);
+    assert.match(system, /stopAtLinkHeading/);
+    assert.ok(output_config.format.schema.properties.parts.items.properties.kind.enum.includes(stop.kind));
+    api.data = reply({ parts: [article, stop] });
+    const offer = await send(preview, input);
+    assert.ok(offer.accept);
+    const first = await app('interpretuse', { token: offer.accept });
+    assert.equal(first.remaining[0].matchLink, true);
+    assert.equal(net.requests.length, before);
+    const link = await allow(first);
+    assert.equal(link.step.url, start + 'article');
+    const result = await allow(link);
+    assert.deepEqual(net.requests.slice(before), ['/', '/article']);
+    if (html === '<h1>Read article</h1>') {
+      assert.equal(result.status, 'complete');
+      assert.equal(result.confirmed[0].shows.name, 'Read article');
+      assert.ok(result.approve);
+    } else {
+      assert.equal(result.reason, 'unconfirmed');
+      assert.deepEqual(result.confirmed, []);
+      assert.equal(result.approve, undefined);
+    }
+  }
+});
+
+test('a named stop follows the revised link and replays from its ZIP using only observed evidence', async t => {
+  const { api, provider, root } = await setup(t, { visit: false });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const { requests, url } = await site(t, path => path === '/'
+    ? '<h1>Maps</h1><a href="/winter">Winter map</a><a href="/night">Night sky</a>'
+    : '<h1>' + (path === '/winter' ? 'Winter map' : 'Night sky') + '</h1><a href="/extra">More</a>');
+  const fixture = localGuest(browser, url);
+  const app = workspace(root, { prepared: [], allowDiscovery: true, fixture, provider });
+  t.after(app.close);
+  const parts = [
+    { ...article, source: 'Follow Winter map', target: 'Winter map' },
+    { kind: 'stopAtNamedHeading', source: 'Finish with “Winter map” as the main heading', target: 'Winter map', value: '' },
+    { ...prohibition, source: 'Never interact with that page' },
+  ];
+  const input = { url, brief: parts.map(p => p.source).join('. ') };
+  api.data = reply({ parts });
+  const preview = await app('interpretpreview', input);
+  const result = await app('providersend', { ...input, token: preview.token });
+  assert.ok(result.accept);
+  let next = await app('interpretuse', { token: result.accept });
+  const stop = { after: 'step-1', forbid: ['Interact with that page'] };
+  const saved = [];
+  for (const name of ['Winter map', 'Night sky']) {
+    assert.equal(next.remaining[0].heading, name);
+    const link = await app('exploreallow', { token: next.token });
+    const done = await app('exploreallow', { token: link.token });
+    assert.equal(done.status, 'complete', done.reason);
+    assert.equal(done.commands, 2);
+    assert.deepEqual(done.candidate.stop, stop);
+    saved.push(await app('approve', { token: done.approve }));
+    if (saved.length === 1) next = await app('revise', { key: saved[0].key, request: 'Open Night sky instead' });
+  }
+  const offline = workspace(root, { prepared: [], fixture: { url } });
+  const handoffs = saved.map(({ key }) => offline.handoff(key));
+  assert.deepEqual(handoffs.map(h => h.steps[0].transition.shows.name), ['Winter map', 'Night sky']);
+  assert.deepEqual(handoffs[1].stop, stop);
+  const { cwd, contents } = await extract(t, offline, await offline('export', saved[1]));
+  assert.ok(!contents.includes('stopAtNamedHeading') && !contents.includes(parts[1].source));
+  const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+  assert.equal(plan.steps[0].shows.name, 'Night sky');
+  assert.deepEqual(plan.stop, stop);
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.modelCalls, 0);
+  assert.equal(replay.commandCount, 2);
+  assert.deepEqual(requests, ['/', '/winter', '/', '/night', '/', '/night']);
+  assert.equal(api.requests.length, 1);
+});
+
+test('a suggested stop that drops a literal heading asks about its quote without granting a visit', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false });
+  const source = 'End with “News” as the main heading';
+  const input = { url: start, brief: article.source + '. ' + source + '. Never submit.' };
+  api.data = reply({ parts: [article, { source, kind: 'stopAtHeading', target: '', value: '' }, prohibition] });
+  const result = await send(await app('interpretpreview', input), input);
+  assert.deepEqual(result.question, { source, text: 'Where should the journey end?', line: 1,
+    offset: input.brief.indexOf(source) });
+  assert.equal(result.accept, undefined);
+  assert.equal(result.brief, undefined);
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('a distinct quoted heading needs both the selected link destination and the literal observed heading', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false });
+  const stop = { kind: 'stopAtNamedHeading', source: 'Finish with “Story archive” as the main heading',
+    target: 'Story archive', value: '' };
+  const input = { url: start, brief: article.source + '. ' + stop.source };
+  api.data = reply({ parts: [article, stop] });
+  for (const heading of ['Read article', 'Story archive']) {
+    net.article = '<h1>' + heading + '</h1>';
+    const offer = await send(await app('interpretpreview', input), input);
+    assert.ok(offer.accept);
+    const first = await app('interpretuse', { token: offer.accept });
+    const link = await app('exploreallow', { token: first.token });
+    assert.equal(link.step.control.name, 'Read article');
+    assert.equal(link.step.url, start + 'article');
+    assert.equal(link.remaining[0].heading, stop.target);
+    const result = await app('exploreallow', { token: link.token });
+    if (heading !== stop.target) {
+      assert.equal(result.reason, 'unconfirmed');
+      assert.equal(result.approve, undefined);
+    } else {
+      const saved = await app('approve', { token: result.approve });
+      assert.equal(app.handoff(saved.key).steps[0].transition.shows.name, stop.target);
+    }
+  }
+  assert.deepEqual(net.requests, ['/', '/article', '/', '/article']);
 });

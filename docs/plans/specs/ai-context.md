@@ -27,7 +27,24 @@ Use the existing [screened context helper](../../../skills/a11yquest-interview/s
 
 For example, “Enter Pine for Group and West pier for Meeting point. Choose Cancel and stop when you return home. Never submit the form.” expresses two field assignments, one cancellation, a return condition and a prohibition. Show those separately. If the page offers two possible home destinations, ask which one the author means. Never ask the author to supply an assertion or selector.
 
-For [link arrivals](observed-interactions.md#stop-on-arrival), the provider can quote a stopping phrase such as “I’m done when its main heading appears” as `stop`. It can supply `target` only for a heading named in the phrase. The host checks that quote against the whole requested name and the final link. An unnamed heading needs no guess. Keep a prohibition on further interaction in a separate `forbid` part. An unsupported stopping instruction stays attached to its source words for clarification. An accepted interpretation still requires the browser to verify arrival.
+### Structured link stops
+
+For [#88](https://github.com/coryj627/a11yquest/issues/88), a new brief can use one of four `kind` values for a [stop on arrival](observed-interactions.md#stop-on-arrival). The request provides the public or isolated capabilities and describes the checks. The model quotes the complete instruction in `source`. It leaves `value` empty. Only a literal heading takes a `target`. Keep prohibitions in separate `forbid` parts.
+
+| Suggested kind | Author's intent | Required main heading |
+| --- | --- | --- |
+| `stopAtPage` | Arrive at the linked page | Identifies the destination under the existing page check |
+| `stopAtHeading` | See the main heading | Identifies the selected link by name or subject |
+| `stopAtLinkHeading` | Match the link name | Matches the full accessible name of the selected link |
+| `stopAtNamedHeading` | See a particular heading | Matches the complete `target` from the stop. A different name must appear inside the author’s double quotes. |
+
+For example, “Follow Read atlas. Finish with the main heading of that page in view.” can yield `stopAtHeading`. The author sees “Stop when its main heading appears” beside the original phrase. An observed “Atlas” can identify “Read atlas”. A full link-name match would require “Read atlas”. To require a different literal, put the heading in double quotes, as in the [arrival examples](observed-interactions.md#stop-on-arrival). The model cannot supply those quotes for the author.
+
+The [interpreter](../../../web/interpret.mjs) checks source coverage, scope and consistency. It translates the selected kind into a fixed instruction that the existing editor, observation checks and evidence reconstruction understand. Only the host writes that instruction. Unknown fields, invented names and missing source text cannot authorize a visit. Conflicting names, extra actions and ambiguous checks require clarification. The author reviews the interpretation and grants the visit and action separately. Other outcomes, including a specific article or guide, keep the existing `stop` path. A revision retains the approved check through the [existing edit rules](#reviewing-an-edit).
+
+After following the link, [transition verification](../../../web/interaction.mjs) requires the exact different same-origin address and a single visible level-one heading that satisfies the check. Saving reconstructs the step from before and after observations. The handoff and ZIP use the verified destination and heading. They never use the proposal as proof.
+
+The [simulated provider tests](../../../web/provider.test.mjs) cover review by keyboard, a full-name match, missing or conflicting evidence, revision, reopening, handoff and a clean ZIP replay. The [independent interpretation result](../guest-trials-public.md#ai-interpretation-on-18-december-2026) predates these choices. Live verification remains separate under [#55](https://github.com/coryj627/a11yquest/issues/55).
 
 ### Local review and verification
 
