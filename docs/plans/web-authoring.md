@@ -18,17 +18,21 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 ## Explore a new site
 
-Use a public site you have permission to visit. You can save a plan that follows links on that site, revise it and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
+Use a public site you have permission to visit. The default browser can follow a link, focus or hover over a link or button, expand a button and change a checkbox. You can save a verified plan and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
-If you see **Some actions are unavailable**, no page has opened. The list shows where a11yQuest recognized a request to move focus, hover or change a checkbox. Keep those instructions if they matter to your task. **Edit brief** returns to the affected line. Replacing one of these actions with a click would change the journey.
+In the optional restricted mode, the browser can only follow links. If you see **Some actions are unavailable**, no page has opened. The list shows where a11yQuest recognized a request to move focus, hover or change a checkbox. Keep those instructions if they matter to your task. **Edit brief** returns to the affected line. Replacing one of these actions with a click would change the journey.
 
 1. **Describe.** Enter a public domain or the full HTTPS address for a particular page. The app adds HTTPS to a domain and shows you the address before visiting. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site** for local review or [ask for help interpreting your wording](#review-an-ai-interpretation) before visiting. Both previews stay on this computer.
-2. **Review visit.** Check the starting address, your request, the limits and what will be recorded. **Return without visiting** takes you back to your text. **Allow starting visit** opens just the first page in a fresh guest session. The site can record your network address and the page you request. Scripts, forms and extra files are blocked. Some pages may appear incomplete.
-3. **Explore.** Compare your words with the page and control names. If both a picture and a title open the same page, choose the one you meant. **Apply choice** keeps your answer. The browser waits for **Allow this action** before following the displayed link. Check the destination and expected result each time. Use **Stop exploring** to end the visit. A request already sent cannot be recalled.
+2. **Review visit.** Check the starting address, your request, the limits and what will be recorded. **Return without visiting** takes you back to your text. **Allow guest journey** starts one fresh, signed-out browser for the steps shown. The site sees your network address and requests for pages, scripts and styles. A starting redirect is allowed only to the exact address shown.
+3. **Explore.** The browser checks each step as it goes. Use **Stop exploring** at any point. It stops automatically if the next control is unclear, the outcome cannot be verified or the site tries to go outside the visit limits. A request already sent cannot be recalled. Review the first unconfirmed step before trying again.
 4. **Review plan.** Compare your original wording with the actions, values, verified results, instructions to avoid and stopping point. **Approve and save plan** keeps this version and its evidence privately on this computer. Saving makes no visit.
 5. **Allow run.** Check the plan and addresses. Choose **View results without running** to stop here. **Allow one run** opens a fresh guest session to try the entire saved route once in Playwright. The site may record the visit. Replay uses no AI.
 6. **Results.** Check which steps were confirmed, where the browser stopped and what remains untested. Open **Saved journeys** to return after a restart. **Review Playwright run** lets you check the steps before allowing another attempt. Each attempt keeps its own result.
 7. **Export.** Choose **Review export** for the version you want to share. Check the actions, sample values, ZIP name, files and omissions. **Download journey ZIP** saves that version. It sends nothing to your team.
+
+For example, try “Focus on Trails in the top navigation, activate Maps under Walking, then check the box for Paved.” The browser needs an identifiable navigation area, a named section and a real checkbox. It will keep the requested method. A stopped visit can mean a site needs a resource the browser cannot load. It does not establish a website defect.
+
+If the operator uses [restricted mode](specs/guest-permissions.md#interactive-guest-journeys), **Allow starting visit** opens only the first document. Scripts, other files and redirects stay blocked. Choose a control if prompted. **Allow this action** follows one link. Earlier versions keep their original rules.
 
 If the app cannot verify the saved plan, **Start a separate review** leaves the original files in place. Check the address and wording again. If the plan itself is unreadable, enter them again or ask the person who set up a11yQuest to restore the original files. See [how approval and replay work](specs/discovered-replay.md).
 
@@ -63,7 +67,7 @@ If the app cannot verify a suggestion, choose **Return to your change** or **Ret
 
 1. Open the latest version in **Saved journeys**. Choose **Revise journey**. Check the saved steps below the field and describe one change, such as “Open News instead.” Keep the starting address, other actions and restrictions.
 2. Choose **Review change** for local review or [review an AI interpretation](#review-an-ai-interpretation). This first check stays local. Compare the proposed steps with your request. **Return without visiting** keeps your wording.
-3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. You decide before each action. A change to an unrelated control can stop the edit.
+3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. Check the revised scope before allowing the journey. Restricted mode still requires each action separately. A change to an unrelated control can stop the edit.
 4. Review the differences and stopping point. **Approve and save plan** creates the next revision. The original version keeps its results. Each version needs separate permission to run.
 
 If the journey follows just one link, try “Choose the Wild birds link instead and keep the same stopping point.” Check the new link name and the exact rule for when to stop. If that rule names the old heading, decide whether you still need that heading before you continue.

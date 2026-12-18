@@ -4,6 +4,8 @@
 
 ## Scope
 
+The [interactive guest policy](guest-permissions.md#interactive-guest-journeys) is now the default for new public journeys. It uses one decision for the whole reviewed journey and stops on ambiguity or changed scope. The individual decisions below apply to restricted mode and controlled exercises.
+
 The [local workspace](../../../web/workspace.mjs) can build an ordered candidate from a URL and a brief without a prepared entry. It needs fresh permission for each interaction. The one-page address check, prepared journeys and visit-disabled study retain their original limits. The [guided interface](guided-discovery.md) exposes these decisions. [Saving and replaying a reviewed candidate](discovered-replay.md) require separate approvals.
 
 - **Public guest.** Only an approved starting document and individually approved, same-origin document links are available. The [public guest policy](guest-permissions.md#network-boundary) stays active across the visit. It checks the address again for each connection. No live scripts, forms, credentials or redirects. A GET can have an effect. Approve only an exact destination you recognize as safe and authorized.

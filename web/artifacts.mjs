@@ -127,6 +127,8 @@ export async function bundle(revision, attempts, exportLabel) {
     files['README.txt'] = [
       'Review the source and authorize the visit before replay. Use a fresh folder for each person.',
       'Start at ' + plan.start + ' in ' + plan.environment + '. ' + plan.conditions.join('. '),
+      plan.guestPolicy === 2 && 'The first page must open at ' + plan.landing +
+        '. Allow only the reviewed guest actions and same-site scripts and styles. Unexpected actions stop the run.',
       manual, plan.stop.forbid.length ? 'Stop after the last result. Never do the following.' : 'Stop after the last result.',
       ...plan.stop.forbid,
       plan.discovered && 'This ZIP contains one reviewed browser journey. No matching screen reader script is available.',

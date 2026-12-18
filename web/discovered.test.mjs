@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
-import { home, start, transport } from '../references/playwright/document-transport.mjs';
+import { home, simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { run } from './artifacts.mjs';
@@ -24,7 +24,7 @@ function setup(t) {
   const temp = mkdtempDisposableSync(join(tmpdir(), 'discovered-'));
   t.after(() => temp.remove());
   const root = temp.path;
-  const app = workspace(root, { allowDiscovery: true });
+  const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
   t.after(app.close);
   async function review() {
     const visit = await app('explorepreview', draft);
@@ -175,7 +175,7 @@ test('an interrupted save leaves the original editable across restart and a retr
     publish.mock.restore();
     syncBuiltinESMExports();
   }
-  const retry = workspace(root, { allowDiscovery: true });
+  const retry = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
   t.after(retry.close);
   assert.deepEqual((await retry('home')).saved.map(item => item.key), [original.key]);
   assert.equal((await retry('open', original)).canRevise, true);
@@ -193,7 +193,7 @@ test('an interrupted save leaves the original editable across restart and a retr
 test('competing edits to one public review cannot both save or borrow a prepared reader', async t => {
   const { app, net, review, change, root } = setup(t);
   const original = await approve(app, await review());
-  const second = workspace(root, { allowDiscovery: true });
+  const second = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
   t.after(second.close);
   const a = await change(app, original.key, 'News');
   const b = await change(second, original.key, 'Updates');
@@ -221,21 +221,6 @@ test('competing edits to one public review cannot both save or borrow a prepared
   assert.equal((await restored('open', saved)).run, undefined);
   assert.equal(net.lookups.length, count);
 });
-
-// Supply synthetic DNS and HTTPS only in the isolated Playwright worker.
-// Leave the exported script, grant and launcher unchanged.
-function simulateDocuments(dir, body, article, block = false) {
-  const transportURL = new URL('../references/playwright/document-transport.mjs', import.meta.url);
-  writeFileSync(join(dir, 'playwright.config.mjs'), [
-    "import { mock } from 'node:test';",
-    'import { transport } from ' + JSON.stringify(transportURL.href) + ';',
-    'const state = transport(mock);',
-    'state.body = ' + JSON.stringify(body) + ';',
-    'state.article = ' + JSON.stringify(article) + ';',
-    block ? "state.onRequest = () => { state.answers = ['127.0.0.1']; };" : '',
-    'export default {};',
-  ].join('\n'));
-}
 
 test('standalone public script follows only the reviewed text link and checks the main heading', async t => {
   const { app, review, root } = setup(t);

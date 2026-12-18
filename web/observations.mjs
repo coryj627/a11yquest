@@ -101,11 +101,12 @@ async function matchesInScope(root, item, groups, samples) {
 
 // Group by semantic identity. Never project the snapshot's text fragments,
 // placeholders or field contents into the private observation.
-function indexTree(tree, target, heading) {
+function indexTree(tree, target, heading, requested) {
   const headings = [];
   const groups = new Map();
   let size = 0;
   function relevant(node, within) {
+    if (requested) return node.name && requested.some(name => matchesName(node.name, name, node.role === 'link'));
     if (!target) return !heading;
     if (target.role !== node.role || (target.name && target.name !== node.name)) return false;
     return !target.within || within.some(s => isDeepStrictEqual(s, target.within));
@@ -172,7 +173,7 @@ async function sameList(page, edit, from, item, groups) {
   }, edit.list, { timeout: 3000 });
 }
 
-async function inspect(page, { target, heading, linkName }, samples, signal, listEdit) {
+async function inspect(page, { target, heading, linkName, requested }, samples, signal, listEdit) {
   const url = page.url();
   const origin = new URL(url).origin;
   const dialogs = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ visible: true });
@@ -191,7 +192,7 @@ async function inspect(page, { target, heading, linkName }, samples, signal, lis
     Object.assign(scope, { role: dialog.role, name: label(dialog.name) });
     if (!scope.name) return { state, status: 'unsupported' };
   }
-  const index = indexTree(tree, target, heading);
+  const index = indexTree(tree, target, heading, requested);
   if (!index) return { state, status: 'unsupported' };
   const { headings, groups } = index;
   state.headings = headings;
@@ -246,7 +247,7 @@ async function inspect(page, { target, heading, linkName }, samples, signal, lis
 
 // A confirmation read must agree on the relevant evidence. Waiting is
 // optional and only for an explicit, initially absent role or heading.
-export async function observe(page, { visit, target, heading, linkName, samples = [], waitMs = 0, signal, listEdit }) {
+export async function observe(page, { visit, target, heading, linkName, requested, samples = [], waitMs = 0, signal, listEdit }) {
   const start = performance.now();
   const id = randomUUID();
   text(visit);
@@ -266,7 +267,7 @@ export async function observe(page, { visit, target, heading, linkName, samples 
     }
     for (const key of ['name', 'presentation', 'destination']) if (key in target) text(target[key]);
   }
-  const question = structuredClone({ target, heading, linkName });
+  const question = structuredClone({ target, heading, linkName, ...(requested && { requested }) });
   screen([question, samples]);
   const reasons = ['inspect'];
   const read = () => inspect(page, question, samples, signal, listEdit);

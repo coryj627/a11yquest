@@ -1,6 +1,8 @@
 import { briefSteps, Problem } from './author.mjs';
 import { text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { consequential, destinationOnly } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
+import { unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { startingAddress } from './guided.js';
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 const lower = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -145,7 +147,24 @@ function clauses(positive) {
   return review.some(part => !pageResult.test(part) && unavailableInteraction(part)) ? review : positive.split(separator);
 }
 
-export function requirements(brief) {
+const unquote = name => name.replace(/^(?:"([^"]+)"|“([^”]+)”)$/, (_, a, b) => a ?? b);
+
+function interactiveClause(part) {
+  const words = part.replace(/^please /i, '');
+  const top = / in (?:the )?top nav(?:igation)?$/i.test(words);
+  const section = / under (?:the )?(.+)$/i.exec(words);
+  const source = words.replace(/ in (?:the )?top nav(?:igation)?$/i, '').replace(/ under (?:the )?.+$/i, '');
+  const place = { ...(top && { top }), ...(section && { section: unquote(section[1]) }) };
+  const point = /^(?:focus (?:on )?|hover (?:over )?)(?:the )?(.+)$/i.exec(source);
+  if (point) return [{ kind: /^focus/i.test(source) ? 'focus' : 'hover', name: unquote(point[1]), ...place }];
+  const box = /^(check|uncheck) (?:the )?(?:(?:check ?box|box) for (.+)|(.+) check ?box)$/i.exec(source);
+  if (box) return [{ kind: lower(box[1]), name: unquote(box[2] ?? box[3]), ...place }];
+  if (unavailableInteraction(source)) return clause(source);
+  return clause(source.replace(/^select /i, 'activate ')).map(intent =>
+    ({ ...intent, ...(intent.name && { name: unquote(intent.name) }), ...place }));
+}
+
+export function requirements(brief, interactiveStart) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];
   let stop, stopLine, arrivalLine, issue;
@@ -159,7 +178,12 @@ export function requirements(brief) {
       // verb out of a negative clause and treat it as an approved action.
       const never = /(?:^|,\s*(?:(?:and|but) )?|\s+(?:and|then|but)\s+)(?:never|do not|don['’]t)\s+(.+)$/i.exec(phrase);
       const positive = never ? phrase.slice(0, never.index) : phrase;
-      for (const part of clauses(positive)) {
+      for (const part of interactiveStart ? positive.split(reviewSeparator) : clauses(positive)) {
+        if (interactiveStart && !actions.length && /^go to /i.test(part)) {
+          const address = startingAddress(part.slice(6));
+          if (address === interactiveStart || address + '/' === interactiveStart) continue;
+          issue ??= { problem: 'destination', problemLine: line + 1 };
+        }
         if (!part) continue;
         if (/\b(?:never|do not|don['’]t)\b/i.test(part)) issue ??= { problem: 'permission', problemLine: line + 1 };
         if (/^stop\b/i.test(part)) {
@@ -170,7 +194,7 @@ export function requirements(brief) {
         }
         if (arrivalLine) issue ??= { problem: 'arrival', problemLine: line + 1 };
         if (stop) issue ??= { problem: 'stop', problemLine: line + 1 };
-        for (const intent of clause(part)) {
+        for (const intent of interactiveStart ? interactiveClause(part) : clause(part)) {
           actions.push({ ...intent, path: 'step-' + (actions.length + 1), line: line + 1, wording: part });
         }
       }
@@ -237,7 +261,16 @@ export function permitsSoleHeading(route, environment) {
 }
 
 // Only an operator supplies the isolated host and its separate cart opt-in.
-export function capability(route, environment, simulateCart) {
+export function capability(route, environment, simulateCart, interactive) {
+  if (interactive) {
+    for (const item of route.actions) {
+      if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand'].includes(item.kind) ||
+          item.results || !item.name) return { problem: 'wording', problemLine: item.line };
+      if (unsafeGuestAction(item.name) || forbidden(item, route.forbid)) {
+        return { problem: 'permission', problemLine: item.line };
+      }
+    }
+  }
   const interaction = route.actions.find(a => a.requires);
   if (interaction) return { problem: 'interaction', problemLine: interaction.line };
   const action = route.actions.find(a => a.kind === 'quantity' || a.kind === 'add' ||
@@ -267,18 +300,35 @@ export function resolve(intent, observation, route, environment, previous, conte
   const { kind, name, value, presentation } = intent;
   if (kind === 'unknown') return { reason: 'wording' };
   if (intent.results && previous?.check !== 'results') return { reason: 'scope' };
-  const roles = { quantity: ['combobox'], next: ['button'], add: ['button'],
+  const roles = { focus: ['button', 'link'], hover: ['button', 'link'], check: ['checkbox'], uncheck: ['checkbox'],
+    quantity: ['combobox'], next: ['button'], add: ['button'],
     query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
     open: ['button', 'link'], link: ['link'], button: ['button'], expand: ['button'], dialog: ['button'], cancel: ['button'] };
   const matches = controls.filter(item => item.name && roles[kind].includes(item.role) &&
     (kind === 'query' || matchesName(item.name, name, item.role === 'link' && item.presentation === 'image')) &&
     (!presentation || presentation === item.presentation) &&
+    (!intent.top || (item.within.some(s => s.role === 'navigation') &&
+      !item.within.some(s => ['main', 'contentinfo', 'complementary'].includes(s.role)))) &&
+    (!intent.section || item.within.some(s => s.name && lower(s.name) === lower(intent.section))) &&
     (kind !== 'add' || item.within.some(s => s.role === 'region' && s.name && s.name === previous?.within?.name)) &&
     (kind !== 'quantity' || item.within.some(s => s.role === 'region' && s.name && lower(s.name) === lower(intent.item))) &&
     (!intent.menu || item.within.some(s => s.role === 'navigation' && s.name && lower(s.name) === lower(intent.menu))));
   if (!matches.length) return { reason: 'missing' };
   const options = matches.map(({ ref, ...control }) => control);
   const decision = { scope, url, headings: headings.filter(h => h.level === 1), options };
+  if (context?.interactive) {
+    if (scope.role !== 'page') return { reason: 'scope' };
+    if (options.length !== 1) return { reason: 'indistinguishable' };
+    const [item] = options;
+    if (unsafeGuestAction(item.name) || (item.destination && unsafeGuestAction(new URL(item.destination).pathname))) {
+      return { reason: 'permission' };
+    }
+    if (item.role === 'checkbox' && item.checked !== (kind === 'uncheck')) return { reason: 'state' };
+    if (item.role === 'button' && !['focus', 'hover'].includes(kind) && item.expanded !== false) {
+      return { reason: 'unsupported' };
+    }
+    decision.interactive = true;
+  }
   if (intent.endpoint === 'reveal') decision.effect = { subject: intent.subject };
   if (['home', 'review', 'cart'].includes(intent.endpoint)) {
     const fields = [];
@@ -315,7 +365,7 @@ export function resolve(intent, observation, route, environment, previous, conte
           decision.effect.fields.some(field => field.within.role !== within.role || field.within.name !== within.name ||
             field.control.role !== (kind === 'add' ? 'combobox' : 'textbox'))) return { reason: 'scope' };
     }
-    if (environment === 'Public' && item.role !== 'link') return { reason: 'unsupported' };
+    if (environment === 'Public' && !decision.interactive && item.role !== 'link') return { reason: 'unsupported' };
     const effect = [item.name, item.destination?.replace(/[-_]/g, ' '), value].filter(Boolean).join(' ');
     if (consequential.some(pattern => pattern.test(effect)) ||
         forbidden(item, route.forbid) || forbidden(intent, route.forbid) ||
@@ -325,6 +375,8 @@ export function resolve(intent, observation, route, environment, previous, conte
       if (!item.destination || item.destination === url || new URL(item.destination).origin !== new URL(url).origin) {
         return { reason: 'destination' };
       }
+    } else if (decision.interactive) {
+      continue;
     } else if (item.method === 'selectOption') {
       if ((scope.role !== 'dialog' && kind !== 'quantity') || item.value === value) return { reason: 'value' };
     } else if (item.method === 'fill') {
@@ -347,10 +399,19 @@ export function proposal(intent, decision, choice) {
   const control = identity(item);
   const input = item.method;
   const step = { path: intent.path, line: intent.line, control, input };
+  if (decision.interactive) {
+    step.scopePath = item.within;
+    if (['focus', 'hover', 'check', 'uncheck'].includes(intent.kind)) step.input = intent.kind;
+    if (item.destination && step.input !== 'click') step.anchor = item.destination;
+  }
   if (decision.effect) step.effect = decision.effect;
   if (within) step.within = within;
   if (item.presentation) step.presentation = item.presentation;
-  if (input === 'fill' || input === 'selectOption') {
+  if (decision.interactive && step.input !== 'click') {
+    step.check = item.role === 'checkbox' ? 'checked' : step.input;
+  } else if (decision.interactive && item.role === 'button') {
+    step.check = 'disclosure';
+  } else if (input === 'fill' || input === 'selectOption') {
     Object.assign(step, { value: intent.value, change: input === 'selectOption', check: 'value' });
   } else if (decision.effect) {
     step.check = intent.endpoint;

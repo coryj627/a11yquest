@@ -32,13 +32,14 @@ Use a new public site outside the two [reference journeys](../cross-site-evaluat
 
 [#48 — Guest discovery](https://github.com/coryj627/a11yquest/issues/48) · [Existing workflow controls](../workflow-controls.md)
 
-The [first guest policy](guest-permissions.md) implements one approved document visit and a separate, explicitly selected document-link replay policy. An [exploration](observed-interactions.md) starts a fresh visit and needs separate permission for each action.
+The [first guest policy](guest-permissions.md) implements one approved document visit and a separate, explicitly selected document-link replay policy. The [restricted workflow](observed-interactions.md) retains individual decisions. [Interactive guest journeys](guest-permissions.md#interactive-guest-journeys) are the default for new public journeys under [#123](https://github.com/coryj627/a11yquest/issues/123).
 
 Treat the URL, page text, model response and attachments as untrusted. Keep the [local workspace transport](../../../web/server.mjs) and the current prepared-site path. Introduce explicit discovery for a new site. Never start it as a fallback after a typo, failed account setup or failed lookup.
 
 | Author decision | What it permits | What ends it |
 |---|---|---|
 | Enter or edit a brief | Local parsing, screening and a preview. No target or provider request. | Changed input invalidates affected decisions. |
+| Allow a guest journey | One fresh browser for the displayed sequence, limits, starting address and optional exact redirect. | The first ambiguity, unexpected operation, change of scope, cancellation, expiry or end of the sequence. |
 | Allow a starting visit | One exact address in a fresh guest context under the shown restrictions. | Refusal, expiry, cancellation, use or an unexpected destination. |
 | Share a proposal request | One reviewed text packet to the named provider for the stated purpose. | Any change to the packet, recipient or purpose, or consumption. |
 | Allow exploration actions | The displayed, ordered low-risk actions and sample values on the observed page. | End of the permitted sequence, ambiguity, missing evidence or a changed target. |
@@ -46,7 +47,7 @@ Treat the URL, page text, model response and attachments as untrusted. Keep the 
 | Allow a test or receive a ZIP | One authorized run or one release of the previewed bytes, respectively. | Consumption or changed scope. A download carries no execution rights. |
 
 - Validate the address before contacting the site. Permit only public HTTPS for live discovery. Reject credentials, signed or sensitive addresses, ambiguous destinations, local, private and reserved addresses. Enforce the destination at connection time as well as at initial resolution. Test address changes, IPv4 and IPv6, redirects and attempts to reach the local app. If a host cannot enforce this, disable live discovery there. Isolated test fixtures must never make local access available from the public URL field.
-- Reuse the [Playwright request policy](../../../skills/a11yquest-playwright/scripts/network.mjs) for the approved origin. Extend the same protection to the exported test. Preserve the method restrictions, blocked redirects, service workers, sockets and downloads. Stop on new windows, unknown effects or unsupported frames. A matching origin, label or HTTP method alone cannot establish that an action is safe.
+- Reuse the [Playwright request policy](../../../skills/a11yquest-playwright/scripts/network.mjs) for the approved origin. Extend the same protection to the exported test. Block all redirects except the single reviewed starting redirect in interactive mode. Keep the method restrictions and the blocks on service workers, sockets and downloads. Stop on new windows, unknown effects or unsupported frames. A matching origin, label or HTTP method alone cannot establish that an action is safe.
 - Bind an allowance to the workspace, visit, intended sequence, current evidence, environment and limits. Consume it before use. A permitted starting visit cannot activate a control. Do not ask for a new decision inside an already permitted unchanged sequence. Cancel stops further dispatch and closes the context. Report any uncertain in-flight effect and never retry it automatically. Keep private receipts across interruptions.
 - Preserve the existing visit limits of 64 actions including navigation, two occurrences of the same action and 30 seconds of browser work by default. Bound the entire discovery session as well as each visit. Separate human decision time, provider waiting and browser work. Expiry must not silently restart a visit.
 

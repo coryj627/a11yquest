@@ -4,6 +4,8 @@
 
 ## What approval covers
 
+For [interactive public journeys](guest-permissions.md#interactive-guest-journeys), replay binds the exact landing address, control ancestors and input method. It rechecks the live control, initial state and outcome under the original network limits. Earlier document-only journeys retain their original browser and script bytes.
+
 A complete [exploration](observed-interactions.md) can offer **Approve and save plan**. The author compares the original request and choices with the guest start, controls, methods, values, results, restrictions and stop. Editing, starting again, expiry, consumption or restart retires the approval. A lost response can return the same current decision. Neither a page label nor an AI reply can supply a new action.
 
 The [workspace](../../../web/workspace.mjs) keeps the review for 30 minutes at most. The client sends only the one-use decision token. Approval stores a private revision. **View results without running** makes no visit. Opening a revision, including after restart, performs local checks only. No provider, prepared entry, rediscovery or network request is needed.
@@ -29,7 +31,7 @@ The [synthetic ZIP test](../../../web/discovered.test.mjs) verifies the saved sc
 
 **Allow one run** consumes a fresh permission for this revision, target and attempt count. The [runner](../../../web/replay.mjs) issues a separate private scope for the exact script, origin, environment and ordered paths. No retries, repairs or AI calls occur. The browser has up to 30 seconds and 64 commands including the starting visit, with at most two uses of an action.
 
-Public replay uses the [guest network policy](guest-permissions.md#standalone-replay) for same-site document links with scripts blocked. Only the operator's controlled test host can exercise local scripted pages. It must bind the same loopback address when reopening. Neither the URL field nor a saved public record can enable that host.
+Restricted public replay uses the [document-only policy](guest-permissions.md#restricted-standalone-replay) for same-site document links with scripts blocked. Only the operator's controlled test host can exercise local scripted pages. It must bind the same loopback address when reopening. Neither the URL field nor a saved public record can enable that host.
 
 The [shared control checks](../../../skills/a11yquest-playwright/scripts/discovered.mjs) bind the command to the checked element. A cover cannot replace a text link with the same name and address. Confirm each transition, including the exact address and [approved heading check](observed-interactions.md#one-identifying-heading-on-arrival) for navigation, before crediting the step. Stop at the first interruption. Keep the first result and later attempts separately, including the five [evidence channels](journey-evidence.md). A missing receipt leaves progress unknown. An interruption alone does not establish a defect.
 

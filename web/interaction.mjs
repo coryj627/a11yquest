@@ -3,7 +3,8 @@ import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { sampleEffect, verifyEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
-import { discoveredTarget, prepareAction, soleHeadingMatches } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
+import { interactiveTarget, prepareInteractive, verifyInteractive } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
+import { discoveredTarget, observedContainers, prepareAction, soleHeadingMatches } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 
 const timeout = 3000;
 function locate(page, step) {
@@ -45,7 +46,9 @@ export async function dispatch({ page, guard }, step, previous, signal, record, 
   if (previous?.value !== undefined) await verifyValue(page, previous);
   if (step.shows) requireEvidence(await byRole(page, step.shows).count() === 0);
   if (step.hides) requireEvidence(await byRole(page, step.hides).isVisible());
-  const action = await prepareAction(page, locate(page, step), step);
+  const action = step.scopePath
+    ? await prepareInteractive(page, await interactiveTarget(page, step, byRole, observedContainers), step)
+    : await prepareAction(page, locate(page, step), step);
   try {
     signal.throwIfAborted();
     guard.confirm();
@@ -62,7 +65,9 @@ export async function verifyTransition({ page, guard }, step, options, pin, tran
     await page.waitForURL(url => url.href === step.url, { timeout });
   }
   transition.stage = 'effect';
-  if (step.check === 'reveal') {
+  if (step.scopePath && !step.url) {
+    await verifyInteractive(page, step, byRole, observedContainers);
+  } else if (step.check === 'reveal') {
     await locate(page, step).and(page.locator('[aria-expanded=true]')).waitFor({ state: 'visible', timeout });
   } else if (step.check === 'review') {
     await byRole(page, step.within).waitFor({ state: 'hidden', timeout });
@@ -88,6 +93,10 @@ export async function verifyTransition({ page, guard }, step, options, pin, tran
   transition.stage = 'observation';
   const after = await observe(page, options);
   await observeEffect(page, step, after, true, pin);
+  if (step.scopePath && !step.url) {
+    await verifyInteractive(page, step, byRole, observedContainers);
+    after.verified = step.input;
+  }
   if (soleHeading && after.status === 'observed' && !heading(after.browserState.value).length) {
     transition.stage = 'confirmation';
     const [candidate] = after.browserState.value.headings;
@@ -135,7 +144,18 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
     return { ...step, url: state.url, shows: identity(headings[0]) };
   }
   requireEvidence(state.url === start.url);
-  if (step.check === 'dialog') {
+  if (step.scopePath) {
+    const matches = state.controls.filter(c => isDeepStrictEqual(identity(c), step.control) &&
+      isDeepStrictEqual(c.within, step.scopePath));
+    const [item] = matches;
+    requireEvidence(state.scope.role === 'page' && after.verified === step.input &&
+      matches.length === 1 && !item.disabled && item.method && item.destination === step.anchor &&
+      item.presentation === step.presentation);
+    if (step.check === 'focus') requireEvidence(after.domFocus.value.ref === item.ref);
+    else if (step.check === 'checked') requireEvidence(item.checked === (step.input === 'check'));
+    else if (step.check === 'disclosure') requireEvidence(item.expanded === true);
+    else requireEvidence(step.check === 'hover');
+  } else if (step.check === 'dialog') {
     requireEvidence(start.scope.role === 'page' && isDeepStrictEqual(state.scope, step.shows));
   } else if (step.check === 'closure') {
     requireEvidence(isDeepStrictEqual(start.scope, step.hides) && state.scope.role === 'page' &&

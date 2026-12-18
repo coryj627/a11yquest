@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
 import { protectGuest, publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
+import { protectInteractive, wwwStart, unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { observe } from './observations.mjs';
@@ -13,7 +14,7 @@ const expired = 'This visit is no longer available. Check the address again.';
 const timeoutMs = 30000;
 const validMs = 5 * 60_000;
 
-async function openGuest(url, counts, signal) {
+async function openGuest(url, counts, signal, interactive = false, landing) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -22,12 +23,13 @@ async function openGuest(url, counts, signal) {
   try {
     signal.throwIfAborted();
     const page = await browser.newPage({ acceptDownloads: false, serviceWorkers: 'block',
-      javaScriptEnabled: false, offline: true, storageState: { cookies: [], origins: [] } });
-    const guard = await protectGuest(page, url, counts, restrictRequests, signal);
-    guard.arm(url);
-    const response = await page.goto(url, { timeout: timeoutMs });
+      javaScriptEnabled: interactive, offline: true, storageState: { cookies: [], origins: [] } });
+    const guard = interactive ? await protectInteractive(page, url, counts, signal, landing)
+      : await protectGuest(page, url, counts, restrictRequests, signal);
+    if (!interactive) guard.arm(url);
+    const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
     guard.confirm();
-    if (!response?.ok() || counts.requests !== 1) throw new Error();
+    if (!response?.ok() || (!interactive && counts.requests !== 1)) throw new Error();
     return { page, guard, close: () => browser.close() };
   } catch (error) {
     await browser.close();
@@ -48,9 +50,9 @@ async function visit(id, url, counts, signal) {
 
 // Each workspace owns at most one pending or running visit. No browser,
 // account, path, request headers or execution steps come from the client.
-export function discovery(root, prepared, onObservation, onComplete) {
+export function discovery(root, prepared, onObservation, onComplete, interactive) {
   const known = new Set(prepared.map(site => new URL(site.url).origin));
-  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', onObservation, onComplete });
+  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', interactive, onObservation, onComplete });
   let pending, active;
 
   function address(input) {
@@ -58,10 +60,11 @@ export function discovery(root, prepared, onObservation, onComplete) {
     try {
       target = publicAddress(startingAddress(input));
       screen(target.href);
+      if (interactive && unsafeGuestAction(target.pathname)) throw new Error();
     } catch {
       throw new Problem('Enter a public domain or a full https:// address with a simple path. Leave out sign-in links, private data, queries and fragments.', 'url');
     }
-    if (known.has(target.origin)) throw new Problem('Use the prepared journey for this site.', 'url');
+    if (known.has(target.origin) || (interactive && wwwStart(target.href) && known.has(new URL(wwwStart(target.href)).origin))) throw new Problem('Use the prepared journey for this site.', 'url');
     return target.href;
   }
 

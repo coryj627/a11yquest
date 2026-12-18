@@ -5,6 +5,8 @@ import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
+import { unsafeGuestAction, wwwStart } from './interactive.mjs';
+import { interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { pinEffect, sampleEffect, verifyEffect, replayEffect } from './outcomes.mjs';
 import { discoveredTarget, observedContainers, prepareAction, verifyDiscovered, soleHeadingMatches } from './discovered.mjs';
@@ -67,25 +69,31 @@ function operation(step, { role, name }) {
   return 'click';
 }
 
-function bind(step, observation, journey, linkScopes) {
+function bind(step, observation, journey, linkScopes, landing) {
   fields(observation, ['path', 'control', 'within', 'shows', 'hides', 'url']);
   assert(step.path === observation.path, 'Missing, reordered or substituted step.');
-  const control = identity(observation.control, controls);
+  const control = identity(observation.control, landing ? [...controls, 'checkbox'] : controls);
   const name = words(control.name);
   assert(name.trim() && matchesTarget(step.target, control), 'Check the accessible name against the approved target.');
   const arrival = journey.stop.after === step.path && control.role === 'link' && observation.shows?.role === 'heading';
   assert(!journey.stop.forbid.some(f => !(arrival && destinationOnly.test(f)) && words(f).includes(name)),
     'The control conflicts with a prohibition.');
-  const scopes = control.role === 'link' ? linkScopes : containers;
+  const scopes = landing || control.role === 'link' ? linkScopes : containers;
   const within = observation.within === undefined ? undefined : identity(observation.within, scopes);
   if (words(step.target).includes(' dialog ')) {
     assert(within?.role === 'dialog', 'Identify the named dialog containing this control.');
   }
-  const input = operation(step, control);
+  const interaction = landing && ['Focus', 'Hover', 'Check', 'Uncheck'].includes(step.action);
+  const input = interaction ? step.action.toLowerCase() : operation(step, control);
+  if (interaction) assert(!step.methods.length && !step.variable);
   if (input === 'press') assert(!journey.stop.forbid.some(f => words(f).includes(' enter ')),
     'Enter conflicts with a prohibition.');
   const binding = { path: step.path, instruction: step.instruction, methods: step.methods,
     outcome: step.outcome, control, within, input };
+  if (landing && (interaction || control.role === 'button')) {
+    assert(!('shows' in observation || 'hides' in observation || 'url' in observation));
+    return binding;
+  }
   if (step.variable) {
     assert(!('shows' in observation || 'hides' in observation || 'url' in observation),
       'A value step must verify the value on its own control.');
@@ -103,7 +111,7 @@ function bind(step, observation, journey, linkScopes) {
   if ('url' in observation) {
     const to = URL.parse(text(observation.url));
     assert(to && ['http:', 'https:'].includes(to.protocol) && !to.username && !to.password &&
-      to.origin === new URL(journey.start.url).origin,
+      to.origin === new URL(landing ?? journey.start.url).origin,
       'Use the exact same-origin destination.');
     binding.url = to.href;
   }
@@ -129,9 +137,32 @@ function budgets(options, inherited) {
 }
 
 function validateGuest(plan) {
-  assert(plan.guestPolicy === 1 && plan.environment === 'Public' && !plan.project && !plan.account &&
+  assert([1, 2].includes(plan.guestPolicy) && plan.environment === 'Public' && !plan.project && !plan.account &&
     !plan.login && !plan.repairDepth, 'Public discovery requires a fresh, independent guest journey.');
   const start = publicAddress(plan.start);
+  if (plan.guestPolicy === 2) {
+    assert(plan.discovered === 1 && plan.steps.length && start.href === plan.start && !unsafeGuestAction(start.pathname));
+    const landing = publicAddress(plan.landing);
+    assert(landing.href === plan.landing && (plan.landing === plan.start || plan.landing === wwwStart(plan.start)));
+    for (const step of plan.steps) {
+      const { input, control, check, url, anchor, scopePath } = step;
+      assert(!unsafeGuestAction(control.name) && !step.effect && !step.hides && step.value === undefined);
+      assert(Array.isArray(scopePath) && scopePath.every(s => observedContainers.includes(s.role) && typeof s.name === 'string'));
+      assert.deepEqual(step.within, scopePath.findLast(part => part.name));
+      if (control.role === 'link') {
+        const target = publicAddress(url ?? anchor);
+        assert(target.origin === landing.origin && !unsafeGuestAction(target.pathname));
+        assert(input === 'click' ? check === 'destination' && url && !anchor && step.shows?.role === 'heading'
+          : !url && anchor && !step.shows && ['focus', 'hover'].includes(input) && check === input);
+      } else {
+        assert(!anchor && !url && !step.shows);
+        if (control.role === 'checkbox') assert(check === 'checked' && ['check', 'uncheck'].includes(input));
+        else assert(control.role === 'button' && (input === 'click' ? check === 'disclosure'
+          : ['focus', 'hover'].includes(input) && check === input));
+      }
+    }
+    return;
+  }
   assert(start.href === plan.start && plan.steps.length && plan.steps.every(step =>
     step.control.role === 'link' && step.input === 'click' && step.shows &&
     publicAddress(step.url).origin === start.origin), 'Only reviewed public document links are supported.');
@@ -141,10 +172,23 @@ export function render(plan) {
   const template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
   // Keep prepared scripts byte-identical so saved approvals still verify.
   const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
+  const interactive = plan.guestPolicy === 2;
   let network = restrictRequests.toString();
   if (mode === 'public') {
     validateGuest(plan);
-    network += '\n' + readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
+    const guest = readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
+    if (interactive) {
+      network += '\n' + guest + readFileSync(new URL('interactive.mjs', import.meta.url), 'utf8').replace(/^import .+\n/gm, '');
+      network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
+      network += 'const pointerPositions = new WeakMap();\n';
+      network += [interactiveTarget, prepareInteractive, verifyInteractive].join('\n');
+    } else {
+      // Preserve the signed bytes of document-only journeys from before
+      // the pinned connection acquired an optional resource reader.
+      network += '\n' + guest.replace('counts, readResponse)', 'counts)')
+        .replace('    if (readResponse) return await readResponse(response);\n', '')
+        .replace('export { destination, documentBytes };\n', '');
+    }
   }
   const discovered = plan.discovered === 1;
   const sole = discovered && plan.steps.some(step => Object.hasOwn(step, 'headingLevel'));
@@ -173,7 +217,9 @@ export function render(plan) {
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return template.replace(/^\/\* (sole|regular) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return template.replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+    (scope === 'interactive') === interactive ? line : '')
+    .replace(/^\/\* (sole|regular) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'sole') === sole ? line : '')
     .replace(/^\/\* (outcomes|existing) \*\/([^\n]*\n)/gm, (_, scope, line) =>
       (scope === 'outcomes') === outcomes ? line : '')
@@ -218,7 +264,7 @@ export function compile(reviewed, observed, previous, limits = {}, catalog) {
   return compilePlan(reviewed, observed, { previous, limits, catalog });
 }
 
-function compilePlan(reviewed, observed, { previous, limits, catalog, linkScopes = containers }) {
+function compilePlan(reviewed, observed, { previous, limits, catalog, linkScopes = containers, landing }) {
   verify(reviewed);
   const selection = selectProject(reviewed.draft, catalog);
   const { definition, environment } = reviewed.draft;
@@ -242,7 +288,7 @@ function compilePlan(reviewed, observed, { previous, limits, catalog, linkScopes
   let dialog;
   const steps = actions.map((step, i) => {
     try {
-      const bound = bind(step, observed.steps[i], journey, linkScopes);
+      const bound = bind(step, observed.steps[i], journey, linkScopes, landing);
       if (dialog) assert(bound.within?.role === 'dialog' && bound.within.name === dialog,
         'Keep the interaction inside the dialog just opened.');
       if (bound.shows?.role === 'dialog') dialog = bound.shows.name;
@@ -266,6 +312,11 @@ export function compileGuest(reviewed, observed, limits = {}) {
   const plan = { ...compilePlan(reviewed, observed, { limits, linkScopes: publicLinkScopes }), guestPolicy: 1 };
   validateGuest(plan);
   return plan;
+}
+
+export function compileInteractive(reviewed, observed, limits, landing) {
+  assert(observed && !reviewed.draft.project && !reviewed.draft.account && landing);
+  return { ...compilePlan(reviewed, observed, { limits, linkScopes: publicLinkScopes, landing }), guestPolicy: 2, landing };
 }
 
 function main() {

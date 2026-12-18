@@ -21,7 +21,9 @@ const fingerprint = revision => hash('sha256', payload(revision)['replay.json'])
 const expired = 'This choice expired. Reopen the saved journey or review your brief again.';
 const changed = 'The saved plan, evidence or runner could not be verified. Start a separate review. Your original files are unchanged.';
 
-export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false, fixture } = {}) {
+export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false, fixture, guestMode = 'interactive' } = {}) {
+  if (!['restricted', 'interactive'].includes(guestMode)) throw new Error('Unknown guest mode.');
+  const interactive = !fixture?.open && guestMode === 'interactive';
   mkdirSync(root, { mode: 0o700, recursive: true });
   const stat = lstatSync(root);
   if (!stat.isDirectory() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
@@ -52,8 +54,8 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
     } catch { pending = undefined; }
   }
   // Only an operator's in-process fixture can supply a Local browser. The
-  // web server always uses discovery's restricted public transport.
-  const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete);
+  // public mode comes from operator configuration, never the request.
+  const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete, interactive);
   function localVisits() {
     const local = exploration(root, { environment: 'Local', simulateCart: fixture.simulateCart, onObservation: suggestions.update || (() => {}), onComplete: complete,
       open: fixture.open, address(input) {
@@ -274,7 +276,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         return result;
       }
       case 'home': return {
-        ...(visits && { discovery: true }),
+        ...(visits && { discovery: true, ...(interactive && { interactive }) }),
         sites: prepared.map(({ name, url, example }) => ({ name, url, example })),
         saved: [...saved.values()].sort((a, b) => b.savedAt - a.savedAt).map(({ key, name, draft, savedAt }) =>
           ({ key, name, savedAt, revision: draft?.definition.journey.revision ?? 1, tasks: draft?.tasks ?? [] })),

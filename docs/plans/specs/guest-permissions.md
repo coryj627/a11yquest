@@ -1,12 +1,46 @@
-# One public guest visit
+# Public guest permissions
 
 [Milestone 6 plan](../unfamiliar-site-authoring.md) · [Issue #48](https://github.com/coryj627/a11yquest/issues/48) · [Author guide](../web-authoring.md#check-a-new-address) · [Permission decisions](unfamiliar-site-authoring.md#permission-boundaries) · [Privacy controls](privacy-and-execution.md)
 
-## Scope
+## Interactive guest journeys
+
+[Issue #123](https://github.com/coryj627/a11yquest/issues/123) · [Author instructions](../web-authoring.md#explore-a-new-site) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order)
+
+New public journeys default to a fresh interactive Chromium browser. An operator can set `"guestMode": "restricted"` in the JSON file named by `A11YQUEST_SITES` to use the document-only flow below. The browser client cannot choose policy. Existing saved journeys and their scripts retain their own mode. An interactive revision needs interactive mode. The optional one-page check always uses the restricted browser.
+
+**One decision.** Review stays local. It shows the address, the only possible starting redirect, the ordered instructions, prohibitions, stopping point and limits. **Allow guest journey** spends a single five-minute choice before launch. The host retains the route. Each internal command has a receipt tied to that grant. The client cannot add, reorder or resume actions. Stop, disconnection, an unexpected effect, changed evidence, an ambiguous control or a failed check ends the visit. A fresh attempt starts a new history. A grant never carries over to saving, AI sharing, a separate run or export.
+
+**Network.** The [interactive guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) uses the same public address checks and pinned TLS connection as the restricted browser. Playwright routing alone cannot verify the remote peer at connection time. An offline browser receives the checked response. The host makes only credential-free GET requests. A site can still record a request or act on a GET. Use only sites and tasks you have authority to test.
+
+- The starting document may return one 301, 302, 307 or 308 to the displayed HTTPS address with `www.` added and the exact same path. No alias is offered for a host already starting with `www.`. A later document needs an exact same-origin link on the landing site, armed for that dispatch only. No other redirects or page changes are allowed. Replay must reach the original landing address.
+- A sandboxed document can run inline scripts and use inline styles. Only same-origin `.js`, `.mjs` and `.css` files with the matching response type can load. No query strings, credentials, form submissions, API calls, sockets, downloads, workers, popups or child frames. The content policy suppresses images, media and fonts. Layout and available controls can differ from an ordinary browser.
+- A visit has 30 seconds of browser work, up to 64 commands including the start, two uses of the same action, 64 resource and document requests combined, 2 MiB per response and 12 MiB total. There is no automatic retry. A stop records a category and, where available, the resource type. It excludes resource addresses, request bodies and console messages.
+
+**Rendered evidence.** The [observer](../../../web/observations.mjs) checks matching accessible names and roles in the rendered tree and retains the ancestor roles and names. A top navigation request needs a navigation landmark outside the main, complementary and footer landmarks. A requested section must be a named ancestor. Visual proximity to a heading alone is insufficient. Only a unique match can proceed. The [same action checks](../../../skills/a11yquest-playwright/scripts/interactive-actions.mjs) run during exploration and in the exported script.
+
+| Request | Evidence required |
+|---|---|
+| Focus | Playwright focus and the active element on the scoped control. |
+| Hover | A trusted pointer move on that control and a hit test at the observed coordinates. Chromium can report a false hover selector even after a real move. |
+| Follow a link | The exact observed address, link presentation and an identifying destination heading. No direct visit to bypass the link. |
+| Expand a button | A native non-submit button changing from collapsed to expanded. A later requested control must be independently located. |
+| Check or uncheck | An enabled native checkbox starting in the opposite state. The browser's checked role, native state and a follow-up read must agree. An indeterminate state or a click that resets the control stops the visit. |
+
+The [compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) uses interactive guest policy 2 only after reconstruction from the completed receipts. Replay needs its own single-use grant bound to the generated script. A saved journey grants no access. The original document-only guest policy 1 and prepared scripts keep their existing bytes.
+
+### Author-selected case
+
+Unrelated examples verified keyboard review, Guidepup Virtual reading of the decision, a five-action journey through a scoped link and two expanding buttons to a checked filter, and independent ZIP replay. Changed scope, a different destination and a prechecked or resetting checkbox stopped replay. The automated authoring check does not establish independent use with a native screen reader.
+
+The first [#56](https://github.com/coryj627/a11yquest/issues/56) interruption and subsequent clarification remain separate. The interactive reassessment used the clarified section and preserved the original action methods. Two requests were sent. The browser stopped on a stylesheet during setup, before the first control. No journey was saved. A separate start-page diagnostic made two requests and identified a stylesheet with a query. It blocked that request before dispatch. Neither attempt contacted a model or ran a test. The evidence establishes a tool boundary. It does not establish a site defect or show that allowing this resource would complete the journey.
+
+[#126](https://github.com/coryj627/a11yquest/issues/126) tracks how to handle this resource without silently changing the address or granting wider access. Keep the site, request, parameter names, values and raw evidence private.
+
+## Restricted one-page check
 
 The local app can check whether one public HTML document opens. Review the starting address and the [local observation](guest-observations.md) the app proposes to keep. The browser cannot act on the brief. The editor receives a page or dialog summary with counts, or a notice that the view was unavailable. Page text, cookies and session state stay out of the editor. Success establishes only that the page opened under these restrictions.
 
-The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. The [exploration workflow](observed-interactions.md) uses this same network boundary in a separate visit and requires a new decision for each link.
+The existing prepared sites, accounts, guest tests and ZIP history retain their original policies. Prepared review never falls back to discovery. The visit-disabled study has no discovery capability. The [restricted exploration workflow](observed-interactions.md) uses this same network boundary in a separate visit and requires a new decision for each link.
 
 ## Entering a domain
 
@@ -44,7 +78,7 @@ The [shared public policy](../../../skills/a11yquest-playwright/scripts/public-g
 
 If a destination moves during a visit, fails TLS verification, needs another origin or depends on scripts, external assets, a redirect, a proxy or unsupported content, stop or record the missing capability. Do not relax the rules to obtain a result. A static page may appear incomplete. The operator must control the host, its trust store, DNS, network routing, browser and private workspace. Address classification alone cannot establish how a custom network routes public addresses. Disable discovery on hosts that cannot enforce the boundary by passing `allowDiscovery: false` to `serve`.
 
-## Standalone replay
+## Restricted standalone replay
 
 Use the [public guest generation procedure](../../../skills/a11yquest-playwright/references/generation.md#unfamiliar-public-sites) only for independently reviewed Public guest definitions. The host selects `compileGuest` or `--public-guest`. The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) embeds the same policy and preserves the existing prepared script bytes. A missing or unsupported step must remain unresolved. Never substitute prepared generation to bypass this mode.
 
@@ -55,7 +89,7 @@ The supported replay route is an ordered sequence of exact, same-origin document
 Run these checks from the repository root with the [pinned dependencies](../workflow-controls.md#verification). They need no public site or model.
 
 ```sh
-node --test web/discovery.test.mjs references/playwright/generation.test.mjs
+node --test web/discovery.test.mjs web/interactive.test.mjs web/browser.test.mjs references/playwright/generation.test.mjs
 ```
 
 The [host and keyboard tests](../../../web/discovery.test.mjs) check local review, refusal, receipt privacy, expiration, concurrent use, isolation, interruption, explicit cancellation, changed addresses, peer mismatch, response restrictions and focus at 320 CSS pixels in forced colors. The [generated runner tests](../../../references/playwright/generation.test.mjs) check stale and reused scope files, the authorized link prefix and a changed address before a second document. Only test processes load the [synthetic transport](../../../references/playwright/document-transport.mjs). The public URL input has no loopback exception.

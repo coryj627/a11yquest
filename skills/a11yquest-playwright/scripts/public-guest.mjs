@@ -75,7 +75,7 @@ async function destination(hostname) {
 
 // One connection, no ambient proxy, cookies, authorization, redirect or retry.
 // Pin the socket to a checked literal while retaining the DNS name for TLS.
-async function documentBytes(url, address, signal, counts) {
+async function documentBytes(url, address, signal, counts, readResponse) {
   const response = await new Promise((resolve, reject) => {
     const req = https.request({
       hostname: address, port: 443, servername: url.hostname, rejectUnauthorized: true,
@@ -93,6 +93,7 @@ async function documentBytes(url, address, signal, counts) {
     }));
   });
   try {
+    if (readResponse) return await readResponse(response);
     const headers = response.headers;
     if (response.statusCode !== 200 || headers.location || headers.refresh ||
         headers['content-disposition'] || headers['content-encoding'] ||
@@ -178,3 +179,4 @@ export async function protectGuest(page, start, counts, restrictRequests, signal
     stop,
   };
 }
+export { destination, documentBytes };

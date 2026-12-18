@@ -10,6 +10,10 @@ export function startingAddress(input) {
 export function actionText(step) {
   const { control, input, presentation, within, value } = step;
   const target = '“' + control.name + '”' + (within ? ' in ' + within.role + ' “' + within.name + '”' : '');
+  if (input === 'focus') return 'Move focus to ' + target;
+  if (input === 'hover') return 'Hover over ' + target;
+  if (input === 'check') return 'Check ' + target;
+  if (input === 'uncheck') return 'Uncheck ' + target;
   if (input === 'fill') return 'Type “' + value + '” in ' + target;
   if (input === 'selectOption') return 'Select “' + value + '” in ' + target;
   if (control.role === 'link') {
@@ -36,6 +40,10 @@ export function checkText(step) {
   if (step.headingLevel) return 'The page opens with one heading, “' + step.shows.name + '” (level ' + step.headingLevel + ').';
   if (step.shows?.role === 'heading') return 'The page opens with the heading “' + step.shows.name + '”.';
   switch (step.check) {
+    case 'focus': return 'Keyboard focus is on the requested control.';
+    case 'hover': return 'The pointer is over the requested control.';
+    case 'checked': return 'The checkbox changes to ' + (step.input === 'check' ? 'checked.' : 'unchecked.');
+    case 'disclosure': return 'The button changes from collapsed to expanded.';
     case 'destination': return 'Check that the destination opens and its main heading identifies the requested page.';
     case 'results': return 'Check that the results page names the search term.';
     case 'value': return 'The value of “' + step.control.name + '” is “' + step.value + '”.';
@@ -65,6 +73,7 @@ export const explanation = {
   expired: 'The five minutes for this visit ended. Review a new visit to continue.',
   timeout: 'The browser reached its time limit.',
   limit: 'The next action would exceed the limit for this visit.',
+  boundary: 'The browser stopped because the site tried something outside this guest journey. No further steps ran.',
   unavailable: 'The browser could not verify the visit. Check the address and the site’s requirements.',
   changed: 'The page or control could no longer be verified. An earlier choice may no longer apply.',
   unrelated: 'Another part of the journey changed. This edit cannot be saved. Check the original or start a new journey.',
@@ -73,7 +82,7 @@ export const explanation = {
   wording: 'We could not match this instruction. Try a short action with the link name, such as “Open News”. Keep any check you still need.',
   missing: 'We could not find a matching control on this page. Check its name and the steps leading here.',
   indistinguishable: 'Several controls match and we cannot tell them apart.',
-  unsupported: 'This control is unavailable. Public visits can follow simple links on this site only.',
+  unsupported: 'This control is unavailable within the rules for this visit.',
   destination: 'The destination is outside this visit or would leave you on the same page.',
   value: 'The field does not have the starting value needed for this change.',
   scope: 'The requested page or dialog is missing.',

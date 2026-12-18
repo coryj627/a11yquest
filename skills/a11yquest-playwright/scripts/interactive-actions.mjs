@@ -1,0 +1,104 @@
+import { prepareAction } from './discovered.mjs';
+
+const pointerPositions = new WeakMap();
+
+// Shared by the authoring browser and the standalone test. Scope by the
+// rendered ancestor chain, including unnamed landmarks, on every read.
+export async function interactiveTarget(page, step, byRole, containers) {
+  if (page.frames().length !== 1 || await page.getByRole('dialog').or(page.getByRole('alertdialog')).count()) {
+    throw new Error();
+  }
+  const scope = step.scopePath.reduce(byRole, page);
+  const target = byRole(scope, step.control).filter({ visible: true });
+  if (await target.count() !== 1) throw new Error();
+  const paths = [];
+  function collect(nodes, within) {
+    for (const node of nodes) {
+      if (typeof node === 'string') continue;
+      const { role, name = '' } = node;
+      if (role === step.control.role && name === step.control.name) paths.push(within);
+      if (node.children) collect(node.children, containers.includes(role) ? [...within, { role, name }] : within);
+    }
+  }
+  collect(await page.ariaSnapshotJSON({ timeout: 3000 }), []);
+  if (paths.filter(path => JSON.stringify(path) === JSON.stringify(step.scopePath)).length !== 1) throw new Error();
+  return target;
+}
+
+export async function prepareInteractive(page, target, step) {
+  if (step.url) return prepareAction(page, target, step);
+  const timeout = 3000;
+  const element = await target.elementHandle({ timeout });
+  try {
+    if (!await element.isVisible() || !await element.isEnabled()) throw new Error();
+    const { input, control } = step;
+    const checked = input === 'check';
+    if (!await element.evaluate((el, action) => {
+      if (!el.isConnected || el.closest('[inert], [aria-disabled="true" i]')) return false;
+      if (action.control.role === 'checkbox') {
+        return el.matches('input[type=checkbox]') && !el.indeterminate &&
+          el.checked === (action.input === 'uncheck') && !el.hasAttribute('aria-checked');
+      }
+      if (action.control.role === 'link') return el.matches('a[href]') && el.href === action.anchor &&
+        !el.hasAttribute('ping') && !el.hasAttribute('download') && (!el.target || el.target === '_self');
+      return el.matches('button, input[type=button]') && el.type === 'button' &&
+        (action.input !== 'click' || el.ariaExpanded === 'false');
+    }, step)) throw new Error();
+    if (control.role === 'checkbox' && await target.isChecked() === checked) throw new Error();
+    if (!await target.evaluate((el, prior) => el === prior, element, { timeout })) throw new Error();
+    return {
+      async act() {
+        if (input === 'focus') await element.focus();
+        else if (input === 'hover') {
+          // Headless Chromium can report :hover as false even after a real
+          // pointer move. Require a trusted event on this exact element and
+          // hit-test its coordinates again after the interaction.
+          const point = await element.evaluateHandle(el => {
+            const position = {};
+            el.addEventListener('pointermove', e => {
+              if (e.isTrusted) Object.assign(position, { x: e.clientX, y: e.clientY });
+            }, { capture: true, once: true });
+            return position;
+          });
+          try {
+            await element.hover({ timeout });
+            const { x, y } = await point.jsonValue();
+            if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error();
+            pointerPositions.set(page, { x, y });
+          } finally { await point.dispose(); }
+        }
+        else if (input === 'check') await element.check({ timeout });
+        else if (input === 'uncheck') await element.uncheck({ timeout });
+        else if (input === 'click') await element.click({ timeout });
+        else throw new Error();
+      },
+      dispose: () => element.dispose(),
+    };
+  } catch (error) {
+    await element.dispose();
+    throw error;
+  }
+}
+
+export async function verifyInteractive(page, step, byRole, containers) {
+  const target = await interactiveTarget(page, step, byRole, containers);
+  const timeout = 3000;
+  if (!await target.isVisible() || !await target.isEnabled()) throw new Error();
+  if (step.check === 'disclosure') {
+    await target.and(page.locator('[aria-expanded=true]')).waitFor({ state: 'visible', timeout });
+  }
+  if (step.check === 'checked') {
+    const checked = step.input === 'check';
+    if (await target.isChecked() !== checked ||
+        await target.and(page.getByRole('checkbox', { checked })).count() !== 1) throw new Error();
+  }
+  const point = pointerPositions.get(page);
+  if (!await target.evaluate((el, { action, point }) => {
+    if (action.anchor && el.href !== action.anchor) return false;
+    if (action.input === 'focus') return el === document.activeElement && el.matches(':focus');
+    if (action.input === 'hover') return point && el.contains(document.elementFromPoint(point.x, point.y));
+    if (action.check === 'disclosure') return el.ariaExpanded === 'true';
+    return el.matches('input[type=checkbox]') && !el.indeterminate &&
+      !el.hasAttribute('aria-checked') && el.checked === (action.input === 'check');
+  }, { action: step, point }, { timeout })) throw new Error();
+}

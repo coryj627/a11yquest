@@ -16,7 +16,7 @@ function cues(observation, step) {
   const { tag, ref } = focus.value;
   // Do not name unrelated focused controls or infer a reader position.
   const matches = state.controls.filter(item => isDeepStrictEqual(identity(item), step.control) &&
-    item.presentation === step.presentation && (item.role !== 'link' || item.destination === step.url) &&
+    item.presentation === step.presentation && (item.role !== 'link' || item.destination === (step.url ?? step.anchor)) &&
     (!step.within || isDeepStrictEqual(state.scope, step.within) ||
       item.within.some(s => isDeepStrictEqual(s, step.within))));
   const onControl = matches.length === 1 && ref && matches[0].ref === ref;
@@ -44,11 +44,11 @@ export function readerHandoff(record, evidence, supplied) {
       if (sample.domFocus.state === 'missing') gaps.push('DOM focus was unavailable' + when);
       else if (!sample.domFocus.control) gaps.push('DOM focus could not be mapped to this control' + when);
     }
-    return { path, action, control, within, presentation, input, initial, value,
+    return { path, action, control, within, scopePath: plan.steps[i].scopePath, presentation, input, initial, value,
       transition: { check, url, shows, hides, parentHeading, headingLevel, outcome, effect }, observed: evidence[i], gaps };
   });
   const body = { format: 1, journey: plan.journey, environment: plan.environment,
-    start: plan.start, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',
+    start: plan.start, landing: plan.landing, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',
     assumptions: reviewed.draft.assumptions, readerOutput: 'unmeasured', readerPosition: 'unmeasured',
     readerScript: 'unavailable' };
   screen(body);
