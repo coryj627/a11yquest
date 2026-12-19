@@ -117,7 +117,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),
     ...(source?.storagePolicy && { storagePolicy: source.storagePolicy }),
-    ...(xhrDigest && { withheldXHR: 1 }),
+    ...(xhrDigest && { withheldXHR: 1, xhrPolicy: source.xhrPolicy }),
     ...(fetchDigests && { withheldFetches: fetchDigests.length }),
     ...(withheldStyles && { withheldStyles }),
     ...(scripts?.some(Boolean) && { usesLegacyScripts: true }),

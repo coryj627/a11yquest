@@ -57,7 +57,7 @@ export async function filterEvidence(page, step, brief) {
 
 // Bind the final live check to one element. A locator that re-resolves
 // after replacement must not silently dispatch to the new control.
-export async function dispatch({ page, guard }, step, previous, signal, record, before, intent, trial) {
+export async function dispatch({ page, guard, menu }, step, previous, signal, record, before, intent, trial) {
   if (step.effect) verifyEffect(step, before.browserState.value.headings, before.effect, false);
   if (previous?.value !== undefined) await verifyValue(page, previous);
   if (step.shows) requireEvidence(await byRole(page, step.shows).count() === 0);
@@ -74,6 +74,7 @@ export async function dispatch({ page, guard }, step, previous, signal, record, 
     ? await prepareInteractive(page, target, step)
     : await prepareAction(page, locate(page, step), step);
   try {
+    if (menu) await menu.before(step, target);
     signal.throwIfAborted();
     guard.confirm();
     if (step.url) guard.arm(step.url);
@@ -177,6 +178,7 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
   }
   requireEvidence(state.url === start.url);
   if (step.scopePath) {
+    if (after.menu) step = { ...step, menu: after.menu };
     const matches = state.controls.filter(c => isDeepStrictEqual(identity(c), step.control) &&
       isDeepStrictEqual(c.within, step.scopePath));
     const [item] = matches;

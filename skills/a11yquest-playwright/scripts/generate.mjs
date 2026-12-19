@@ -7,6 +7,7 @@ import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
+import { menuEvidence, menuPair } from './menu-evidence.mjs';
 import { cardSample, cardInventory, cardBinding, cardBaseline, cardResult } from './card-filter.mjs';
 import { filterSample, filterBaseline, filterResult, verifiedFilter } from './filter-evidence.mjs';
 import { publicAddress } from './public-guest.mjs';
@@ -191,8 +192,16 @@ export function render(plan) {
     new Set(plan.fetchDigests).size === plan.fetchDigests.length &&
     plan.fetchDigests.every(key => typeof key === 'string' && digest.test(key)));
   const xhr = Object.hasOwn(plan, 'xhrDigest');
+  const menu = plan.steps?.[0]?.menu;
+  if (menu !== undefined) {
+    const [opener, link] = plan.steps;
+    fields(menu, ['section', 'link']);
+    screen(menu);
+    assert(xhr && text(menu.section) && text(menu.link) && menuPair(opener, link, menu) &&
+      link.shows?.name.toLowerCase() === menu.link.toLowerCase(), 'Verify the opening menu, link and heading.');
+  }
   if (xhr) assert(background && plan.fetchDigests.includes(plan.xhrDigest) &&
-    plan.steps.length === 1 && plan.steps[0].filterList, 'A denied XHR requires one verified filter on the opening page.');
+    (menu || plan.steps.length === 1 && plan.steps[0].filterList), 'A denied XHR requires an opening page check.');
   if (scripts) {
     assert(interactive && styles && Array.isArray(plan.styles) && Array.isArray(plan.scripts) &&
       plan.scripts.length === plan.styles.length &&
@@ -210,7 +219,11 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
-  const withXHR = source => source.replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => xhr ? line : '');
+  const withXHR = source => source.replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => {
+    if (!xhr) return '';
+    // The first XHR approvals embedded a filter-specific method name and comment.
+    return menu ? line : line.replace('forOutcome(', 'forFilter(').replace('Only a verified outcome', 'Only a single filter');
+  });
   const withFetch = source => withXHR(source).replace(/^\/\* fetch \*\/([^\n]*\n)/gm, (_, line) => background ? line : '');
   const withStorage = source => source.replace(/^\/\* storage \*\/([^\n]*\n)/gm, (_, line) => storage ? line : '');
   const withScripts = source => source.replace(/^\/\* scripts \*\/([^\n]*\n)/gm, (_, line) => scripts ? line : '');
@@ -241,6 +254,7 @@ export function render(plan) {
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
       network += 'const pointerPositions = new WeakMap();\n';
       network += [interactiveTarget, prepareInteractive, verifyInteractive].join('\n');
+      if (menu) network += '\n' + [menuPair, menuEvidence].join('\n');
     } else {
       // Preserve the signed bytes of document-only journeys from before
       // the pinned connection acquired an optional resource reader.
@@ -298,6 +312,7 @@ export function render(plan) {
   // A callback preserves literal $ replacement tokens in serialized page data.
   return withFetch(withScripts(withStyles(withStorage(template)))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
+    .replace(/^\/\* menu \*\/([^\n]*\n)/gm, (_, line) => menu ? line : '')
     .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')
     .replace(/^\/\* (sole|regular) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'sole') === sole ? line : '')

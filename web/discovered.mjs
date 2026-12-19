@@ -8,7 +8,7 @@ import { wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs
 import { compile, compileGuest, compileInteractive } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitionFor } from './author.mjs';
 import { actionText, checkText, decisionText } from './guided.js';
-import { capability, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { capability, menuRequest, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep } from './interaction.mjs';
 import { revise } from './revision.mjs';
 
@@ -71,8 +71,10 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
   assert.equal(finish.xhrPolicy, source.xhrPolicy);
-  if (source.xhrPolicy !== undefined) assert(source.xhrPolicy === 1 && source.fetchPolicy === 1 &&
-    !revision && actions.length === 1 && actions[0].requireFilter);
+  if (source.xhrPolicy !== undefined) assert(source.fetchPolicy === 1 && !revision &&
+    (source.xhrPolicy === 1 && actions.length === 1 && actions[0].requireFilter ||
+      source.xhrPolicy === 2 && menuRequest(actions)));
+  const menu = source.xhrPolicy === 2 && finish.withheldXHR ? menuRequest(actions) : undefined;
   assert.equal(finish.fetchPolicy, source.fetchPolicy);
   if (finish.withheldFetches !== undefined || finish.fetchDigests !== undefined) {
     assert(source.fetchPolicy === 1 && Array.isArray(finish.fetchDigests) && finish.fetchDigests.length > 0);
@@ -80,7 +82,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     assert(finish.requests + (finish.withheldStyles ?? 0) + finish.withheldFetches <= 64);
   }
   if (finish.withheldXHR !== undefined || finish.xhrDigest !== undefined) {
-    assert(source.xhrPolicy === 1 && finish.withheldXHR === 1 && typeof finish.xhrDigest === 'string' &&
+    assert((source.xhrPolicy === 1 || menu) && finish.withheldXHR === 1 && typeof finish.xhrDigest === 'string' &&
       finish.fetchDigests?.includes(finish.xhrDigest));
   }
   assert.equal(finish.storagePolicy, source.storagePolicy);
@@ -146,6 +148,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     const after = receipt(path + '-after');
     assert(after.permission === before.permission && after.phase === 'sent' && !after.reason);
     assert.deepEqual(after.step, before.step);
+    assert.deepEqual(after.observation.menu, confirmed.length === 0 ? menu : undefined);
+    assert.equal(after.observation.menuArrival, menu && confirmed.length === 1 ? true : undefined);
     const step = confirmedStep(before.observation, after.observation, before.step, intent, parent,
       permitsSoleHeading(route, environment));
     if (step.check === 'dialog') parent = before.observation.browserState.value;
@@ -153,6 +157,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     if (interactive) {
       check.input = step.input;
       check.scopePath = step.scopePath;
+      if (step.menu) check.menu = step.menu;
       if (step.anchor) check.anchor = step.anchor;
       if (step.filterList !== undefined) check.filterList = step.filterList;
       if (step.cardFilter) check.cardFilter = step.cardFilter;
