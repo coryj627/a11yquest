@@ -39,7 +39,7 @@ export async function listen(handle) {
       if (!(length > 0 && length <= 32768)) return deny();
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      const operation = ['/api/visitallow', '/api/providersend', '/api/exploreallow', '/api/exploreanswer']
+      const operation = ['/api/visitallow', '/api/providersend', '/api/exploreallow', '/api/explorefilter', '/api/exploreanswer']
         .includes(req.url) && new AbortController();
       if (operation) res.once('close', () => { if (!res.writableEnded) operation.abort(); });
       const response = await handle(req.url.slice(5), JSON.parse(Buffer.concat(chunks)), operation?.signal);

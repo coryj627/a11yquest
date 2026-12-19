@@ -8,7 +8,7 @@ import { wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs
 import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
 import { capability, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
-import { confirmedStep, dispatch, observeEffect, verifyTransition } from './interaction.mjs';
+import { confirmedStep, dispatch, filterEvidence, observeEffect, verifyTransition } from './interaction.mjs';
 import { actionText } from './guided.js';
 
 const expired = 'This decision is no longer available. Review the current step.';
@@ -17,7 +17,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 // The trusted host supplies the browser and environment. The public server
 // always supplies the pinned, offline guest browser. No caller supplies a
 // selector, result, permission scope or browser options.
-export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, stylesheetRules, onObservation, onComplete, cardTrial }) {
+export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, stylesheetRules, onObservation, onComplete, cardTrial, filterProvider }) {
   let session, last;
 
   async function handle(action, data, disconnect, revision, interpretation) {
@@ -97,8 +97,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
       tasks: route.tasks, forbid: route.forbid, stop: route.stop, confirmed: steps, answers,
       ...(interactive && revision?.listSource && { previousItem: revision.listSource.within.name }),
       remaining: route.actions.slice(cursor), ...pending.display });
-    function offer(display, decision) {
-      pending = { display: { token: randomUUID(), ...display }, decision };
+    function offer(display, decision, filter) {
+      pending = { display: { ...display, token: randomUUID() }, decision, filter };
       return view();
     }
 
@@ -205,7 +205,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
         ...(previousItem && { previousItem }) }, decision);
     }
 
-    async function handle(action, data, disconnect) {
+    async function handle(action, data, disconnect, mapping = trial) {
       if (action === 'explorestatus' && data.id === id && !busy) return view();
       // A response may still be in transit after the next token has been
       // issued. The session ID can stop work but never authorize an action.
@@ -216,13 +216,14 @@ export function exploration(root, { address, open, environment, simulateCart, in
       if (Date.now() >= until) return stop('expired');
       const { display, decision } = pending;
       const question = display.status === 'question';
-      if (action !== (question ? 'exploreanswer' : 'exploreallow') ||
+      const sharing = display.status === 'filter';
+      if (action !== (sharing ? 'explorefilter' : question ? 'exploreanswer' : 'exploreallow') ||
           Object.keys(data).length !== (question ? 2 : 1)) return stop('permission');
       const index = question ? display.choices.findIndex(c => c.choice === data.choice) : 0;
       if (index < 0) return stop('permission');
       if (route.problem) return stop(route.problem);
       busy = true;
-      onObservation();
+      if (!sharing) onObservation();
       const started = performance.now();
       const timeout = setTimeout(() => stop('timeout'), limits.browserMs - browserMs);
       const cancel = () => stop('cancelled');
@@ -231,16 +232,17 @@ export function exploration(root, { address, open, environment, simulateCart, in
       if (interactive) authority ??= permission;
       const { step } = display;
       const intent = current();
-      let phase, before, after, checked, reason, pin;
+      let phase, before, after, checked, reason, pin, offerFilter, suggestion;
       // Only the private after receipt can carry a failing stage. Keep
       // exception strings, selectors and browser logs out of the record.
       const transition = { stage: 'dispatch' };
+      const checkTime = () => {
+        if (Date.now() >= until) stop('expired');
+        if (performance.now() - started >= limits.browserMs - browserMs) stop('timeout');
+        signal.throwIfAborted();
+      };
       const mark = name => {
-        if (name === 'dispatch') {
-          if (Date.now() >= until) stop('expired');
-          if (performance.now() - started >= limits.browserMs - browserMs) stop('timeout');
-          signal.throwIfAborted();
-        }
+        if (name === 'dispatch') checkTime();
         record(step.path + '-' + name, { permission, path: step.path });
         phase = name;
         if (name === 'dispatch') commands++;
@@ -272,11 +274,29 @@ export function exploration(root, { address, open, environment, simulateCart, in
             record(intent.path + '-answer', { answer, observation: before });
             answers.push(answer);
             evidence = before;
-          } else {
+          } else if (interactive && filterProvider && !mapping && !revision && intent.requireFilter &&
+              cursor === route.actions.length - 1 && !steps.some(s => s.filterList)) {
+            const sample = await filterEvidence(browser.page, step, intent.wording);
+            browser.guard.confirm();
+            checkTime();
+            if (sharing) {
+              if (sample?.digest !== pending.filter.digest) reason = 'changed';
+              else {
+                const input = { token: pending.filter.token, ...sample.source };
+                const reply = await filterProvider('filtersend', input, signal);
+                if (reply[0]) suggestion = { ...reply[0], digest: sample.digest };
+                else reason = 'filterUnclear';
+              }
+            } else if (sample) {
+              const { token, ...review } = await filterProvider('filterpreview', sample.source);
+              offerFilter = { token, review, digest: sample.digest };
+            }
+          }
+          if (!reason && !sharing && !question && !offerFilter) {
             if (step.effect) pin = await pinEffect(browser.page, step, byRole);
             await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, authority, step, observation: before });
-            const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent, trial);
+            const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent, mapping);
             after = await verifyTransition(browser, step, options, pin, transition, soleHeading, baseline);
             transition.stage = after.status === 'observed' ? 'confirmation' : 'observation';
             checked = confirmedStep(before, after, step, intent, parent, soleHeading);
@@ -292,7 +312,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
         if (error.message === 'ambiguousOutcome') {
           reason = 'ambiguousOutcome';
           alternatives = error.alternatives;
-        } else if (['filterMissing', 'filterUnconfirmed'].includes(error.message)) reason = error.message;
+        } else if (error instanceof Problem) reason = sharing ? 'filterFailed' : 'filterUnavailable';
+        else if (['filterMissing', 'filterUnconfirmed'].includes(error.message)) reason = error.message;
         else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
         else reason = browser ? 'changed' : 'unavailable';
       } finally {
@@ -319,6 +340,16 @@ export function exploration(root, { address, open, environment, simulateCart, in
       }
       if (checked || display.repeated) cursor++;
       busy = false;
+      if (offerFilter) {
+        const { token, review, digest } = offerFilter;
+        return offer({ ...display, status: 'filter', review }, decision, { token, digest });
+      }
+      // The share token authorizes only the reviewed transfer. Resume with
+      // a fresh observation under the original grant, even after a fast reply.
+      if (suggestion) {
+        const resumed = offer({ status: 'review', step }, decision);
+        return handle('exploreallow', { token: resumed.token }, disconnect, suggestion);
+      }
       const result = next(question && !display.repeated ? { index } : undefined);
       // Only the host sees these single-use command tokens. Each iteration
       // re-observes the next target and spends the same visit's time budget.

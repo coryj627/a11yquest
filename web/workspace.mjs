@@ -56,7 +56,8 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   }
   // Only an operator's in-process fixture can supply a Local browser. The
   // public mode comes from operator configuration, never the request.
-  const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete, interactive, inventory, fixture?.cardTrial);
+  const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete, interactive, inventory,
+    { cardTrial: fixture?.cardTrial, filterProvider: provider && suggestions.handle });
   function localVisits() {
     const local = exploration(root, { environment: 'Local', simulateCart: fixture.simulateCart, onObservation: suggestions.update || (() => {}), onComplete: complete,
       open: fixture.open, address(input) {
@@ -259,6 +260,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       }
       case 'explorepreview':
       case 'exploreallow':
+      case 'explorefilter':
       case 'exploreanswer':
       case 'explorestop':
       case 'explorestatus':

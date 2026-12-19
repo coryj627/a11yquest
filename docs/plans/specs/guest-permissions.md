@@ -78,7 +78,9 @@ Both error cases received a trusted event, announced the same offline status and
 | Check the box for Woodland | Check the selection. Include the list check when independently verified. Otherwise explain that only the selection is verified. |
 | Filter by Woodland | Require the checkbox and the list check. Stop before acting if the browser cannot derive a meaningful starting set. After acting, stop without saving if the list cannot be confirmed. |
 
-**How it works.** The interactive guest browser shows the intended action before the single visit decision. No extra visit, model call, product name, exact count or technical input is required.
+For a final filter with no explicit checkbox relationship, [#145](https://github.com/coryj627/a11yquest/issues/145) adds an optional [list and detail suggestion](ai-context.md#filter-suggestions-in-guest-authoring). The browser still has to prove membership before offering a plan. A broken explicit relationship stops the filter. A selection alone never prompts for a suggestion.
+
+**Explicitly linked lists.** The interactive guest browser shows the intended action before the single visit decision. No extra visit, model call, product name, exact count or technical input is required.
 
 1. Use the unique requested checkbox, its named group and the matching visible fieldset legend. Require one explicit `aria-controls` reference to a visible, named native list. Check the same list ID and label throughout the action and on replay.
 2. Each visible row needs one identifying same-origin text link with a distinct path and a single visible definition for the field named by the legend. For example, the field is Habitat and its value is Woodland. Compare the full value with the requested checkbox name. Skip rows removed from layout with `display: none`. Reject unclear evidence such as missing labels, multiple definitions, duplicate identities, nested lists, explicit partial sets and busy lists. Limit the sample to 128 rows and 32 terms per row.
