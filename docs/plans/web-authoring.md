@@ -22,7 +22,9 @@ Use a public site you have permission to visit. The default browser can follow a
 
 A site can use [temporary browser storage](specs/guest-permissions.md#disposable-guest-storage) to remember a choice as you move between pages. Each new guest visit and test run starts empty. The browser discards that storage when you finish or stop, including after an error. It stays out of the ZIP. The site may still record your visit.
 
-While the first page opens, the browser may [block background requests](specs/guest-permissions.md#blocked-background-reads) for more data. If the site handles the interruption, the browser can still check your steps. Review the number blocked and keep in mind that some content may be missing. A new run must block the same requests and verify your steps again. A request for more data caused by your action stops the visit.
+While the first page opens, the browser may [block background requests](specs/guest-permissions.md#blocked-background-reads) for more data. For some requests it can still check your steps. Review the number blocked and keep in mind that some content may be missing. A new run must block the same requests and verify your steps again. A request for more data caused by your action stops the visit.
+
+If the browser says it [cannot verify that the page works without the data](specs/guest-permissions.md#xmlhttprequest-recovery), it stops. For example, a filter may let you check a box while leaving the list unchanged. Keep your intended steps. Review the first unconfirmed instruction and any earlier activity before trying again. This message alone does not establish a site defect.
 
 In the optional restricted mode, the browser can only follow links. If you see **Some actions are unavailable**, no page has opened. The list shows where a11yQuest recognized a request to move focus, hover or change a checkbox. Keep those instructions if they matter to your task. **Edit brief** returns to the affected line. Replacing one of these actions with a click would change the journey.
 

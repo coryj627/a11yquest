@@ -739,7 +739,9 @@ function explore(draft, interpretation) {
           size: 'The site exceeded the download limit.', limit: 'The visit reached the request limit.',
           address: 'The site’s network addresses changed during the visit.',
         };
-        if (rules[state.boundary]) {
+        if (state.resource === 'xhr') {
+          work.append(el('p', 'The browser blocked a request for more data. It could not verify that the page would work without it.'));
+        } else if (rules[state.boundary]) {
           const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page' }[state.resource];
           work.append(el('p', (what ? what + ' blocked. ' : '') + rules[state.boundary]));
         }
@@ -748,7 +750,9 @@ function explore(draft, interpretation) {
         work.append(el('h2', 'Which heading did you mean?'), list(state.alternatives),
           el('p', 'Choose Edit brief to name the heading in your stopping point. A new visit needs your permission.'));
       }
-      if (state.uncertain) work.append(el('p', 'A request may have been sent. Its effect is uncertain. Check before trying again.'));
+      if (state.uncertain) work.append(el('p', state.resource === 'xhr'
+        ? 'Earlier requests may have reached the site. Their effects are uncertain. Check before trying again.'
+        : 'A request may have been sent. Its effect is uncertain. Check before trying again.'));
       if (state.lastView) {
         const { name, count, role } = state.lastView;
         work.append(el('p', 'Last verified view — ' + (role === 'page' ? 'page' : 'dialog') +

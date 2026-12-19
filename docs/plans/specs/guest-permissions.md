@@ -41,7 +41,31 @@ The [compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) uses i
 
 **Verification.** Use synthetic pages with optional and required data. Check that no denied address reaches the host, even on cancellation or a changed replay. Cover duplicate requests, extra origins, authorization headers, unsafe paths, POST, XHR, action handlers, later pages, the shared limit and suppressed error reports. Two denials in reverse order passed an independent replay. The five-action navigation and filter example also passed a clean ZIP install with a blocked stylesheet and a legacy script. Keyboard and Guidepup Virtual review disclosed the limitation at the existing decisions. Fifteen earlier runner variants retained identical bytes and a pre-change approval reopened.
 
-**XHR remains a stop.** Asynchronous [XMLHttpRequest failures](https://xhr.spec.whatwg.org/#request-error-steps) use events. On isolated pages, a denied XHR with a handler and another without one both left a usable checkbox and reported neither a page exception nor an unhandled promise rejection. Only the handler displayed the fallback. [#138](https://github.com/coryj627/a11yquest/issues/138) tracks the evidence needed to tell these cases apart.
+**XHR remains a stop.** Asynchronous [XMLHttpRequest failures](https://xhr.spec.whatwg.org/#request-error-steps) use events. On isolated pages, a denied XHR with a handler and another without one both left a usable checkbox and reported neither a page exception nor an unhandled promise rejection. Only the handler displayed the fallback. The [recovery comparison](#xmlhttprequest-recovery) tested whether observing the handler itself could close that gap.
+
+### XMLHttpRequest recovery
+
+[Issue #138](https://github.com/coryj627/a11yquest/issues/138) · [Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Browser comparison and ZIP tests](../../../web/xhr.test.mjs) · [Author guide](../web-authoring.md#explore-a-new-site)
+
+**Decision.** Continue stopping on XMLHttpRequest (XHR). The browser can establish that it blocked a request and that a page callback ran. Neither proves that the page restored the data needed by a control. An asynchronous XHR with no handler also has no equivalent of an unhandled promise rejection. Keep the existing `fetch` rule separate. Its checks establish the observed steps in a limited view and cannot certify the completeness of unrelated data.
+
+**Comparison.** On each offline synthetic page, hold the XHR while checking that the scoped checkbox is disabled. [Abort the request locally](https://playwright.dev/docs/api/class-route#route-abort) and require the [matching client-block failure](https://playwright.dev/docs/api/class-request#request-failure). Supply no response. In the comparison only, observe native listener dispatch through a [Chromium session](https://playwright.dev/docs/api/class-cdpsession). Use the same accessible target, input and checked-state checks as guest replay. Compare the visible results with the known contents of the synthetic list. That last check is an independent reference for this experiment. It is unavailable for a general checkbox instruction.
+
+| Page behavior on failure | Checkbox verified | List filtered correctly |
+|---|---|---|
+| Error callback with local data | Yes | Yes |
+| Same error callback with an empty index | Yes | No |
+| Ready-state callback with local data | Yes | Yes |
+| Load-end cleanup with an empty index | Yes | No |
+| No handler | Remained disabled | Unavailable |
+
+Both error cases received a trusted event, announced the same offline status and enabled the checkbox. One filtered the two rows down to the expected row. The other left both rows visible. The pair behaved the same way without debugger pauses. None of the cases raised a page exception or an unhandled promise rejection. Requiring an error callback would accept the broken filter and miss the working ready-state fallback. Reconsider continuation only with independent evidence of the affected result that can also be verified on replay.
+
+**Enforcement and verification.** The guest guard stops before forwarding an XHR, including during setup, on a later page and after a user action. The authoring receipt identifies same-origin XHR reads by type only. The author sees why the visit stopped and which step is unconfirmed. Earlier requests may already have reached the site. Do not attach a debugger to guest visits, export call frames, expose request addresses or introduce a second permission.
+
+- Test handled and unhandled reads, a preceding blocked `fetch`, another origin, POST and cancellation while the initiating script is pending. Check host lookups, dispatch counts, spent grants and absence of a save. Verify the stop by keyboard and Guidepup Virtual at 320 CSS pixels.
+- Replay a saved link and checkbox from a freshly installed ZIP. Keep the exported contents identical while changing only the synthetic site. The original completed. Changing a blocked `fetch` to XHR at the same address, adding a handled XHR, requesting data on arrival or checking the box with an XHR stopped replay. An ineffective checkbox also failed verification with no network change.
+- Preserve earlier runner diagnostics and exact approved bytes. Seventeen previous variants matched and a prior saved approval with a blocked `fetch` reopened.
 
 ### Disposable guest storage
 
@@ -150,6 +174,8 @@ The first [#56](https://github.com/coryj627/a11yquest/issues/56) interruption an
 **Separate #136 reassessments.** The first prototype permitted one local denial. The clarified journey stopped during setup on a request with a query. A separate starting-page check observed two distinct same-origin `fetch` GETs. The revised guard allowed multiple distinct denials under the same limit. A new guest attempt also stopped on a query. Its separate starting-page check observed two `fetch` reads followed by an XHR GET. Both diagnostics kept the queried data requests off the network. Neither journey attempt identified the exact triggering type.
 
 Each of these four visits sent 22 permitted requests, withheld one stylesheet and accepted 11 legacy script responses. No requested control was verified. The final change to detect suppressed rejection reports was tested on synthetic pages only. No model call, save or replay occurred for this case. [#138](https://github.com/coryj627/a11yquest/issues/138) covers XHR separately. Independent authoring remains open under [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+**Separate #138 reassessment.** The clarified journey itself recorded a same-origin XHR GET with a query during setup. The browser blocked it before dispatch and stopped before the first control. It sent 22 permitted requests, withheld one stylesheet and accepted 11 responses with the legacy script type. There was no debugger, second diagnostic visit, AI transfer, save or replay. The interruption establishes a tool boundary. Whether the site could recover remains unknown. [#56](https://github.com/coryj627/a11yquest/issues/56) stays open.
 
 ## Restricted one-page check
 
