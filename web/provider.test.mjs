@@ -1464,3 +1464,43 @@ test('selection, explicit relationships, missing evidence and unsafe labels do n
   assert.equal(api.requests.length, 0);
   assert.deepEqual(records(), []);
 });
+
+test('a blocked setup XHR does not authorize AI or weaken verification of a suggested filter', async t => {
+  const { app, net, api, root } = await setup(t, { visit: false, guestMode: 'interactive' });
+  const request = '<script>const x=new XMLHttpRequest(); x.open("GET","/index-marker?region=private-marker"); x.send()</script>';
+  net.body = walkingPage() + request;
+  const declined = await guestFilter(app);
+  assert.equal(declined.status, 'filter');
+  assert.equal(declined.withheldXHR, 1);
+  assert.equal((await app('explorestop', { id: declined.id })).reason, 'cancelled');
+  assert.equal(api.requests.length, 0);
+  await assert.rejects(app('explorefilter', { token: declined.token }));
+
+  api.data = filterReply();
+  const offer = await guestFilter(app);
+  assert.doesNotMatch(offer.review.body, /index-marker|private-marker|XMLHttpRequest|Maple/);
+  const result = await app('explorefilter', { token: offer.token });
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.withheldXHR, 1);
+  assert.equal(result.confirmed[0].cardFilter.field, 'Underfoot');
+  const saved = await app('approve', { token: result.approve });
+  const offline = workspace(root);
+  t.after(offline.close);
+  const { cwd, contents } = await extract(t, offline, await offline('export', saved));
+  assert.doesNotMatch(contents.toString(), /index-marker|private-marker|Maple|provider\.example/);
+  simulateDocuments(cwd, walkingPage(['Oak', 'Ash', 'Elm', 'Fir']) + request);
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.withheldXHR, 1);
+  assert.equal(replay.requests, 1);
+  assert.equal(replay.modelCalls, 0);
+  t.diagnostic('Guest including test provider ' + result.browserMs + ' ms. Fresh ZIP ' + replay.elapsedMs + ' ms.');
+
+  net.body = cards(pages[0], 'rows(1)[1].hidden=true') + request;
+  const wrong = await guestFilter(app);
+  const rejected = await app('explorefilter', { token: wrong.token });
+  assert.equal(rejected.reason, 'filterUnconfirmed');
+  assert(!rejected.approve);
+  assert.deepEqual(api.requests.map(req => req.body), [offer.review.body, offer.review.body]);
+  assert.deepEqual(net.requests, ['/', '/', '/']);
+});

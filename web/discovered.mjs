@@ -43,6 +43,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const { url, environment, route } = start;
   const interactive = source.interactive === true;
   assert.equal(start.interactive, source.interactive);
+  assert.equal(start.xhrPolicy, source.xhrPolicy);
   assert.equal(start.fetchPolicy, source.fetchPolicy);
   if (source.fetchPolicy !== undefined) assert(source.fetchPolicy === 1 && source.storagePolicy === 1);
   assert.equal(start.storagePolicy, source.storagePolicy);
@@ -69,11 +70,18 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert(!route.problem && !capability(route, environment, simulateCart, interactive));
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
+  assert.equal(finish.xhrPolicy, source.xhrPolicy);
+  if (source.xhrPolicy !== undefined) assert(source.xhrPolicy === 1 && source.fetchPolicy === 1 &&
+    !revision && actions.length === 1 && actions[0].requireFilter);
   assert.equal(finish.fetchPolicy, source.fetchPolicy);
   if (finish.withheldFetches !== undefined || finish.fetchDigests !== undefined) {
     assert(source.fetchPolicy === 1 && Array.isArray(finish.fetchDigests) && finish.fetchDigests.length > 0);
     assert.equal(finish.withheldFetches, finish.fetchDigests.length);
     assert(finish.requests + (finish.withheldStyles ?? 0) + finish.withheldFetches <= 64);
+  }
+  if (finish.withheldXHR !== undefined || finish.xhrDigest !== undefined) {
+    assert(source.xhrPolicy === 1 && finish.withheldXHR === 1 && typeof finish.xhrDigest === 'string' &&
+      finish.fetchDigests?.includes(finish.xhrDigest));
   }
   assert.equal(finish.storagePolicy, source.storagePolicy);
   assert.equal(finish.scriptPolicy, source.scriptPolicy);
@@ -205,13 +213,14 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       ...original.tasks.map(line => 'Original wording — ' + line)];
   }
   return { source, draft, observations, checks, ...(interactive && { landing }),
+    ...(finish.withheldXHR && { xhrDigest: finish.xhrDigest }),
     ...(finish.withheldFetches && { fetchDigests: finish.fetchDigests }),
     ...(finish.withheldStyles && { withheldStyles: finish.withheldStyles }),
     ...(source.scriptPolicy && { scripts: finish.scripts }),
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles, fetchDigests }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles, fetchDigests, xhrDigest }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -224,6 +233,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   if (source.stylePolicy) plan.styles = styles;
   if (source.stylePolicy === 2) plan.stylePolicy = 2;
   if (fetchDigests) plan.fetchDigests = fetchDigests;
+  if (xhrDigest) plan.xhrDigest = xhrDigest;
   if (withheldStyles) plan.withheldStyles = withheldStyles;
   if (source.interactive) plan.steps.forEach((step, i) => assert.equal(step.input, checks[i].input));
   return { ...plan, discovered: 1, steps: plan.steps.map((step, i) => ({ ...step, ...checks[i] })) };

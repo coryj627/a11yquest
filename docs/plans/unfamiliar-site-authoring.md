@@ -58,6 +58,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#141](https://github.com/coryj627/a11yquest/issues/141) | Derive [visible filter results](specs/guest-permissions.md#visible-filter-results) from the request and the page. Recheck membership on replay without asking for a product list. | #56 and #138 findings |
 | [#143](https://github.com/coryj627/a11yquest/issues/143) | Evaluate [AI suggestions for result regions and attributes](specs/ai-context.md#filtering-without-explicit-relationships) on synthetic pages. Verify the evidence independently in the browser and ZIP. | #56 and #141 findings |
 | [#145](https://github.com/coryj627/a11yquest/issues/145) | Offer [one filter suggestion](specs/ai-context.md#filter-suggestions-in-guest-authoring) during an eligible guest visit. Show the proposed meaning and browser evidence in the existing plan review. | #56 and #143 findings |
+| [#147](https://github.com/coryj627/a11yquest/issues/147) | Verify [one filter after a denied XMLHttpRequest](specs/guest-permissions.md#one-filter-after-a-denied-xmlhttprequest) in a fresh guest and an independent ZIP. | #138, #141 and #145 findings |
 | [#124](https://github.com/coryj627/a11yquest/issues/124) | Keep an optional journey name visible during local review, revision and export selection. Keep it separate from instructions and shared data. | #56 findings |
 | [#67](https://github.com/coryj627/a11yquest/issues/67) | Pin Sonnet 5.5 medium for new AI work and document the requirements for an exception. | #50 |
 | [#68](https://github.com/coryj627/a11yquest/issues/68) | Ground suggestions in current observations, progress and constraints. | #67 |
@@ -91,6 +92,8 @@ For [#141](https://github.com/coryj627/a11yquest/issues/141), a11yQuest distingu
 For [#143](https://github.com/coryj627/a11yquest/issues/143), [one synthetic Sonnet 5.5 medium trial](specs/ai-context.md#filtering-without-explicit-relationships) identified the three intended region and field pairs and abstained twice as expected. All three completed independent ZIP replay on changed catalogues. A separate offline counterexample showed that a wrong suggestion and a broken filter can agree. That trial used an isolated fixture.
 
 For [#145](https://github.com/coryj627/a11yquest/issues/145), the [guest authoring flow](web-authoring.md#explore-a-new-site) can now ask for a filter suggestion before checking the box. The existing review distinguishes the proposed meaning from what the browser observed. Controlled responses exercised both the misleading case and an independently replayed two-page journey. The author-selected case still stops on a background request. [#56](https://github.com/coryj627/a11yquest/issues/56) remains open.
+
+For [#147](https://github.com/coryj627/a11yquest/issues/147), [one filter on the opening page](specs/guest-permissions.md#one-filter-after-a-denied-xmlhttprequest) can now be checked after one locally denied setup XHR. Two synthetic ZIPs verified a changed catalogue. Seven negative replays stopped. The comparison cannot establish whether the opening list was complete. The author-selected multi-step journey still stops. No new public visit or participant session.
 
 ### Earlier technical trials
 
