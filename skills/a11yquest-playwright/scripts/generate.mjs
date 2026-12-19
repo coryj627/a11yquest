@@ -217,8 +217,9 @@ export function render(plan) {
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
       const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/^import .+\n/gm, '');
+      // The more specific resource name is only for authoring. Preserve approved runner bytes.
+      let guard = withFetch(withStorage(embed('interactive.mjs'))).replace(/^\/\* author \*\/.*\n/gm, '');
       // Only a new visit can authorize the landing origin in its disposable context.
-      let guard = withFetch(withStorage(embed('interactive.mjs')));
       if (!storage) {
         guard = guard.replace("sandbox allow-scripts allow-same-origin; worker-src 'none';", 'sandbox allow-scripts;');
         assert(!guard.includes('allow-same-origin'));

@@ -813,3 +813,21 @@ test('keyboard and Virtual explain the script check without an extra authorizati
   assert.match(await read('Allow one run'), /empty temporary storage[\s\S]*external scripts change/);
   assert.deepEqual(net.requests, ['/', '/pond.js']);
 });
+
+test('keyboard and Virtual users hear why a blocked data request stopped the visit', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  net.body = '<label><input type="checkbox">Woodland</label>' +
+    '<script>const x=new XMLHttpRequest();x.open("GET","/lookup-marker?key=private-marker");x.send()</script>';
+  await input.fill(start);
+  await brief.fill('Check the Woodland checkbox');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const message = await read('Start a new journey');
+  assert.match(message, /blocked a request for more data[\s\S]*work without it[\s\S]*First unconfirmed instruction[\s\S]*Woodland/);
+  assert.match(message, /Earlier requests may have reached the site/);
+  assert.doesNotMatch(message, /private-marker|lookup-marker|XMLHttpRequest|A request may have been sent/);
+  assert.deepEqual(net.requests, ['/']);
+});
