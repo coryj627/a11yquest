@@ -851,3 +851,31 @@ test('withholding preserves the verified CSS requirement and isolates omissions 
   net.onRequest = () => { net.headers = net.requests.at(-1) === cssPath ? { 'content-type': 'text/html' } : {}; };
   assert.equal((await explore('Follow Valley, then check the Campsites checkbox')).boundary, 'response');
 });
+
+test('a handled setup failure retains the script, stylesheet and scoped navigation checks across pages', async t => {
+  const { net, app, explore } = setup(t);
+  const background = 'fetch("/events?item=private-marker").catch(()=>document.querySelector("button").hidden=false)';
+  net.body = omitted + body.replace('<button ', '<button hidden ') + '<script src="/load.js"></script>';
+  net.scripts = { '/load.js': { headers: { 'content-type': 'application/x-javascript' }, body: background } };
+  const result = await explore();
+  assert.equal(result.status, 'complete', result.boundary);
+  assert.deepEqual(result.confirmed.map(s => s.check), ['focus', 'destination', 'disclosure', 'disclosure', 'checked']);
+  assert.deepEqual(net.requests, ['/', '/load.js', '/article']);
+  const saved = await app('approve', { token: result.approve });
+  const { cwd, contents } = await extract(t, app, await app('export', saved));
+  assert.doesNotMatch(contents.toString(), /private-marker|load\.js|canary/);
+  simulateDocuments(cwd, net.body, article, false, {}, net.scripts);
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.commandCount, 6);
+  assert.equal(replay.requests, 3);
+  assert.equal(replay.withheldFetches, 1);
+  assert.equal(replay.withheldStyles, 1);
+  assert.equal(replay.legacyScripts, 1);
+  net.body = net.body.replace('topics.hidden=false', 'topics.hidden=false;fetch(\'/events?item=private-marker\').catch(()=>{})');
+  net.requests.length = 0;
+  const stopped = await explore();
+  assert.equal(stopped.reason, 'boundary');
+  assert.equal(stopped.approve, undefined);
+  assert.deepEqual(net.requests, ['/', '/load.js']);
+});

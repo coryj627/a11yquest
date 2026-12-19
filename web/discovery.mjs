@@ -45,6 +45,7 @@ async function openGuest(url, counts, signal, interactive = false, landing, styl
     if (interactive && styles) guard.styles.configure(styles);
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
+    if (interactive) await guard.background.ready();
     guard.confirm();
     if (!response?.ok() || (!interactive && counts.requests !== 1)) throw new Error();
     return { page, guard, close: () => browser.close() };

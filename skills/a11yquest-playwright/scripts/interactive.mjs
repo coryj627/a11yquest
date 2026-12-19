@@ -2,6 +2,7 @@ import { destination, documentBytes, publicAddress } from './public-guest.mjs';
 import { stylesheetPolicy } from './static-styles.mjs';
 import { operatorStyle } from './operator-style.mjs';
 import { legacyScript, scriptChecks } from './script-media.mjs';
+import { setupFetch } from './setup-fetch.mjs';
 import { consequential } from './consequential.mjs';
 
 // Also embedded in the standalone script. The browser stays offline. Only
@@ -45,6 +46,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       throw new Error('Outside guest scope');
     }
   }
+/* fetch */  const background = setupFetch(page, counts, requireScope, unsafeGuestAction);
+/* fetch */  page.on('console', msg => { if (msg.text() === 'a11yQuest:unhandled') outside('scriptError', 'script'); });
 /* styles */  const styles = stylesheetPolicy(page, stopped, requireScope);
 /* scripts */  const scripts = scriptChecks(requireScope, counts);
 /* scripts */  page.on('pageerror', () => outside('scriptError', 'script'));
@@ -69,6 +72,9 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     addEventListener('securitypolicyviolation', event => {
       if (!['img-src', 'font-src', 'media-src', 'style-src-attr'].includes(event.effectiveDirective)) block();
     });
+/* fetch */    // Capture before page scripts can replace logging or cancel the default error report.
+/* fetch */    const unhandled = console.warn.bind(console, 'a11yQuest:unhandled');
+/* fetch */    addEventListener('unhandledrejection', () => unhandled(), true);
 /* scripts */    addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) block(); }, true);
     addEventListener('submit', event => { event.preventDefault(); block(); }, true);
     HTMLFormElement.prototype.submit = HTMLFormElement.prototype.requestSubmit = block;
@@ -142,6 +148,10 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         !request.redirectedFrom(), 'request', resource);
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
+/* fetch */      if (kind === 'fetch' && parsed.search) {
+/* fetch */        requireScope(++attempts <= 64, 'limit', resource);
+/* fetch */        return await background.withhold(route, parsed);
+/* fetch */      }
 /* styles */      if (parsed.search && kind === 'stylesheet' && !request.isNavigationRequest()) {
 /* omit */
         if (/\/[a-z0-9_-]+$/i.test(parsed.pathname) && !operatorStyle(parsed.href)) {
@@ -205,9 +215,11 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     confirm() {
       stopped.throwIfAborted();
       requireScope(!pending && expected && page.url() === expected);
+/* fetch */      background.confirm();
 /* scripts */      scripts.confirm();
 /* styles */      styles.confirm();
     },
+/* fetch */    background,
 /* scripts */    scripts,
 /* styles */    styles,
     stop,
