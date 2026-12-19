@@ -92,6 +92,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     const use = info.project.use;
     const recording = [use.trace, use.screenshot, use.video].some(mode => mode && mode !== 'off');
     if (recording || use.contextOptions?.recordHar || use.contextOptions?.recordVideo ||
+/* storage */        use.bypassCSP || use.contextOptions?.bypassCSP || use.contextOptions?.storageState ||
         use.httpCredentials || use.storageState || use.extraHTTPHeaders || use.ignoreHTTPSErrors ||
         use.contextOptions?.httpCredentials || use.contextOptions?.extraHTTPHeaders ||
         process.env.PWDEBUG || process.env.DEBUG) {

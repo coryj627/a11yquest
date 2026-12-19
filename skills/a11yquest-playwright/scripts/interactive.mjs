@@ -60,6 +60,10 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   // The CSP sandbox also denies forms, popups, child frames and workers.
   // Observe denied active operations even when Chromium raises no request.
   page.on('console', msg => { if (msg.text() === 'a11yQuest:scope-stop') outside(); });
+/* storage */  // The pinned Playwright version blocks registration before a request or worker event.
+/* storage */  page.on('console', msg => {
+/* storage */    if (msg.type() === 'warning' && msg.text() === 'Service Worker registration blocked by Playwright') outside();
+/* storage */  });
   await context.addInitScript(() => {
     const block = () => console.warn('a11yQuest:scope-stop');
     addEventListener('securitypolicyviolation', event => {
@@ -119,7 +123,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       const safe = { 'content-type': type, 'x-content-type-options': 'nosniff',
         'x-dns-prefetch-control': 'off', 'referrer-policy': 'no-referrer' };
       if (kind === 'document') {
-        const policy = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; form-action 'none'; " +
+        const policy = "sandbox allow-scripts allow-same-origin; worker-src 'none'; default-src 'none'; base-uri 'none'; form-action 'none'; " +
           "script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; connect-src https: http: wss: ws:";
         safe['content-security-policy'] = [policy, headers['content-security-policy']].filter(Boolean).join(', ');
       }

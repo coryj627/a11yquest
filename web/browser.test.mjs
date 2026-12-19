@@ -772,6 +772,7 @@ test('keyboard and Virtual disclose the limited rendering before permission, sav
   await heading('Allow this guest journey?');
   assert.match(await read('Allow guest journey'), /block an unsupported stylesheet[\s\S]*Allow guest journey/);
   assert.deepEqual(net.lookups, []);
+  assert.match(await read('Allow guest journey'), /temporary storage[\s\S]*discards this storage/);
   await press('Allow guest journey');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
@@ -807,6 +808,6 @@ test('keyboard and Virtual explain the script check without an extra authorizati
   assert.doesNotMatch(review, /pond\.js/);
   await press('Approve and save plan');
   await heading('Allow one Playwright run?');
-  assert.match(await read('Allow one run'), /external scripts change/);
+  assert.match(await read('Allow one run'), /empty temporary storage[\s\S]*external scripts change/);
   assert.deepEqual(net.requests, ['/', '/pond.js']);
 });

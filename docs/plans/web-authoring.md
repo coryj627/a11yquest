@@ -20,6 +20,8 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 Use a public site you have permission to visit. The default browser can follow a link, focus or hover over a link or button, expand a button and change a checkbox. You can save a verified plan and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
+A site can use [temporary browser storage](specs/guest-permissions.md#disposable-guest-storage) to remember a choice as you move between pages. Each new guest visit and test run starts empty. The browser discards that storage when you finish or stop, including after an error. It stays out of the ZIP. The site may still record your visit.
+
 In the optional restricted mode, the browser can only follow links. If you see **Some actions are unavailable**, no page has opened. The list shows where a11yQuest recognized a request to move focus, hover or change a checkbox. Keep those instructions if they matter to your task. **Edit brief** returns to the affected line. Replacing one of these actions with a click would change the journey.
 
 1. **Describe.** Enter a public domain or the full HTTPS address for a particular page. The app adds HTTPS to a domain and shows you the address before visiting. Leave out sign-in details, private information and queries. Give a short goal such as “Open News” or write numbered steps, one action per line. Include any restrictions and stopping point. Choose **Review new site** for local review or [ask for help interpreting your wording](#review-an-ai-interpretation) before visiting. Both previews stay on this computer.

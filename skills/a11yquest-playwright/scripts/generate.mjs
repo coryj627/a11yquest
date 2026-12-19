@@ -174,6 +174,8 @@ export function render(plan) {
   const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
   const interactive = plan.guestPolicy === 2;
   const scripts = Object.hasOwn(plan, 'scripts');
+  const storage = Object.hasOwn(plan, 'storagePolicy');
+  if (storage) assert(interactive && scripts && plan.storagePolicy === 1);
   const styles = Object.hasOwn(plan, 'styles');
   const rules = Object.hasOwn(plan, 'stylePolicy');
   if (rules) assert(styles && plan.stylePolicy === 2);
@@ -198,6 +200,7 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
+  const withStorage = source => source.replace(/^\/\* storage \*\/([^\n]*\n)/gm, (_, line) => storage ? line : '');
   const withScripts = source => source.replace(/^\/\* scripts \*\/([^\n]*\n)/gm, (_, line) => scripts ? line : '');
   const withStyles = source => source.replace(/^\/\* styles \*\/([^\n]*\n)/gm, (_, line) => styles ? line : '');
   let network = restrictRequests.toString();
@@ -208,10 +211,15 @@ export function render(plan) {
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
       const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/^import .+\n/gm, '');
-      // Keep previous runners byte-for-byte. An omission needs to recognize
-      // protected addresses but cannot enable operator-authorized fetches.
+      // Only a new visit can authorize the landing origin in its disposable context.
+      let guard = withStorage(embed('interactive.mjs'));
+      if (!storage) {
+        guard = guard.replace("sandbox allow-scripts allow-same-origin; worker-src 'none';", 'sandbox allow-scripts;');
+        assert(!guard.includes('allow-same-origin'));
+      }
+      // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
       const resources = ((styles ? embed('static-styles.mjs') : '') + (scripts ? embed('script-media.mjs') : '') +
-        withScripts(withStyles(embed('interactive.mjs'))))
+        withScripts(withStyles(guard)))
         .replace(/^\/\* omit \*\/\n([\s\S]*?)^\/\* end omit \*\/\n/gm, (_, block) => omissions ? block : '');
       network += '\n' + guest + (rules || omissions ? embed('operator-style.mjs') : '') + (rules
         ? resources.replace(/^\/\* rules \*\//gm, '')
@@ -255,7 +263,7 @@ export function render(plan) {
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withScripts(withStyles(template)).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withScripts(withStyles(withStorage(template))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* (sole|regular) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'sole') === sole ? line : '')
