@@ -151,6 +151,7 @@ function validateGuest(plan) {
       const { input, control, check, url, anchor, scopePath } = step;
       assert(!unsafeGuestAction(control.name) && !step.effect && !step.hides && step.value === undefined);
       assert(Array.isArray(scopePath) && scopePath.every(s => observedContainers.includes(s.role) && typeof s.name === 'string'));
+      if (plan.withheldBag) assert(!scopePath.some(scope => unsafeGuestAction(scope.name)));
       assert.deepEqual(step.within, scopePath.findLast(part => part.name));
       if (control.role === 'link') {
         const target = publicAddress(url ?? anchor);
@@ -193,6 +194,8 @@ export function render(plan) {
     plan.fetchDigests.every(key => typeof key === 'string' && digest.test(key)));
   const xhr = Object.hasOwn(plan, 'xhrDigest');
   const menu = plan.steps?.[0]?.menu;
+  const bag = Object.hasOwn(plan, 'withheldBag');
+  if (bag) assert(plan.withheldBag === 1 && menu && xhr, 'A blocked shopping bag request requires a verified menu.');
   if (menu !== undefined) {
     const [opener, link] = plan.steps;
     fields(menu, ['section', 'link']);
@@ -219,11 +222,12 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
-  const withXHR = source => source.replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => {
-    if (!xhr) return '';
-    // The first XHR approvals embedded a filter-specific method name and comment.
-    return menu ? line : line.replace('forOutcome(', 'forFilter(').replace('Only a verified outcome', 'Only a single filter');
-  });
+  const withXHR = source => source.replace(/^\/\* bag \*\/([^\n]*\n)/gm, (_, line) => bag ? line : '')
+    .replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => {
+      if (!xhr) return '';
+      // The first XHR approvals embedded a filter-specific method name and comment.
+      return menu ? line : line.replace('forOutcome(', 'forFilter(').replace('Only a verified outcome', 'Only a single filter');
+    });
   const withFetch = source => withXHR(source).replace(/^\/\* fetch \*\/([^\n]*\n)/gm, (_, line) => background ? line : '');
   const withStorage = source => source.replace(/^\/\* storage \*\/([^\n]*\n)/gm, (_, line) => storage ? line : '');
   const withScripts = source => source.replace(/^\/\* scripts \*\/([^\n]*\n)/gm, (_, line) => scripts ? line : '');

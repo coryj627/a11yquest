@@ -16,6 +16,10 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
 /* xhr */      requireScope(!closed && !filter, 'unverified', 'xhr');
 /* xhr */      filter = { expectedDigest };
 /* xhr */    },
+/* bag */    blockMenuBag() {
+/* bag */      requireScope(filter && !closed && !filter.menuBag, 'unverified', 'xhr');
+/* bag */      filter.menuBag = true;
+/* bag */    },
 /* xhr */    get xhrDigest() { return xhrDigest; },
     get digests() { return [...denials.keys()].sort(); },
     withhold(route, url) {
@@ -27,7 +31,17 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
         !Object.hasOwn(request.headers(), 'authorization') && request.url().length <= 2048, 'query', 'request');
 /* author */      diagnosePath(counts, requireScope, request.resourceType(), url, request, () => {
       const target = publicAddress(url.origin + url.pathname);
+/* bag */      // This changes only whether to stop after a local denial. Remove
+/* bag */      // one shopping term and reject any other protected action.
+/* bag */      const words = target.pathname.replace(/[-_./]+/g, ' ');
+/* bag */      const rest = words.replace(/\b(?:cart|bag|basket)\b/i, ' ');
+/* bag */      if (xhr && filter.menuBag && target.href + url.search === request.url() &&
+/* bag */          rest !== words && !unsafeGuestAction(rest) &&
+/* bag */          !/\b(?:add|put|update|edit|change|set|clear|empty|move|merge)\b/i.test(rest)) {
+/* bag */        filter.withheldBag = true;
+/* bag */      } else {
       requireScope(target.href + url.search === request.url() && !unsafeGuestAction(target.pathname), 'path', 'request');
+/* bag */      }
 /* author */      });
       const key = hash('sha256', request.url());
       requireScope(!denials.has(key), 'fetchRepeated', 'request');
@@ -51,12 +65,14 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
       if (expected) requireScope(expected.length === denials.size && expected.every(key => denials.has(key)),
         'fetchChanged', 'request');
 /* xhr */      if (expected) requireScope(xhrDigest === filter?.expectedDigest, 'fetchChanged', 'xhr');
+/* bag */      if (expected && filter?.menuBag) requireScope(filter.withheldBag, 'fetchChanged', 'xhr');
       if (!denials.size) return;
       const failures = await Promise.all(denials.values());
       requireScope(failures.every(([request]) => request.failure()?.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')),
         'unverified', 'request');
       counts.withheldFetches = denials.size;
 /* xhr */      if (xhrDigest) counts.withheldXHR = 1;
+/* bag */      if (filter?.withheldBag) counts.withheldBag = 1;
       // Give the browser a rendering turn for rejection handlers and errors.
       await frame();
     },

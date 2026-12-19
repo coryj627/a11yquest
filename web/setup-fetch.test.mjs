@@ -243,6 +243,7 @@ test('a changed full address stops before checking protected words in its path',
     }
   }, () => assert.fail('The exact address failed first'));
   guard.forOutcome();
+  guard.blockMenuBag();
   const url = new URL('/bag?view=private-marker', start);
   const request = {
     resourceType: () => 'xhr', isNavigationRequest: () => false,
