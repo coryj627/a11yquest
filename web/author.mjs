@@ -105,7 +105,7 @@ function strategy(site, selected) {
   if (selected.length === 3) return 'pitch';
 }
 
-export function describe({ draft, name, observations, reader, checks, landing, source, withheldStyles, scripts, fetchDigests, xhrDigest }) {
+export function describe({ draft, name, observations, reader, checks, landing, source, withheldStyles, scripts, fetchDigests, xhrDigest, withheldBag }) {
   const { start, stop, revision } = draft.definition.journey;
   const steps = route(draft.definition).map(({ instruction, outcome, variable }, i) => {
     const { control, within, url } = observations[i];
@@ -118,6 +118,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),
     ...(source?.storagePolicy && { storagePolicy: source.storagePolicy }),
     ...(xhrDigest && { withheldXHR: 1, xhrPolicy: source.xhrPolicy }),
+    ...(withheldBag && { withheldBag }),
     ...(fetchDigests && { withheldFetches: fetchDigests.length }),
     ...(withheldStyles && { withheldStyles }),
     ...(scripts?.some(Boolean) && { usesLegacyScripts: true }),

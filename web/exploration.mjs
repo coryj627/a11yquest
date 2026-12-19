@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
-import { wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { unsafeGuestAction, wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { menuEvidence } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
 import { observedContainers } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
@@ -68,7 +68,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     // missing data on this page. Never infer filtering from selection alone.
     if (interactive && !revision && route.actions.length === 1 && only.requireFilter) mode.xhrPolicy = 1;
     const menu = interactive && !revision && menuRequest(route.actions);
-    if (menu) mode.xhrPolicy = 2;
+    if (menu) mode.xhrPolicy = 3;
     // Only an in-process evaluation fixture may supply a screened mapping.
     // No client request, model reply or stored journey can turn this on.
     const trial = interactive && !revision && route.tasks.length === 1 && route.actions.length === 1 &&
@@ -104,6 +104,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       tasks: route.tasks, forbid: route.forbid, stop: route.stop, confirmed: steps, answers,
       ...(interactive && revision?.listSource && { previousItem: revision.listSource.within.name }),
       ...(counts.withheldXHR && { withheldXHR: counts.withheldXHR, withheldFetches: counts.withheldFetches }),
+      ...(counts.withheldBag && { withheldBag: counts.withheldBag }),
       remaining: route.actions.slice(cursor), ...pending.display });
     function offer(display, decision, filter) {
       pending = { display: { ...display, token: randomUUID() }, decision, filter };
@@ -187,6 +188,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
       const pageName = decision.headings.length === 1 ? decision.headings[0].name : undefined;
       const choices = options.map((_, index) => proposal(intent, decision, index));
       const step = choices[answer?.index ?? 0];
+      if (counts.withheldBag && (unsafeGuestAction(menu.section) ||
+          step.scopePath.some(scope => unsafeGuestAction(scope.name)))) return finish('permission');
       if (answer || choices.length === 1) {
         if (revision && !revision.matches(step, false, options[answer?.index ?? 0])) return finish('unrelated');
         const repeats = steps.filter(prior => isDeepStrictEqual(prior.control, step.control) &&

@@ -44,7 +44,8 @@ export async function openGuest(url, counts, signal, interactive = false, landin
       : await protectGuest(page, url, counts, restrictRequests, signal);
     if (interactive && styles) guard.styles.configure(styles);
     // Both outcome checks reuse the original one-denial guard.
-    if (interactive && [1, 2].includes(xhrPolicy)) guard.background.forOutcome();
+    if (interactive && [1, 2, 3].includes(xhrPolicy)) guard.background.forOutcome();
+    if (interactive && xhrPolicy === 3) guard.background.blockMenuBag();
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
     if (interactive) await guard.background.ready();

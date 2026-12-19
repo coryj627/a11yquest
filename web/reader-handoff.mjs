@@ -51,6 +51,7 @@ export function readerHandoff(record, evidence, supplied) {
     start: plan.start, landing: plan.landing, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',
     ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),
     ...(plan.xhrDigest && { withheldXHR: 1 }),
+    ...(plan.withheldBag && { withheldBag: plan.withheldBag }),
     ...(plan.fetchDigests && { withheldFetches: plan.fetchDigests.length }),
     ...(plan.withheldStyles && { withheldStyles: plan.withheldStyles }),
     assumptions: reviewed.draft.assumptions, readerOutput: 'unmeasured', readerPosition: 'unmeasured',

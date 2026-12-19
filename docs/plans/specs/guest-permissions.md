@@ -43,7 +43,7 @@ The [compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) uses i
 | `accountAccess` | The protected path contained an account or sign-in term. |
 | `guestAction` | Another protected guest action matched. |
 
-The guard checks the public address first. For parameterized background reads and withheld styles it checks exact reconstruction before the action restriction. Only after rejection can the diagnostic classify a protected path. It ignores words in the query. No matched text, request address, query, header, body or browser storage enters the diagnostic. A denied path stops the entire visit before dispatch. It cannot count as a successfully withheld request or as evidence of recovery. Earlier permitted requests may have reached the site.
+The guard checks the public address first. For parameterized background reads and withheld styles it checks exact reconstruction before the action restriction. Only after rejection can the diagnostic classify a protected path. It ignores words in the query. No matched text, request address, query, header, body or browser storage enters the diagnostic. A path failure stops the visit before dispatch. The [shopping bag rule](#blocking-a-shopping-bag-request-during-menu-setup) separately identifies one setup request that may be withheld locally. The diagnostic itself cannot authorize continuation. Earlier permitted requests may have reached the site.
 
 **Verification.** Run `node --test web/interactive.test.mjs web/setup-fetch.test.mjs web/xhr.test.mjs web/browser.test.mjs`. Use `A11YQUEST_VERIFY_INSTALL=1` and cached dependencies for independent offline installs.
 
@@ -123,10 +123,10 @@ The [author-selected journey](#author-selected-case) includes navigation and end
 **Decision.** A newly exposed menu section, its requested link and a verified arrival are sufficient to continue this specific journey after one eligible setup XHR is blocked. Focus and a successful arrival alone also pass on a menu that was already open. The browser must observe the change on the opening page. It cannot infer that every menu item loaded or that an error handler restored the site.
 
 1. Derive the check from the first two requested actions in a new interactive guest journey. The author names an opener in the top navigation and a link under a named section. Preserve focus, hover or activation of an expanding button. Never click a navigation link to open a menu. Revisions, unscoped steps and later menus cannot enable this rule.
-2. Use the existing guest decision and [setup limits](#blocked-background-reads). Block the request locally and confirm its failure before observation. An unsafe path, repeated address, second XHR, request during an action or on the destination page, script error or any other boundary violation still stops the visit. The rule supplies no response and authorizes no additional traffic.
+2. Use the existing guest decision and [setup limits](#blocked-background-reads). Block the request locally and confirm its failure before observation. Keep the path restrictions with the [narrow shopping bag rule](#blocking-a-shopping-bag-request-during-menu-setup) below. A repeated address, second XHR, request during an action or on the destination page, script error or any other boundary violation still stops the visit. The rule supplies no response and authorizes no additional traffic.
 3. Before acting, require a unique navigation landmark and verify that neither the requested section nor the link is exposed there. After the interaction, verify its effect and one visible named region or group containing the unique, enabled link in that same navigation. Check any declared expansion state and controlled panel. Use Playwright roles to find the controls and compare the actual elements again immediately before following the link. Locators alone can silently resolve to replacements.
 4. Require the exact observed link address and a newly seen, visible, unique level-one heading matching the link. It must be in the main landmark when present and outside navigation, banners, complementary content and page footers. Continue only after arrival. Verify remaining steps under their own rules. A final checkbox alone establishes only selection.
-5. Bind the rule to the reviewed actions and receipts as XHR policy 2. Only an actual denial adds the menu check to the saved script. Show the coverage limit at visit review, plan review, run and export. Keep the denied address and storage out of the handoff and ZIP. Retain the request digest and its type for replay. As with the filter rule, keep the ZIP private.
+5. The original menu rule used XHR policy 2. Policy 3 adds the shopping bag case below. Only an actual denial adds the menu check to the saved script. Show the coverage limit at visit review, plan review, run and export. Keep the denied address and storage out of the handoff and ZIP. Retain the request digest and its type for replay. As with the filter rule, keep the ZIP private.
 6. A separately authorized run starts with empty storage, blocks the same addresses, checks which one used XHR and repeats the observations without AI. Earlier approvals retain their original scripts and permissions.
 
 **Verification.** Run `node --test web/interactive.test.mjs web/xhr.test.mjs web/browser.test.mjs`. Use `A11YQUEST_VERIFY_INSTALL=1` with cached dependencies for independent offline installs.
@@ -142,6 +142,31 @@ The [author-selected journey](#author-selected-case) includes navigation and end
 | Prior approvals | Twenty-six earlier script variants kept identical bytes. A saved journey reopened with its original scope. |
 
 The [separate public reassessment](#author-selected-case) stopped before reaching the menu. The synthetic result does not establish independent author completion.
+
+### Blocking a shopping bag request during menu setup
+
+[Issue #153](https://github.com/coryj627/a11yquest/issues/153) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Shared request guard](../../../skills/a11yquest-playwright/scripts/setup-fetch.mjs) · [Menu and ZIP checks](../../../web/interactive.test.mjs)
+
+**Decision.** Keep the shopping bag request off the network. A new guest journey beginning with the [requested menu pair](#verifying-a-menu-after-a-denied-xmlhttprequest) can continue provisionally after the browser confirms this local block. The rule covers a page loading its own background data. It grants no permission to interact with a shopping bag. Neither the address nor a successful menu check establishes the purpose of that request or the state of the bag.
+
+1. Derive XHR policy 3 from the author's first two instructions under the single guest decision. Revisions, single filters, unscoped links and later menus cannot enable the exception. Keep the main-frame, same-origin GET, query, exact address, credential, body, redirect, time, size and request limits. Check the public base address first. An ordinary Fetch request cannot use this exception.
+2. Only during setup, identify one whole shopping term (`bag`, `cart` or `basket`) in the normalized path. Ignore query words for classification. Removing that term for the check must leave no other protected action or second shopping term. Also stop on explicit change terms such as add, update and clear. Never rewrite or send the address. Keep the existing stop for protected control names and destinations. Reject a protected section or control ancestor when the bag request was withheld.
+3. Use the [local denial checks](#blocked-background-reads). Confirm the exact browser failure before observation. Provide no response. The bag request uses the existing one-XHR allowance. A second XHR, a duplicate, a late or action-triggered request, or a script failure still stops the visit.
+4. Require a closed starting menu, the requested opening action, a newly exposed named section and unique link in the same navigation, unchanged controls at dispatch, exact address and identifying content heading. Verify all remaining steps. A failure cannot produce an approval. Show the limitation at the existing visit, plan, run and export decisions.
+5. Record one blocked bag request within the XHR and total counts. Keep the raw address, query and temporary storage out of the reader handoff and ZIP. Only an actual verified denial adds this rule to the standalone script. A separately authorized replay starts empty and must block the exact address set, match the XHR digest and shopping classification, and repeat the menu and arrival checks independently. Prior approvals keep their original scripts.
+
+**Verification.** Run `node --test web/interactive.test.mjs web/setup-fetch.test.mjs web/browser.test.mjs`. Set `A11YQUEST_VERIFY_INSTALL=1` with cached dependencies for clean offline ZIP installs.
+
+| Synthetic check | Result |
+|---|---|
+| Working menu with an opener disabled until the browser reports a local failure | The original guard stopped during setup. With the new rule a fresh guest and a clean ZIP completed all five actions, sending only two documents. Storage persisted across the pages and started empty in each new guest. |
+| Ordinary and shopping bag ZIPs against fourteen changes each | Both stopped on missing or changed requests, swapped categories or request types, broken menus, incorrect arrival evidence, unexpected traffic and an ineffective final checkbox. |
+| Mixed protected paths, request on another origin, POST, authorization header, repeated XHR or cancellation | No protected request reached the host. No approval was available. |
+| Identical focus links differing only in destination | The ordinary link received focus and opened the menu. A purchase term in the destination stopped the guest before focus. |
+| Keyboard and Guidepup Virtual | The automated checks found the warning at the existing decisions and verified the notice about missing or stale bag content. |
+| Prior approvals | Twenty-seven script variants retained identical bytes. A saved approval reopened with its original permissions. |
+
+The [public reassessment](#author-selected-case) reached the first observation. It did not verify menu opening or independent author completion.
 
 ### Visible filter results
 
@@ -291,6 +316,10 @@ Each of these four visits sent 22 permitted requests, withheld one stylesheet an
 **Separate #149 reassessment.** One fresh visit used the clarified five actions. A request failed the path check during setup. The browser stopped before the first control, after 22 permitted requests, one withheld stylesheet and 11 accepted responses with the legacy script type. The diagnostic identified neither the exact path rule nor the type of request. Setup ended before the browser could confirm the full set of denials. There was no retry, AI transfer, save or public replay. Menu behavior on this site remains unverified.
 
 **Separate #151 reassessment.** One fresh guest visit with the clarified five actions stopped during setup. A same-origin XHR GET with a query reached the protected shopping-bag path rule. The browser denied it locally before dispatch. This explains the interruption without establishing whether the request would read or change anything. The browser sent 22 permitted requests, withheld one stylesheet and accepted 11 responses with the legacy script type. No control was confirmed. There was no retry, model transfer, save or public replay. Menu behavior and independent completion remain open under [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+**Separate #153 reassessment.** The clarified journey reached the first observation after three confirmed local background denials, including one shopping bag XHR. The browser sent 29 permitted requests, withheld one stylesheet and accepted 18 responses with the legacy script type. A permission check stopped the journey before the first focus action. No control was confirmed.
+
+A separate fresh guest inspected only the starting page. The browser closed before the local decision check. One link matched the requested top navigation scope. Its destination contained a purchase term and triggered the existing protected-action rule. The label, named section and control ancestors did not match a restriction. No focus, activation, provider transfer, save or public replay occurred. The observation cannot establish whether the menu would open. [#56](https://github.com/coryj627/a11yquest/issues/56) remains open.
 
 ## Restricted one-page check
 

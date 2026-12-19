@@ -621,8 +621,8 @@ function explore(draft, interpretation) {
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
-        state.xhrPolicy === 2
-          ? 'The browser may block background requests while the first page opens. It must verify that the menu opens, the requested link appears in its section and the right page opens. Other content may be missing.'
+        state.xhrPolicy === 3
+          ? 'The browser may block background requests, including one for a shopping bag, while the first page opens. It must verify that the menu opens, the requested link appears in its section and the right page opens. Other content may be missing.'
           : state.xhrPolicy === 1
             ? 'The browser may block background requests while the page opens. It must verify which visible items the filter keeps. Some items may be missing from the start.'
             : 'The browser may block background requests while the first page opens. It can continue only if the page handles this and the browser can verify your steps.',
@@ -958,7 +958,8 @@ function resourceNotice(data) {
   if (count) work.append(el('p', 'The browser blocked ' + count + (count === 1 ? ' background request' : ' background requests') +
     ' on the first page. Some content may be missing. A new run must block the same ' +
     (count === 1 ? 'request' : 'requests') + ' and verify each step again.'));
-  if (data.withheldXHR && data.xhrPolicy === 2) work.append(el('p', 'The menu check covers the requested section, link and destination. It cannot tell whether other menu items are missing.'));
+  if (data.withheldBag) work.append(el('p', 'The browser blocked a shopping bag request before sending it. The bag may be missing or out of date. Each run must block that request again.'));
+  if (data.withheldXHR && [2, 3].includes(data.xhrPolicy)) work.append(el('p', 'The menu check covers the requested section, link and destination. It cannot tell whether other menu items are missing.'));
   else if (data.withheldXHR) work.append(el('p', 'This filter check covers only the items visible before selection. ' +
     'It cannot tell whether the blocked request would have added more items.'));
   if (!data.withheldStyles) return;

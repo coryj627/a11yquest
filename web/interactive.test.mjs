@@ -926,11 +926,17 @@ const menuArticle = article + `<script>
 </script>`;
 const privateMenu = /menu-data-marker|private-marker|local-marker|session-marker|private-state/;
 
-test('one menu ZIP repeats the blocked request, newly exposed link and exact arrival in a fresh guest', async t => {
+const bagAddress = '/shop/bag/menu-data-marker?language=private-marker';
+const bagStart = menuStart.replace(menuAddress, bagAddress);
+
+for (const bag of [false, true]) test('one menu ZIP repeats the blocked ' + (bag ? 'bag' : 'ordinary') +
+  ' request, newly exposed link and exact arrival in a fresh guest', async t => {
+  const homePage = bag ? bagStart : menuStart;
+  const address = bag ? bagAddress : menuAddress;
   const { app, net, root, preview, allow, explore } = setup(t);
-  Object.assign(net, { body: menuStart, article: menuArticle });
+  Object.assign(net, { body: homePage, article: menuArticle });
   const visit = await preview();
-  assert.equal(visit.xhrPolicy, 2);
+  assert.equal(visit.xhrPolicy, 3);
   assert.deepEqual(net.lookups, []);
   const result = await allow(visit);
   assert.equal(result.status, 'complete', result.reason);
@@ -941,6 +947,10 @@ test('one menu ZIP repeats the blocked request, newly exposed link and exact arr
   const saved = await app('approve', { token: result.approve });
   assert.match(saved.steps[0].outcome, /focus.*Coast.*Sea birds/);
   const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.equal(plan.withheldBag, bag ? 1 : undefined);
+  assert.equal(plan.xhrDigest, hash('sha256', new URL(address, start).href));
+  for (const invalid of [0, 2, true]) assert.throws(() => render({ ...plan, withheldBag: invalid }));
+  if (!bag) assert.doesNotMatch(render(plan), /blockMenuBag|withheldBag/);
   const stripped = structuredClone(plan);
   delete stripped.steps[0].menu;
   assert.throws(() => render(stripped));
@@ -958,7 +968,8 @@ test('one menu ZIP repeats the blocked request, newly exposed link and exact arr
   const exported = await offline('export', saved);
   const { cwd, contents } = await extract(t, offline, exported);
   assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /menu opening, link and destination/);
-  simulateDocuments(cwd, menuStart, menuArticle);
+  if (bag) assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /shopping bag address/);
+  simulateDocuments(cwd, homePage, menuArticle);
   const pass = await replayExtraction(cwd);
   assert.equal(pass.unassisted.outcome, 'completed');
   assert.equal(pass.commandCount, 6);
@@ -966,6 +977,7 @@ test('one menu ZIP repeats the blocked request, newly exposed link and exact arr
   assert.equal(pass.modelCalls, 0);
   for (const data of [result, saved, handoff, exported, pass]) {
     assert.equal(data.withheldXHR, 1);
+    assert.equal(data.withheldBag, bag ? 1 : undefined);
     assert.doesNotMatch(JSON.stringify(data), privateMenu);
   }
   assert.doesNotMatch(contents.toString(), privateMenu);
@@ -973,18 +985,19 @@ test('one menu ZIP repeats the blocked request, newly exposed link and exact arr
   t.diagnostic('Five actions. Guest ' + result.browserMs + ' ms. Fresh ZIP ' + pass.elapsedMs + ' ms.');
   for (const [change, home, destination, sent, verified] of [
     ['missing XHR', body, article, 1, 0],
-    ['changed XHR', menuStart.replace('language=', 'region='), menuArticle, 1, 0],
-    ['protected shopping path', menuStart.replace('/menu-data-marker', '/bag/menu-data-marker'), menuArticle, 1, 0],
-    ['different request type', body + '<script>fetch("' + menuAddress + '").catch(()=>{})</script>', article, 1, 0],
-    ['already open', alreadyOpen + menuLoad(), article, 1, 0],
-    ['inert opener', menuStart.replace('onfocus', 'onclick'), menuArticle, 1, 0],
-    ['section moved', menuStart.replace('Coast', 'Valley'), menuArticle, 1, 0],
-    ['wrong link', menuStart.replace('/article', '/other-route'), menuArticle, 1, 1],
-    ['wrong heading', menuStart, article.replace('Sea birds', 'Other birds'), 2, 1],
-    ['misplaced heading', menuStart, article.replace('<h1>Sea birds</h1>', '<nav><h1>Sea birds</h1></nav>'), 2, 1],
-    ['banner heading', menuStart, article.replace('<h1>Sea birds</h1>', '<header><h1>Sea birds</h1></header>'), 2, 1],
-    ['later request', menuStart, article + menuLoad(), 2, 1],
-    ['broken final checkbox', menuStart, article.replace('type="checkbox"', 'checked type="checkbox"'), 2, 4],
+    ['changed XHR', homePage.replace('language=', 'region='), menuArticle, 1, 0],
+    ['changed path category', bag ? menuStart : bagStart, menuArticle, 1, 0],
+    ['different request type', body + '<script>fetch("' + address + '").catch(()=>{})</script>', article, 1, 0],
+    ['already open', alreadyOpen + menuLoad(address), article, 1, 0],
+    ['inert opener', homePage.replace('onfocus', 'onclick'), menuArticle, 1, 0],
+    ['section moved', homePage.replace('Coast', 'Valley'), menuArticle, 1, 0],
+    ['wrong link', homePage.replace('/article', '/other-route'), menuArticle, 1, 1],
+    ['wrong heading', homePage, article.replace('Sea birds', 'Other birds'), 2, 1],
+    ['misplaced heading', homePage, article.replace('<h1>Sea birds</h1>', '<nav><h1>Sea birds</h1></nav>'), 2, 1],
+    ['banner heading', homePage, article.replace('<h1>Sea birds</h1>', '<header><h1>Sea birds</h1></header>'), 2, 1],
+    ['later request', homePage, article + menuLoad(address), 2, 1],
+    ['request during focus', homePage.replace('topics.hidden=false', "topics.hidden=false;fetch('/later?scope=2')"), menuArticle, 1, 0],
+    ['broken final checkbox', homePage, article.replace('type="checkbox"', 'checked type="checkbox"'), 2, 4],
   ]) {
     const copy = await extract(t, offline, await offline('export', saved));
     assert(copy.contents.equals(contents));
@@ -1053,9 +1066,10 @@ test('a denied setup XHR cannot be excused by an unrelated, ambiguous or contrad
   assert.deepEqual((await app('home')).saved, []);
 });
 
-test('blocked setup rules cannot be selected by the client or by later or unscoped actions', async t => {
+for (const address of [menuAddress, bagAddress]) test('blocked setup rules stay scoped through cancellation for ' +
+  (address === bagAddress ? 'a shopping bag' : 'an ordinary request'), async t => {
   const { net, app, preview, allow, explore } = setup(t);
-  net.body = body + menuLoad();
+  net.body = body + menuLoad(address);
   await assert.rejects(app('explorepreview', { url: start, brief: menuOnly, xhrPolicy: 2 }));
   for (const text of [menuOnly.replace(' in the top nav', ''), menuOnly.replace(' under Coast', ''),
     'Focus on Field notes in the top nav', 'Open Other\n' + menuOnly]) {
@@ -1073,7 +1087,7 @@ test('blocked setup rules cannot be selected by the client or by later or unscop
   assert(!denied.approve);
   assert.doesNotMatch(JSON.stringify(denied), privateMenu);
   assert(net.requests.every(request => request === '/'));
-  net.body = body + menuLoad();
+  net.body = body + menuLoad(address);
   const choice = await preview();
   const controller = new AbortController();
   const pending = Promise.withResolvers();
@@ -1126,7 +1140,8 @@ test('the first path stop reports only the failed check and request type, never 
   ]) {
     net.body = body + html;
     net.requests.length = net.lookups.length = 0;
-    const choice = await preview();
+    // Single-filter XHR handling can never grant the menu-only exception.
+    const choice = await preview('Filter by Mud flats');
     const result = await allow(choice);
     assert.equal(result.reason, 'boundary', html);
     assert.equal(result.boundary, 'path', html);
@@ -1154,7 +1169,7 @@ test('a protected setup request leaves no guest state or diagnostic on the next 
     localStorage.setItem('private-marker','first');
     document.cookie = 'private-marker=first';
   </script>` + menuLoad('/bag?view=hidden-marker');
-  const first = await explore();
+  const first = await explore('Filter by Mud flats');
   assert.equal(first.pathRule, 'shoppingBag');
   assert.deepEqual(net.requests, ['/']);
   // A similar word in the path and protected words in the query alone
@@ -1164,7 +1179,124 @@ test('a protected setup request leaves no guest state or diagnostic on the next 
   const second = await explore();
   assert.equal(second.status, 'complete', second.reason);
   assert.equal(second.withheldXHR, 1);
+  assert.equal(second.withheldBag, undefined);
   assert.equal(second.pathRule, undefined);
   assert.equal(second.boundary, undefined);
   assert.deepEqual(net.requests, ['/', '/', '/article']);
+});
+
+test('a menu can survive a locally blocked shopping bag XHR without sharing storage or granting bag access', async t => {
+  const { net, app, preview, allow, explore } = setup(t);
+  Object.assign(net, { body: bagStart, article: menuArticle });
+  const visit = await preview();
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', result.pathRule ?? result.reason);
+  assert.equal(result.withheldBag, 1);
+  assert.equal(result.withheldXHR, 1);
+  assert.equal(result.withheldFetches, 1);
+  assert.equal(result.commands, 6);
+  assert.deepEqual(result.confirmed[0].menu, { section: 'Coast', link: 'Sea birds' });
+  assert.deepEqual(result.confirmed.map(s => s.check), ['focus', 'destination', 'disclosure', 'disclosure', 'checked']);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.equal(net.lookups.length, 3);
+  await assert.rejects(allow(visit));
+  const next = await explore(menuOnly);
+  assert.equal(next.status, 'complete', next.reason);
+  assert.equal(next.withheldBag, 1);
+  assert.deepEqual(net.requests, ['/', '/article', '/', '/article']);
+  assert.deepEqual((await app('home')).saved, []);
+  assert.doesNotMatch(JSON.stringify(result), privateMenu);
+});
+
+test('a denied bag XHR never authorizes a bag action, mixed protected path or a second request', async t => {
+  const { app, net, explore, preview } = setup(t);
+  await assert.rejects(app('explorepreview', { url: start, brief: menuOnly, xhrPolicy: 3 }));
+  await assert.rejects(app('explorepreview', { url: start, brief: menuOnly, withheldBag: 1 }));
+  assert.equal((await preview(menuOnly.replace('Field notes', 'Shopping bag'))).problem, 'permission');
+  assert.equal((await preview(brief + ', open the cart')).problem, 'permission');
+  assert.deepEqual(net.lookups, []);
+  const script = menuLoad(bagAddress);
+  for (const [name, html] of [
+    ['fetch', '<script>fetch("' + bagAddress + '").catch(()=>{})</script>'],
+    ['different origin', menuLoad('https://other.example.org' + bagAddress)],
+    ['without query', menuLoad('/bag')],
+    ['post', script.replace('GET', 'POST')],
+    ['credential', script.replace('request.send()', "request.setRequestHeader('Authorization','private-marker');request.send()")],
+    ['repeat', script + script.replaceAll('request', 'other')],
+    ['next XHR', script + menuLoad().replaceAll('request', 'other')],
+    ['script error', script + '<script>throw Error("private-marker")</script>'],
+    ...['account', 'checkout', 'billing', 'submit', 'remove', 'add', 'update', 'clear', 'cart', 'login']
+      .map(word => [word, menuLoad('/shop/bag/' + word + '?view=private-marker')]),
+  ]) {
+    net.body = body + html;
+    net.requests.length = 0;
+    const result = await explore(menuOnly);
+    assert.equal(result.reason, 'boundary', name);
+    assert.equal(result.commands, 1, name);
+    assert(!result.approve);
+    assert.deepEqual(net.requests, ['/'], name);
+    assert.doesNotMatch(JSON.stringify(result), privateMenu);
+  }
+  for (const [home, text] of [
+    [body.replace('/article', '/shop/cart'), menuOnly],
+    [body.replace('Coast', 'Basket'), menuOnly.replace('Coast', 'Basket')],
+    [body.replace('Primary', 'Shopping bag'), menuOnly],
+  ]) {
+    net.requests.length = 0;
+    net.body = home + script;
+    const stop = await explore(text);
+    assert.equal(stop.reason, 'permission');
+    assert.equal(stop.withheldBag, 1);
+    assert(!stop.approve);
+    assert.deepEqual(net.requests, ['/']);
+  }
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('a blocked bag request still needs the exact menu, link, destination and remaining actions', async t => {
+  const { net, app, explore } = setup(t);
+  const other = '<script>fetch("/first?x=1").catch(()=>{});fetch("/second?x=2").catch(()=>{})</script>';
+  for (const [name, home, destination, sent] of [
+    ['already open', alreadyOpen, article, 1],
+    ['no menu', body.replace('onfocus', 'onclick'), article, 1],
+    ['different section', body.replace('Coast', 'Glacier'), article, 1],
+    ['ambiguous link', body.replace('</section>', '<a href="/other">Sea birds</a></section>'), article, 1],
+    ['wrong arrival', body, article.replace('Sea birds', 'Other birds'), 2],
+    ['heading in banner', body, '<header><h1>Sea birds</h1></header>', 2],
+    ['broken checkbox', body, article.replace('type="checkbox"', 'checked type="checkbox"'), 2],
+    ['request on arrival', body, article + menuLoad(bagAddress), 2],
+  ]) {
+    net.requests.length = 0;
+    net.body = home + other + menuLoad(bagAddress);
+    net.article = destination;
+    const result = await explore();
+    assert.equal(result.status, 'interrupted', name);
+    assert.equal(result.withheldBag, 1, name);
+    assert.equal(result.withheldFetches, 3, name);
+    assert(!result.approve);
+    assert.deepEqual(net.requests, ['/', '/article'].slice(0, sent), name);
+  }
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('a locally blocked bag request cannot authorize focus on a protected destination', async t => {
+  const { net, explore } = setup(t);
+  // The same named, focusable link opens the same menu. Only its address
+  // changes. A footer link with that name must never serve as a substitute.
+  const link = body.replace('<button type="button"', '<a href="/hub"').replace('</button>', '</a>');
+  net.body = link + menuLoad(bagAddress);
+  const permitted = await explore(menuOnly);
+  assert.equal(permitted.status, 'complete', permitted.reason);
+  assert.equal(permitted.confirmed[0].input, 'focus');
+  assert.deepEqual(net.requests, ['/', '/article']);
+  net.requests.length = 0;
+  net.body = link.replace('/hub', '/buy-guides') + menuLoad(bagAddress);
+  const protectedLink = await explore(menuOnly);
+  assert.equal(protectedLink.withheldBag, 1);
+  assert.equal(protectedLink.reason, 'permission');
+  assert.equal(protectedLink.commands, 1);
+  assert.deepEqual(protectedLink.confirmed, []);
+  assert(!protectedLink.approve);
+  assert.deepEqual(net.requests, ['/']);
 });

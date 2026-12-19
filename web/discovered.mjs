@@ -71,10 +71,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
   assert.equal(finish.xhrPolicy, source.xhrPolicy);
+  const request = [2, 3].includes(source.xhrPolicy) && menuRequest(actions);
   if (source.xhrPolicy !== undefined) assert(source.fetchPolicy === 1 && !revision &&
-    (source.xhrPolicy === 1 && actions.length === 1 && actions[0].requireFilter ||
-      source.xhrPolicy === 2 && menuRequest(actions)));
-  const menu = source.xhrPolicy === 2 && finish.withheldXHR ? menuRequest(actions) : undefined;
+    (source.xhrPolicy === 1 && actions.length === 1 && actions[0].requireFilter || request));
+  const menu = request && finish.withheldXHR ? request : undefined;
+  if (finish.withheldBag !== undefined) assert(source.xhrPolicy === 3 && menu && finish.withheldBag === 1);
   assert.equal(finish.fetchPolicy, source.fetchPolicy);
   if (finish.withheldFetches !== undefined || finish.fetchDigests !== undefined) {
     assert(source.fetchPolicy === 1 && Array.isArray(finish.fetchDigests) && finish.fetchDigests.length > 0);
@@ -219,13 +220,14 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   }
   return { source, draft, observations, checks, ...(interactive && { landing }),
     ...(finish.withheldXHR && { xhrDigest: finish.xhrDigest }),
+    ...(finish.withheldBag && { withheldBag: finish.withheldBag }),
     ...(finish.withheldFetches && { fetchDigests: finish.fetchDigests }),
     ...(finish.withheldStyles && { withheldStyles: finish.withheldStyles }),
     ...(source.scriptPolicy && { scripts: finish.scripts }),
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles, fetchDigests, xhrDigest }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles, fetchDigests, xhrDigest, withheldBag }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -239,6 +241,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   if (source.stylePolicy === 2) plan.stylePolicy = 2;
   if (fetchDigests) plan.fetchDigests = fetchDigests;
   if (xhrDigest) plan.xhrDigest = xhrDigest;
+  if (withheldBag) plan.withheldBag = withheldBag;
   if (withheldStyles) plan.withheldStyles = withheldStyles;
   if (source.interactive) plan.steps.forEach((step, i) => assert.equal(step.input, checks[i].input));
   return { ...plan, discovered: 1, steps: plan.steps.map((step, i) => ({ ...step, ...checks[i] })) };
