@@ -204,7 +204,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* prepared */    await restrictRequests(page, origin, run);
 /* classic *//* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
 /* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
-/* xhr */    guard.background.forFilter(plan.xhrDigest);
+/* xhr */    guard.background.forOutcome(plan.xhrDigest);
 /* styles */    guard.styles.expect(plan.styles);
 /* scripts */    guard.scripts.expect(plan.scripts);
     stage = 'starting state';
@@ -243,6 +243,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     });
     run.startingState = 'verified';
 
+/* menu */    const menu = menuEvidence(page, byRole, observedContainers, plan.steps[0].menu);
     for (const step of plan.steps) {
       current = step;
       await test.step(step.path, async () => {
@@ -323,6 +324,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* interactive */        const prepared = await prepareInteractive(page, target, step);
 /* discovered */        act = prepared.act;
 /* discovered */        try {
+/* menu */        await menu.before(step, target);
         await dispatch(step.input, act, async () => {
           await effect();
 /* filter */          if (step.filterList && verifiedFilter(await filterResult(target, step, baseline)) !== step.filterList) throw new Error();
@@ -341,6 +343,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* discovered */          await verifyDiscovered(page, target, step, byRole, expect);
 /* discovered */        } : undefined;
 /* interactive */        if (!step.url) await effect();
+/* menu */        await menu.after(step);
 /* interactive */        guard.confirm();
         confirmed.push(step.path);
       });

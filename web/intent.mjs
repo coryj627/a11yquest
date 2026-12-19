@@ -166,6 +166,15 @@ function interactiveClause(part) {
     ({ ...intent, ...(intent.name && { name: unquote(intent.name) }), ...place }));
 }
 
+// Only the author's opening pair can select this proof. A generic click
+// may resolve to a disclosure button, never to an opening navigation.
+export function menuRequest([opener, next]) {
+  if (opener?.top && ['focus', 'hover', 'open', 'expand', 'button'].includes(opener.kind) &&
+      next?.section && ['open', 'link'].includes(next.kind) && next.name) {
+    return { section: next.section, link: next.name };
+  }
+}
+
 export function requirements(brief, interactiveStart) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];

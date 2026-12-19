@@ -30,6 +30,10 @@ export function decisionText(answer) {
 }
 
 export function checkText(step) {
+  if (step.menu) {
+    const { menu, ...opener } = step;
+    return checkText(opener) + ' The “' + menu.section + '” section opens and shows the “' + menu.link + '” link.';
+  }
   if (step.check === 'reveal') return 'The section opens with visible content under “' +
     (step.shows?.name ?? step.effect.subject) + '”.';
   if (step.check === 'home') return 'The form closes and the starting page “' + step.effect.heading + '” returns.';
@@ -90,6 +94,9 @@ export const explanation = {
   filterUnavailable: 'The filter suggestion could not be prepared. Nothing was shared for this filter. The browser stopped before checking the box.',
   filterFailed: 'The filter suggestion could not be verified. The provider may have received the text. The browser stopped before checking the box.',
   filterUnclear: 'AI could not identify one list and detail to check. The browser stopped before checking the box.',
+  menuStart: 'The browser could not verify that the requested menu section and link started hidden. It stopped before opening the menu.',
+  menuOpen: 'The browser could not verify that the menu opened and showed the requested link in the named section. It stopped before following the link.',
+  menuArrival: 'The browser followed the menu link but could not verify its destination and main heading. It stopped there.',
   filterMissing: 'The page did not show enough information to tell which items should remain. The browser stopped before checking the box.',
   filterUnconfirmed: 'The box was checked. The browser could not confirm that the list kept just the matching items.',
   unconfirmed: 'The browser could not confirm the expected result. Check the site before trying again.',

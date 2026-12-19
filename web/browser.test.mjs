@@ -896,3 +896,37 @@ test('keyboard and Virtual carry the starting list limitation from visit review 
   assert.match(await read('Download journey ZIP'), /only the items visible before selection/);
   assert.deepEqual(net.requests, ['/']);
 });
+
+test('keyboard and Virtual distinguish a verified menu from a complete list of menu items', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  net.body = `<nav aria-label="Primary">
+    <button type="button" onfocus="topics.hidden=false">Field notes</button>
+    <section hidden id="topics" aria-label="Coast"><a href="/article">Sea birds</a></section>
+    </nav><script>
+      const x = new XMLHttpRequest();
+      x.open('GET', '/data-marker?sort=private-marker');
+      x.send();
+    </script>`;
+  net.article = '<main><h1>Sea birds</h1></main>';
+  await input.fill(start);
+  await brief.fill('Focus on Field notes in the top nav\nFollow Sea birds under Coast');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /menu opens, the requested link appears/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  const review = await read('Approve and save plan');
+  assert.match(review, /blocked 1 background request[\s\S]*other menu items are missing[\s\S]*Coast[\s\S]*Sea birds/);
+  assert.doesNotMatch(review, /This filter check|data-marker|private-marker/);
+  await press('Approve and save plan');
+  await heading('Allow one Playwright run?');
+  assert.match(await read('Allow one run'), /block the same request[\s\S]*other menu items are missing/);
+  await press('View results without running');
+  await heading('Journey results');
+  await press('Review export');
+  await heading('Review your export');
+  assert.match(await read('Download journey ZIP'), /other menu items are missing/);
+  assert.deepEqual(net.requests, ['/', '/article']);
+});

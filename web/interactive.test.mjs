@@ -879,3 +879,225 @@ test('a handled setup failure retains the script, stylesheet and scoped navigati
   assert.equal(stopped.approve, undefined);
   assert.deepEqual(net.requests, ['/', '/load.js']);
 });
+
+const menuAddress = '/menu-data-marker?language=private-marker';
+const menuLoad = (path = menuAddress) => `<script>
+  const request = new XMLHttpRequest();
+  request.open('GET', '${path}');
+  request.send();
+</script>`;
+const menuOnly = 'Focus on Field notes in the top nav\nFollow Sea birds under Coast';
+const alreadyOpen = body.replace(' hidden id="topics"', ' id="topics"').replace('onfocus=', 'data-onfocus=');
+
+test('a visible link and matching arrival alone cannot prove that a menu opened after a setup denial', async t => {
+  const { app, net, explore } = setup(t);
+  // The ordinary focus, link and heading checks can all succeed on a menu
+  // that never opened. Keep this control separate from the XHR decision.
+  net.body = alreadyOpen;
+  assert.equal((await explore(menuOnly)).status, 'complete');
+  net.body += menuLoad();
+  net.requests.length = 0;
+  const rejected = await explore(menuOnly);
+  assert.equal(rejected.status, 'interrupted');
+  assert.deepEqual(net.requests, ['/']);
+  assert(!rejected.approve);
+  net.body = body + menuLoad();
+  const result = await explore();
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.withheldXHR, 1);
+  assert.deepEqual(result.confirmed.map(s => s.check), ['focus', 'destination', 'disclosure', 'disclosure', 'checked']);
+  assert.deepEqual(result.confirmed[0].menu, { section: 'Coast', link: 'Sea birds' });
+  assert.deepEqual(net.requests, ['/', '/', '/article']);
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+const menuStart = body.replace('type="button"', 'disabled type="button" aria-controls="topics"') +
+  menuLoad().replace('request.send()', `
+    const empty = !sessionStorage.length && !localStorage.length && !document.cookie;
+    request.onerror = () => {
+      localStorage.setItem('private-state', 'local-marker');
+      sessionStorage.setItem('private-state', 'session-marker');
+      document.querySelector('button').disabled = !empty;
+    };
+    request.send()`);
+const menuArticle = article + `<script>
+  if (sessionStorage.getItem('private-state') !== 'session-marker' ||
+      localStorage.getItem('private-state') !== 'local-marker') document.querySelector('h1').remove();
+</script>`;
+const privateMenu = /menu-data-marker|private-marker|local-marker|session-marker|private-state/;
+
+test('one menu ZIP repeats the blocked request, newly exposed link and exact arrival in a fresh guest', async t => {
+  const { app, net, root, preview, allow, explore } = setup(t);
+  Object.assign(net, { body: menuStart, article: menuArticle });
+  const visit = await preview();
+  assert.equal(visit.xhrPolicy, 2);
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.commands, 6);
+  assert.equal(result.withheldFetches, 1);
+  assert(result.approve);
+  await assert.rejects(allow(visit));
+  const saved = await app('approve', { token: result.approve });
+  assert.match(saved.steps[0].outcome, /focus.*Coast.*Sea birds/);
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  const stripped = structuredClone(plan);
+  delete stripped.steps[0].menu;
+  assert.throws(() => render(stripped));
+  assert.throws(() => render({ ...plan, xhrDigest: undefined }));
+  stripped.steps[0].menu = { section: 'Coast', link: 'Other birds' };
+  assert.throws(() => render(stripped));
+  const next = await explore(menuOnly);
+  assert.equal(next.status, 'complete', next.reason);
+  assert.deepEqual(net.requests, ['/', '/article', '/', '/article']);
+  const offline = workspace(root);
+  t.after(offline.close);
+  assert.deepEqual((await offline('open', saved)).steps, saved.steps);
+  const handoff = offline.handoff(saved.key);
+  assert.equal(handoff.steps[0].transition.outcome, saved.steps[0].outcome);
+  const exported = await offline('export', saved);
+  const { cwd, contents } = await extract(t, offline, exported);
+  assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /menu opening, link and destination/);
+  simulateDocuments(cwd, menuStart, menuArticle);
+  const pass = await replayExtraction(cwd);
+  assert.equal(pass.unassisted.outcome, 'completed');
+  assert.equal(pass.commandCount, 6);
+  assert.equal(pass.requests, 2);
+  assert.equal(pass.modelCalls, 0);
+  for (const data of [result, saved, handoff, exported, pass]) {
+    assert.equal(data.withheldXHR, 1);
+    assert.doesNotMatch(JSON.stringify(data), privateMenu);
+  }
+  assert.doesNotMatch(contents.toString(), privateMenu);
+  t.diagnostic('Five actions. Guest ' + result.browserMs + ' ms. Fresh ZIP ' + pass.elapsedMs + ' ms.');
+  for (const [change, home, destination, sent, verified] of [
+    ['missing XHR', body, article, 1, 0],
+    ['changed XHR', menuStart.replace('language=', 'region='), menuArticle, 1, 0],
+    ['different request type', body + '<script>fetch("' + menuAddress + '").catch(()=>{})</script>', article, 1, 0],
+    ['already open', alreadyOpen + menuLoad(), article, 1, 0],
+    ['inert opener', menuStart.replace('onfocus', 'onclick'), menuArticle, 1, 0],
+    ['section moved', menuStart.replace('Coast', 'Valley'), menuArticle, 1, 0],
+    ['wrong link', menuStart.replace('/article', '/other-route'), menuArticle, 1, 1],
+    ['wrong heading', menuStart, article.replace('Sea birds', 'Other birds'), 2, 1],
+    ['misplaced heading', menuStart, article.replace('<h1>Sea birds</h1>', '<nav><h1>Sea birds</h1></nav>'), 2, 1],
+    ['banner heading', menuStart, article.replace('<h1>Sea birds</h1>', '<header><h1>Sea birds</h1></header>'), 2, 1],
+    ['later request', menuStart, article + menuLoad(), 2, 1],
+    ['broken final checkbox', menuStart, article.replace('type="checkbox"', 'checked type="checkbox"'), 2, 4],
+  ]) {
+    const copy = await extract(t, offline, await offline('export', saved));
+    assert(copy.contents.equals(contents));
+    simulateDocuments(copy.cwd, home, destination);
+    await assert.rejects(replayExtraction(copy.cwd), { code: 1, stdout: /^indeterminate / }, change);
+    const runs = join(copy.cwd, 'runs');
+    const log = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(name => name.endsWith('.json')))));
+    assert.equal(log.scriptSha256, pass.scriptSha256, change);
+    assert.equal(log.requests, sent, change);
+    assert.equal(log.unassisted.confirmed.length, verified, change);
+    assert.equal(log.modelCalls, 0);
+    assert.doesNotMatch(JSON.stringify(log), privateMenu);
+  }
+});
+
+test('menu evidence preserves hover and disclosure and never treats a navigation link as an opener click', async t => {
+  const { net, explore } = setup(t);
+  for (const [input, verb, html] of [
+    ['hover', 'Hover over', body.replace('onfocus', 'onmouseenter')],
+    ['click', 'Expand', body.replace('onfocus="', 'aria-expanded="false" onclick="this.ariaExpanded=\'true\';')],
+    ['focus', 'Focus on', body.replace('<button type="button"', '<a href="/hub"').replace('</button>', '</a>')],
+  ]) {
+    net.body = html + menuLoad();
+    net.requests.length = 0;
+    const result = await explore(menuOnly.replace('Focus on', verb));
+    assert.equal(result.status, 'complete', result.reason);
+    assert(result.approve);
+    assert.equal(result.confirmed[0].input, input);
+    assert.deepEqual(net.requests, ['/', '/article']);
+  }
+  net.requests.length = 0;
+  const result = await explore(menuOnly.replace('Focus on', 'Activate'));
+  assert.equal(result.reason, 'menuStart');
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('a denied setup XHR cannot be excused by an unrelated, ambiguous or contradictory menu', async t => {
+  const { net, app, explore } = setup(t);
+  const outside = body.replace('<section', '</nav><section').replace('</section></nav>', '</section>');
+  for (const [name, html, commands] of [
+    ['already exposed', alreadyOpen, 1],
+    ['duplicate navigation', body.replace('</header>', '<nav aria-label="Primary"><a href="/a">Other</a></nav></header>'), 1],
+    ['wrong disclosure state', body.replace('onfocus', 'aria-expanded="false" onfocus'), 2],
+    ['wrong controller', body.replace('onfocus', 'aria-controls="missing" onfocus'), 2],
+    ['whole navigation', body.replace('<nav ', '<nav id="all" ').replace('onfocus', 'aria-controls="all" onfocus'), 2],
+    ['different section', body.replace('Coast', 'Valley'), 2],
+    ['missing link', body.replace('Sea birds', 'Foxes'), 2],
+    ['duplicate link', body.replace('</section>', '<a href="/different">Sea birds</a></section>'), 2],
+    ['separate navigation', body.replace('<section', '</nav><nav aria-label="Other"><section'), 2],
+    ['outside navigation', outside, 2],
+    ['hidden in plain sight', body.replace('<section', '<section style="opacity:0"'), 2],
+    ['script error', body + '<script>throw Error("private-marker")</script>', 1],
+    ['second setup XHR', body + menuLoad('/other?value=private-marker').replaceAll('request', 'other'), 1],
+    ['request during focus', body.replace('topics.hidden=false', 'topics.hidden=false;fetch(\'/later?scope=2\')'), 2],
+  ]) {
+    net.requests.length = 0;
+    net.body = html + menuLoad();
+    const result = await explore(menuOnly);
+    assert.equal(result.status, 'interrupted', name);
+    assert(!result.approve);
+    assert.equal(result.commands, commands, name);
+    assert.deepEqual(net.requests, ['/'], name);
+    assert.doesNotMatch(JSON.stringify(result), privateMenu);
+  }
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('blocked setup rules cannot be selected by the client or by later or unscoped actions', async t => {
+  const { net, app, preview, allow, explore } = setup(t);
+  net.body = body + menuLoad();
+  await assert.rejects(app('explorepreview', { url: start, brief: menuOnly, xhrPolicy: 2 }));
+  for (const text of [menuOnly.replace(' in the top nav', ''), menuOnly.replace(' under Coast', ''),
+    'Focus on Field notes in the top nav', 'Open Other\n' + menuOnly]) {
+    const result = await explore(text);
+    assert.equal(result.reason, 'boundary', text);
+    assert.equal(result.resource, 'xhr');
+    assert.equal(result.commands, 1);
+    assert(!result.approve);
+  }
+  net.body = body + menuLoad('/account?view=private-marker');
+  const denied = await explore(menuOnly);
+  assert.equal(denied.reason, 'boundary');
+  assert.equal(denied.boundary, 'path');
+  assert.equal(denied.commands, 1);
+  assert(!denied.approve);
+  assert.doesNotMatch(JSON.stringify(denied), privateMenu);
+  assert(net.requests.every(request => request === '/'));
+  net.body = body + menuLoad();
+  const choice = await preview();
+  const controller = new AbortController();
+  const pending = Promise.withResolvers();
+  net.body += '<script src="/defer.js"></script>';
+  net.onRequest = () => { if (net.requests.at(-1) === '/defer.js') net.hold = pending.resolve; };
+  const visit = allow(choice, controller.signal);
+  await Promise.race([pending.promise, visit.then(() => assert.fail('Visit ended early'))]);
+  controller.abort();
+  assert.equal((await visit).reason, 'cancelled');
+  await assert.rejects(allow(choice));
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('other denied setup fetches do not excuse an incorrect menu destination', async t => {
+  const { net, explore } = setup(t);
+  net.body = body + menuLoad() + `<script>
+    fetch('/first?scope=1').catch(() => {});
+    fetch('/second?scope=2').catch(() => {});
+  </script>`;
+  const result = await explore(menuOnly);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.withheldFetches, 3);
+  assert.equal(result.withheldXHR, 1);
+  net.article = '<header><h1>Sea birds</h1></header>';
+  const rejected = await explore(menuOnly);
+  assert.equal(rejected.reason, 'menuArrival');
+  assert.equal(rejected.confirmed.length, 1);
+  assert(!rejected.approve);
+  assert.deepEqual(net.requests, ['/', '/article', '/', '/article']);
+});

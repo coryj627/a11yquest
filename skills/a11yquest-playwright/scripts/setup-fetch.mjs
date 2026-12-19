@@ -9,9 +9,9 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
 /* xhr */  let filter, xhrDigest;
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
   return {
-/* xhr */    // Only a single filter on the opening page can use this path.
+/* xhr */    // Only a verified outcome on the opening page can use this path.
 /* xhr */    // During replay the previously denied address must still be XHR.
-/* xhr */    forFilter(expectedDigest) {
+/* xhr */    forOutcome(expectedDigest) {
 /* xhr */      requireScope(!closed && !filter, 'unverified', 'xhr');
 /* xhr */      filter = { expectedDigest };
 /* xhr */    },

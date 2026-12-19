@@ -5,9 +5,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { menuEvidence } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
+import { observedContainers } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
-import { capability, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { capability, menuRequest, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep, dispatch, filterEvidence, observeEffect, verifyTransition } from './interaction.mjs';
 import { actionText } from './guided.js';
 
@@ -65,6 +67,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
     // A later page or an unrelated action cannot establish the effect of
     // missing data on this page. Never infer filtering from selection alone.
     if (interactive && !revision && route.actions.length === 1 && only.requireFilter) mode.xhrPolicy = 1;
+    const menu = interactive && !revision && menuRequest(route.actions);
+    if (menu) mode.xhrPolicy = 2;
     // Only an in-process evaluation fixture may supply a screened mapping.
     // No client request, model reply or stored journey can turn this on.
     const trial = interactive && !revision && route.tasks.length === 1 && route.actions.length === 1 &&
@@ -260,6 +264,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           record('started', { permission, ...mode, environment, url, route, limits, until, edit, interpretation });
           commands++;
           browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy);
+          if (menu && counts.withheldXHR) browser.menu = menuEvidence(browser.page, byRole, observedContainers, menu);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;
@@ -303,6 +308,10 @@ export function exploration(root, { address, open, environment, simulateCart, in
             record(step.path + '-before', { permission, authority, step, observation: before });
             const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent, mapping);
             after = await verifyTransition(browser, step, options, pin, transition, soleHeading, baseline);
+            if (browser.menu) {
+              Object.assign(after, await browser.menu.after(step));
+              browser.guard.confirm();
+            }
             transition.stage = after.status === 'observed' ? 'confirmation' : 'observation';
             checked = confirmedStep(before, after, step, intent, parent, soleHeading);
             if (revision) {
@@ -318,7 +327,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           reason = 'ambiguousOutcome';
           alternatives = error.alternatives;
         } else if (error instanceof Problem) reason = sharing ? 'filterFailed' : 'filterUnavailable';
-        else if (['filterMissing', 'filterUnconfirmed'].includes(error.message)) reason = error.message;
+        else if (['filterMissing', 'filterUnconfirmed', 'menuStart', 'menuOpen', 'menuArrival'].includes(error.message)) reason = error.message;
         else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
         else reason = browser ? 'changed' : 'unavailable';
       } finally {
