@@ -6,11 +6,21 @@ import { publicAddress } from './public-guest.mjs';
 export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
   const denials = new Map();
   let closed = false;
+/* xhr */  let filter, xhrDigest;
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
   return {
+/* xhr */    // Only a single filter on the opening page can use this path.
+/* xhr */    // During replay the previously denied address must still be XHR.
+/* xhr */    forFilter(expectedDigest) {
+/* xhr */      requireScope(!closed && !filter, 'unverified', 'xhr');
+/* xhr */      filter = { expectedDigest };
+/* xhr */    },
+/* xhr */    get xhrDigest() { return xhrDigest; },
     get digests() { return [...denials.keys()].sort(); },
     withhold(route, url) {
       const request = route.request();
+/* xhr */      const xhr = request.resourceType() === 'xhr';
+/* xhr */      if (xhr) requireScope(filter && !closed, filter ? 'fetchLate' : 'query', 'xhr');
       requireScope(!closed, 'fetchLate', 'request');
       requireScope(!request.isNavigationRequest() && !request.postDataBuffer() &&
         !Object.hasOwn(request.headers(), 'authorization') && request.url().length <= 2048, 'query', 'request');
@@ -18,6 +28,11 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
       requireScope(target.href + url.search === request.url() && !unsafeGuestAction(target.pathname), 'path', 'request');
       const key = hash('sha256', request.url());
       requireScope(!denials.has(key), 'fetchRepeated', 'request');
+/* xhr */      if (xhr) {
+/* xhr */        requireScope(!xhrDigest, 'fetchRepeated', 'xhr');
+/* xhr */        requireScope(filter.expectedDigest === undefined || filter.expectedDigest === key, 'fetchChanged', 'xhr');
+/* xhr */        xhrDigest = key;
+/* xhr */      }
       const denial = Promise.all([
         page.waitForEvent('requestfailed', { predicate: failed => failed === request, timeout: 5000 }),
         route.abort('blockedbyclient'),
@@ -32,11 +47,13 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
       closed = true;
       if (expected) requireScope(expected.length === denials.size && expected.every(key => denials.has(key)),
         'fetchChanged', 'request');
+/* xhr */      if (expected) requireScope(xhrDigest === filter?.expectedDigest, 'fetchChanged', 'xhr');
       if (!denials.size) return;
       const failures = await Promise.all(denials.values());
       requireScope(failures.every(([request]) => request.failure()?.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')),
         'unverified', 'request');
       counts.withheldFetches = denials.size;
+/* xhr */      if (xhrDigest) counts.withheldXHR = 1;
       // Give the browser a rendering turn for rejection handlers and errors.
       await frame();
     },

@@ -621,7 +621,9 @@ function explore(draft, interpretation) {
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
-        'The browser may block background requests while the first page opens. It can continue only if the page handles this and the browser can verify your steps.',
+        state.xhrPolicy === 1
+          ? 'The browser may block background requests while the page opens. It must verify which visible items the filter keeps. Some items may be missing from the start.'
+          : 'The browser may block background requests while the first page opens. It can continue only if the page handles this and the browser can verify your steps.',
         state.stylePolicy === 2
           ? 'The page can request a stylesheet with a short version number or an exact theme or display setting checked by the person who set up a11yQuest. Other stylesheet parameters stop the visit.'
           : 'The page can request a stylesheet with a short version number. The browser may block an unsupported stylesheet and continue only if it can verify your steps. The page may look different.',
@@ -726,6 +728,7 @@ function explore(draft, interpretation) {
 
   function shareFilter(state) {
     display(3, 'Share this text for one filter suggestion?');
+    if (state.withheldXHR) resourceNotice(state);
     work.append(el('p', 'The page does not say which list the checkbox filters. The visit is paused before checking the box.'),
       el('p', 'If you share, the browser will continue your approved visit only if it can check the suggestion. ' +
         'The wait counts toward the remaining browser time. Returning without sharing ends the visit and keeps your draft.'));
@@ -942,6 +945,8 @@ function resourceNotice(data) {
   if (count) work.append(el('p', 'The browser blocked ' + count + (count === 1 ? ' background request' : ' background requests') +
     ' on the first page. Some content may be missing. A new run must block the same ' +
     (count === 1 ? 'request' : 'requests') + ' and verify each step again.'));
+  if (data.withheldXHR) work.append(el('p', 'This filter check covers only the items visible before selection. ' +
+    'It cannot tell whether the blocked request would have added more items.'));
   if (!data.withheldStyles) return;
   const number = data.withheldStyles;
   work.append(el('p', 'The browser blocked ' + number + (number === 1 ? ' stylesheet.' : ' stylesheets.') +

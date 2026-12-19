@@ -132,6 +132,7 @@ export async function bundle(revision, attempts, exportLabel) {
       plan.storagePolicy && 'The site can use temporary storage across pages. Each run starts empty and discards this storage when it ends. No browser storage is included in this ZIP.',
       plan.scripts?.some(Boolean) && 'Some pages used an older JavaScript media type. Replay checks the addresses, types and contents of the external scripts on those pages. Changes stop the run.',
       plan.fetchDigests && 'The browser blocked background traffic while the first page opened. Content may differ. Replay must block exactly the same background requests and verify every step again.',
+      plan.xhrDigest && 'One blocked request was an XMLHttpRequest. Verify the same denial and which visible items remain. The starting list may be incomplete.',
       plan.withheldStyles && 'This journey was verified without loading some stylesheets. Layout and available controls may differ from a normal visit. Replay must block the same files on the same pages and verify each action again.',
       plan.stylePolicy === 2
         ? 'Replay checks same-site stylesheets with a version, theme or display setting against each reviewed page. A changed address, changed file or missing stylesheet stops the run. No operator settings file is needed.'

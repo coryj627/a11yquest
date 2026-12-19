@@ -190,6 +190,9 @@ export function render(plan) {
     plan.fetchDigests.length + (plan.withheldStyles ?? 0) < 64 &&
     new Set(plan.fetchDigests).size === plan.fetchDigests.length &&
     plan.fetchDigests.every(key => typeof key === 'string' && digest.test(key)));
+  const xhr = Object.hasOwn(plan, 'xhrDigest');
+  if (xhr) assert(background && plan.fetchDigests.includes(plan.xhrDigest) &&
+    plan.steps.length === 1 && plan.steps[0].filterList, 'A denied XHR requires one verified filter on the opening page.');
   if (scripts) {
     assert(interactive && styles && Array.isArray(plan.styles) && Array.isArray(plan.scripts) &&
       plan.scripts.length === plan.styles.length &&
@@ -207,7 +210,8 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
-  const withFetch = source => source.replace(/^\/\* fetch \*\/([^\n]*\n)/gm, (_, line) => background ? line : '');
+  const withXHR = source => source.replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => xhr ? line : '');
+  const withFetch = source => withXHR(source).replace(/^\/\* fetch \*\/([^\n]*\n)/gm, (_, line) => background ? line : '');
   const withStorage = source => source.replace(/^\/\* storage \*\/([^\n]*\n)/gm, (_, line) => storage ? line : '');
   const withScripts = source => source.replace(/^\/\* scripts \*\/([^\n]*\n)/gm, (_, line) => scripts ? line : '');
   const withStyles = source => source.replace(/^\/\* styles \*\/([^\n]*\n)/gm, (_, line) => styles ? line : '');
@@ -228,7 +232,7 @@ export function render(plan) {
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
       const resources = ((styles ? embed('static-styles.mjs') : '') + (scripts ? embed('script-media.mjs') : '') +
-        (background ? embed('setup-fetch.mjs') : '') + withScripts(withStyles(guard)))
+        (background ? withXHR(embed('setup-fetch.mjs')) : '') + withScripts(withStyles(guard)))
         .replace(/^\/\* omit \*\/\n([\s\S]*?)^\/\* end omit \*\/\n/gm, (_, block) => omissions ? block : '');
       network += '\n' + guest + (rules || omissions ? embed('operator-style.mjs') : '') + (rules
         ? resources.replace(/^\/\* rules \*\//gm, '')

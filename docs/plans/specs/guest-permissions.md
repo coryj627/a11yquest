@@ -41,13 +41,13 @@ The [compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) uses i
 
 **Verification.** Use synthetic pages with optional and required data. Check that no denied address reaches the host, even on cancellation or a changed replay. Cover duplicate requests, extra origins, authorization headers, unsafe paths, POST, XHR, action handlers, later pages, the shared limit and suppressed error reports. Two denials in reverse order passed an independent replay. The five-action navigation and filter example also passed a clean ZIP install with a blocked stylesheet and a legacy script. Keyboard and Guidepup Virtual review disclosed the limitation at the existing decisions. Fifteen earlier runner variants retained identical bytes and a pre-change approval reopened.
 
-**XHR remains a stop.** Asynchronous [XMLHttpRequest failures](https://xhr.spec.whatwg.org/#request-error-steps) use events. On isolated pages, a denied XHR with a handler and another without one both left a usable checkbox and reported neither a page exception nor an unhandled promise rejection. Only the handler displayed the fallback. The [recovery comparison](#xmlhttprequest-recovery) tested whether observing the handler itself could close that gap.
+**XHR needs separate evidence.** See the [single-filter rule](#one-filter-after-a-denied-xmlhttprequest). Asynchronous [XMLHttpRequest failures](https://xhr.spec.whatwg.org/#request-error-steps) use events. On isolated pages, a denied XHR with a handler and another without one both left a usable checkbox and reported neither a page exception nor an unhandled promise rejection. Only the handler displayed the fallback. The [recovery comparison](#xmlhttprequest-recovery) tested whether observing the handler itself could close that gap.
 
 ### XMLHttpRequest recovery
 
 [Issue #138](https://github.com/coryj627/a11yquest/issues/138) · [Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Browser comparison and ZIP tests](../../../web/xhr.test.mjs) · [Author guide](../web-authoring.md#explore-a-new-site)
 
-**Decision.** Continue stopping on XMLHttpRequest (XHR). The browser can establish that it blocked a request and that a page callback ran. Neither proves that the page restored the data needed by a control. An asynchronous XHR with no handler also has no equivalent of an unhandled promise rejection. Keep the existing `fetch` rule separate. Its checks establish the observed steps in a limited view and cannot certify the completeness of unrelated data.
+**Decision in #138.** Stop on XMLHttpRequest (XHR) without independent evidence of the affected result. The later [#147 evaluation](#one-filter-after-a-denied-xmlhttprequest) covers one narrow case. The browser can establish that it blocked a request and that a page callback ran. Neither proves that the page restored the data needed by a control. An asynchronous XHR with no handler also has no equivalent of an unhandled promise rejection. Keep the existing `fetch` rule separate. Its checks establish the observed steps in a limited view and cannot certify the completeness of unrelated data.
 
 **Comparison.** On each offline synthetic page, hold the XHR while checking that the scoped checkbox is disabled. [Abort the request locally](https://playwright.dev/docs/api/class-route#route-abort) and require the [matching client-block failure](https://playwright.dev/docs/api/class-request#request-failure). Supply no response. In the comparison only, observe native listener dispatch through a [Chromium session](https://playwright.dev/docs/api/class-cdpsession). Use the same accessible target, input and checked-state checks as guest replay. Compare the visible results with the known contents of the synthetic list. That last check is an independent reference for this experiment. It is unavailable for a general checkbox instruction.
 
@@ -61,11 +61,36 @@ The [compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) uses i
 
 Both error cases received a trusted event, announced the same offline status and enabled the checkbox. One filtered the two rows down to the expected row. The other left both rows visible. The pair behaved the same way without debugger pauses. None of the cases raised a page exception or an unhandled promise rejection. Requiring an error callback would accept the broken filter and miss the working ready-state fallback. Reconsider continuation only with independent evidence of the affected result that can also be verified on replay.
 
-**Enforcement and verification.** The guest guard stops before forwarding an XHR, including during setup, on a later page and after a user action. The authoring receipt identifies same-origin XHR reads by type only. The author sees why the visit stopped and which step is unconfirmed. Earlier requests may already have reached the site. Do not attach a debugger to guest visits, export call frames, expose request addresses or introduce a second permission.
+**Enforcement and verification in #138.** The guest guard stopped before forwarding an XHR, including during setup, on a later page and after a user action. The authoring receipt identifies same-origin XHR reads by type only. The author sees why the visit stopped and which step is unconfirmed. Earlier requests may already have reached the site. Do not attach a debugger to guest visits, export call frames, expose request addresses or introduce a second permission.
 
 - Test handled and unhandled reads, a preceding blocked `fetch`, another origin, POST and cancellation while the initiating script is pending. Check host lookups, dispatch counts, spent grants and absence of a save. Verify the stop by keyboard and Guidepup Virtual at 320 CSS pixels.
 - Replay a saved link and checkbox from a freshly installed ZIP. Keep the exported contents identical while changing only the synthetic site. The original completed. Changing a blocked `fetch` to XHR at the same address, adding a handled XHR, requesting data on arrival or checking the box with an XHR stopped replay. An ineffective checkbox also failed verification with no network change.
 - Preserve earlier runner diagnostics and exact approved bytes. Seventeen previous variants matched and a prior saved approval with a blocked `fetch` reopened.
+
+### One filter after a denied XMLHttpRequest
+
+[Issue #147](https://github.com/coryj627/a11yquest/issues/147) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Shared guard](../../../skills/a11yquest-playwright/scripts/setup-fetch.mjs) · [Membership and replay tests](../../../web/filter-evidence.test.mjs)
+
+**Decision.** Keep every XHR off the network. A new interactive guest journey with exactly one requested filter on the opening page can continue provisionally after one locally denied XHR. For example, “Filter by Woodland” requires independent evidence of which trails remain. “Check the Woodland checkbox” can succeed on selection alone, so a setup XHR still stops that journey. An action on a later page cannot demonstrate that the opening page had the information it needed. Revisions, multi-action journeys and restricted visits gain no exception.
+
+1. Use the existing single guest decision, empty disposable context, main frame and landing origin. Apply the [setup checks](#blocked-background-reads) to one GET with a query. It counts against the shared limit of 64 attempts. Abort it before forwarding and verify the matching client-block failure. The setup window closes before observation. Reject another XHR, a repeated address across either request type, a later request, unsafe paths, authorization headers, unexpected methods, body, redirect, script errors and all other scope violations. Supply no response and suppress no errors.
+2. Establish the requested checkbox, a stable set of visible items and the exact matching subset **before** selecting. Use the [explicitly linked list](#visible-filter-results) or a [separately reviewed suggestion](ai-context.md#filter-suggestions-in-guest-authoring). The blocked request grants no permission to share. Only the browser can establish membership. Reject missing evidence before selection and any incorrect subset after selection. Keep the proposed meaning visible for author review.
+3. Show the limitation before the visit and again at review, run and export. The comparison covers only the items visible before selection. An incomplete starting list can produce an exact match. This establishes neither recovery of missing data nor the correctness of a catalogue. A successful callback, a checked box or the right count alone is insufficient.
+4. Bind policy version 1 to the authoring receipts. When an XHR was denied, identify its address digest within the complete denial set. Keep raw addresses, parameters, item identities and storage out of the handoff and ZIP. The handoff reports the total and the XHR count within it. Keep the ZIP private because addresses may be guessable from digests.
+5. For independently authorized replay, start empty, block the exact set and check which address was requested through XHR before acting. Require a fresh baseline and the exact matching result without AI. Preserve the stop on a new XHR for earlier approvals and plans that had no XHR.
+
+**Verification.** Use `node --test web/xhr.test.mjs web/filter-evidence.test.mjs web/provider.test.mjs web/browser.test.mjs`. Set `A11YQUEST_VERIFY_INSTALL=1` with dependencies cached for clean offline installs. The tests use synthetic documents and a controlled provider.
+
+| Observation | Outcome |
+|---|---|
+| Same denied request and handler, functioning or broken filter | The working filter completed. An unchanged list and a wrong subset of the right size stopped. |
+| Missing relationship or all items matching | Stopped before selection. |
+| Storage written on one guest visit | The next guest and independent ZIP started empty. |
+| Explicit list and suggested field, each replayed against a new catalogue | Both ZIPs completed with zero model calls. |
+| Seven changes to the explicitly linked example | The same ZIP stopped on removal, query drift, type substitution, exchanged types, unchanged results, wrong items or a request on selection. |
+| Keyboard and Guidepup Virtual at 320 CSS pixels with forced colors | The coverage limit was available at the existing visit, review, run and export decisions. |
+
+The [author-selected journey](#author-selected-case) includes navigation and ends with a checkbox instruction. The new rule leaves its first interruption in place. No new public visit, live AI request or independent author session was part of this evaluation.
 
 ### Visible filter results
 
@@ -100,7 +125,7 @@ For a final filter with no explicit checkbox relationship, [#145](https://github
 
 The first privacy check with titles in headings found them in private observations. After minimization, the same check found no such titles in the tested receipts, handoff, ZIP or run log. A second main heading inside an item still prevented destination verification.
 
-**Limit.** A catalogue that starts incomplete can still produce an exact subset of the visible items. The earlier [XHR comparison](#xmlhttprequest-recovery) has no independent field labels. The guest guard continues to block XHR and stop the visit. This evaluation involved synthetic sites only. It establishes neither recovery of missing data nor independent completion of the [author-selected case](#author-selected-case).
+**Limit.** A catalogue that starts incomplete can still produce an exact subset of the visible items. The earlier [XHR comparison](#xmlhttprequest-recovery) has no independent field labels. The [single-filter rule](#one-filter-after-a-denied-xmlhttprequest) still stops that example. This evaluation involved synthetic sites only. It establishes neither recovery of missing data nor independent completion of the [author-selected case](#author-selected-case).
 
 ### Disposable guest storage
 

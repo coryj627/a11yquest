@@ -149,6 +149,10 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
 /* author */      if (kind === 'xhr') resource = kind;
+/* xhr */      if (kind === 'xhr' && parsed.search) {
+/* xhr */        requireScope(++attempts <= 64, 'limit', resource);
+/* xhr */        return await background.withhold(route, parsed);
+/* xhr */      }
 /* fetch */      if (kind === 'fetch' && parsed.search) {
 /* fetch */        requireScope(++attempts <= 64, 'limit', resource);
 /* fetch */        return await background.withhold(route, parsed);

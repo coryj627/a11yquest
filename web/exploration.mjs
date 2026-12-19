@@ -62,6 +62,9 @@ export function exploration(root, { address, open, environment, simulateCart, in
     let authority;
     const soleHeading = permitsSoleHeading(route, environment);
     const [only] = route.actions;
+    // A later page or an unrelated action cannot establish the effect of
+    // missing data on this page. Never infer filtering from selection alone.
+    if (interactive && !revision && route.actions.length === 1 && only.requireFilter) mode.xhrPolicy = 1;
     // Only an in-process evaluation fixture may supply a screened mapping.
     // No client request, model reply or stored journey can turn this on.
     const trial = interactive && !revision && route.tasks.length === 1 && route.actions.length === 1 &&
@@ -96,6 +99,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     const view = () => structuredClone({ id, environment, url, ...mode, ...(interactive && { redirect: wwwStart(url) }), until, limits, browserMs, commands,
       tasks: route.tasks, forbid: route.forbid, stop: route.stop, confirmed: steps, answers,
       ...(interactive && revision?.listSource && { previousItem: revision.listSource.within.name }),
+      ...(counts.withheldXHR && { withheldXHR: counts.withheldXHR, withheldFetches: counts.withheldFetches }),
       remaining: route.actions.slice(cursor), ...pending.display });
     function offer(display, decision, filter) {
       pending = { display: { ...display, token: randomUUID() }, decision, filter };
@@ -136,6 +140,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       try {
         if (commands) record('finished', interactive && !interrupted
           ? { ...result, styles: browser.guard.styles.pins, scripts: browser.guard.scripts.pins,
+              ...(result.withheldXHR && { xhrDigest: browser.guard.background.xhrDigest }),
               ...(result.withheldFetches && { fetchDigests: browser.guard.background.digests }) } : result);
       } catch {
         result.receiptMissing = true;
@@ -254,7 +259,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           mkdirSync(folder, { mode: 0o700 });
           record('started', { permission, ...mode, environment, url, route, limits, until, edit, interpretation });
           commands++;
-          browser = await open(url, counts, signal, interactive, landing, styles);
+          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;

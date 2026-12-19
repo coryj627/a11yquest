@@ -204,6 +204,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* prepared */    await restrictRequests(page, origin, run);
 /* classic *//* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
 /* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
+/* xhr */    guard.background.forFilter(plan.xhrDigest);
 /* styles */    guard.styles.expect(plan.styles);
 /* scripts */    guard.scripts.expect(plan.scripts);
     stage = 'starting state';

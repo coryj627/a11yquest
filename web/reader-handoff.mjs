@@ -50,6 +50,7 @@ export function readerHandoff(record, evidence, supplied) {
   const body = { format: 1, journey: plan.journey, environment: plan.environment,
     start: plan.start, landing: plan.landing, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',
     ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),
+    ...(plan.xhrDigest && { withheldXHR: 1 }),
     ...(plan.fetchDigests && { withheldFetches: plan.fetchDigests.length }),
     ...(plan.withheldStyles && { withheldStyles: plan.withheldStyles }),
     assumptions: reviewed.draft.assumptions, readerOutput: 'unmeasured', readerPosition: 'unmeasured',

@@ -30,7 +30,7 @@ export function stylesheetInventory(rules = []) {
   return entries;
 }
 
-export async function openGuest(url, counts, signal, interactive = false, landing, styles) {
+export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -43,6 +43,7 @@ export async function openGuest(url, counts, signal, interactive = false, landin
     const guard = interactive ? await protectInteractive(page, url, counts, signal, landing)
       : await protectGuest(page, url, counts, restrictRequests, signal);
     if (interactive && styles) guard.styles.configure(styles);
+    if (interactive && xhrPolicy === 1) guard.background.forFilter();
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
     if (interactive) await guard.background.ready();
