@@ -204,6 +204,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* classic *//* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
 /* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
 /* styles */    guard.styles.expect(plan.styles);
+/* scripts */    guard.scripts.expect(plan.scripts);
     stage = 'starting state';
     const context = page.context();
     if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();

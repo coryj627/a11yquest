@@ -35,11 +35,13 @@ export function transport(mock) {
       state.onRequest?.();
       if (state.hold) return state.hold();
       const css = state.styles?.[options.path];
+      const script = state.scripts?.[options.path];
       const document = options.path === '/article' ? state.article ?? '<h1>Article</h1>' : state.body;
-      const res = Readable.from([Buffer.from(css ?? document)]);
+      const res = Readable.from([Buffer.from(script?.body ?? css ?? document)]);
       res.complete = true;
-      res.statusCode = state.status;
-      res.headers = { 'content-type': css === undefined ? 'text/html' : 'text/css', ...state.headers };
+      res.statusCode = script?.status ?? state.status;
+      res.headers = { 'content-type': css === undefined ? 'text/html' : 'text/css', ...state.headers, ...script?.headers };
+      if (script?.distinct) res.headersDistinct = { 'content-type': script.distinct };
       respond(res);
     };
     queueMicrotask(() => {
@@ -53,7 +55,7 @@ export function transport(mock) {
 
 // Supply synthetic DNS and HTTPS only in the isolated Playwright worker.
 // Leave the exported script, grant and launcher unchanged.
-export function simulateDocuments(dir, body, article, block = false, styles = {}) {
+export function simulateDocuments(dir, body, article, block = false, styles = {}, scripts = {}) {
   const transportURL = new URL(import.meta.url);
   writeFileSync(join(dir, 'playwright.config.mjs'), [
     "import { mock } from 'node:test';",
@@ -61,6 +63,7 @@ export function simulateDocuments(dir, body, article, block = false, styles = {}
     'const state = transport(mock);',
     'state.body = ' + JSON.stringify(body) + ';',
     'state.styles = ' + JSON.stringify(styles) + ';',
+    'state.scripts = ' + JSON.stringify(scripts) + ';',
     'state.article = ' + JSON.stringify(article) + ';',
     block ? "state.onRequest = () => { state.answers = ['127.0.0.1']; };" : '',
     'export default {};',

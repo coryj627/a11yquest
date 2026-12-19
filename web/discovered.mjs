@@ -43,6 +43,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const { url, environment, route } = start;
   const interactive = source.interactive === true;
   assert.equal(start.interactive, source.interactive);
+  assert.equal(start.scriptPolicy, source.scriptPolicy);
+  if (source.scriptPolicy !== undefined) assert(interactive && source.scriptPolicy === 1 && source.stylePolicy);
   assert.equal(start.stylePolicy, source.stylePolicy);
   if (source.stylePolicy !== undefined) assert(interactive && [1, 2].includes(source.stylePolicy));
   if (interactive) assert(environment === 'Public' && start.permission);
@@ -63,6 +65,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert(!route.problem && !capability(route, environment, simulateCart, interactive));
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
+  assert.equal(finish.scriptPolicy, source.scriptPolicy);
+  assert.equal(Array.isArray(finish.scripts), source.scriptPolicy === 1);
   assert.equal(finish.stylePolicy, source.stylePolicy);
   assert.equal(Array.isArray(finish.styles), Boolean(source.stylePolicy));
   if (finish.withheldStyles !== undefined) {
@@ -187,10 +191,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   }
   return { source, draft, observations, checks, ...(interactive && { landing }),
     ...(finish.withheldStyles && { withheldStyles: finish.withheldStyles }),
+    ...(source.scriptPolicy && { scripts: finish.scripts }),
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles, withheldStyles }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -198,6 +203,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
     : reviewed.draft.environment === 'Public'
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
+  if (source.scriptPolicy) plan.scripts = scripts;
   if (source.stylePolicy) plan.styles = styles;
   if (source.stylePolicy === 2) plan.stylePolicy = 2;
   if (withheldStyles) plan.withheldStyles = withheldStyles;

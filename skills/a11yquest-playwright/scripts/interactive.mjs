@@ -1,6 +1,7 @@
 import { destination, documentBytes, publicAddress } from './public-guest.mjs';
 import { stylesheetPolicy } from './static-styles.mjs';
 import { operatorStyle } from './operator-style.mjs';
+import { legacyScript, scriptChecks } from './script-media.mjs';
 import { consequential } from './consequential.mjs';
 
 // Also embedded in the standalone script. The browser stays offline. Only
@@ -45,6 +46,9 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     }
   }
 /* styles */  const styles = stylesheetPolicy(page, stopped, requireScope);
+/* scripts */  const scripts = scriptChecks(requireScope, counts);
+/* scripts */  page.on('pageerror', () => outside('scriptError', 'script'));
+/* scripts */  page.on('requestfailed', request => { if (request.resourceType() === 'script') outside('scriptError', 'script'); });
   signal?.throwIfAborted();
   signal?.addEventListener('abort', stop, { once: true });
   page.once('close', stop);
@@ -61,6 +65,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     addEventListener('securitypolicyviolation', event => {
       if (!['img-src', 'font-src', 'media-src', 'style-src-attr'].includes(event.effectiveDirective)) block();
     });
+/* scripts */    addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) block(); }, true);
     addEventListener('submit', event => { event.preventDefault(); block(); }, true);
     HTMLFormElement.prototype.submit = HTMLFormElement.prototype.requestSubmit = block;
     window.open = () => { block(); return null; };
@@ -95,6 +100,11 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         script: /^(?:text|application)\/(?:javascript|ecmascript)(?:\s*;\s*charset=utf-8)?$/i,
         stylesheet: /^text\/css(?:\s*;\s*charset=utf-8)?$/i,
       };
+/* scripts */      if (kind === 'script') {
+/* scripts */        const fields = response.headersDistinct?.['content-type'];
+/* scripts */        requireScope(typeof type === 'string' && (!fields || fields.length === 1), 'response', kind);
+/* scripts */        if (!types.script.test(type)) types.script = legacyScript;
+/* scripts */      }
       requireScope(statusCode === 200 && !headers.location && types[kind].test(type), 'response');
       const parts = [];
       let size = 0;
@@ -160,8 +170,11 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         requireScope((kind === 'script' && /\.m?js$/i.test(target.pathname)) ||
           (kind === 'stylesheet' && /\.css$/i.test(target.pathname)), 'type', resource);
       }
+/* scripts */      const verifyScript = kind === 'script' && scripts.request(target);
       response ??= await read(target, kind);
       stopped.throwIfAborted();
+/* scripts */      if (kind === 'document') scripts.document();
+/* scripts */      if (verifyScript) verifyScript(response);
 /* styles */      if (kind === 'document') styles.document(target.href, response.body);
       await route.fulfill({ status: 200, ...response });
     } catch { outside('unverified', resource); }
@@ -188,8 +201,10 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     confirm() {
       stopped.throwIfAborted();
       requireScope(!pending && expected && page.url() === expected);
+/* scripts */      scripts.confirm();
 /* styles */      styles.confirm();
     },
+/* scripts */    scripts,
 /* styles */    styles,
     stop,
   };
