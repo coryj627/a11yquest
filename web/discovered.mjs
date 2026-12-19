@@ -65,6 +65,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
   assert.equal(finish.stylePolicy, source.stylePolicy);
   assert.equal(Array.isArray(finish.styles), Boolean(source.stylePolicy));
+  if (finish.withheldStyles !== undefined) {
+    assert(source.stylePolicy === 1 && Number.isInteger(finish.withheldStyles) && finish.withheldStyles > 0);
+    assert.equal(finish.styles.flatMap(Object.values).filter(v => v === 'withheld').length, finish.withheldStyles);
+    assert(finish.requests + finish.withheldStyles <= 64);
+  }
   assert.deepEqual(finish.tasks, tasks);
   assert.deepEqual(finish.forbid, forbid);
   assert.equal(finish.stop, route.stop);
@@ -181,10 +186,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       ...original.tasks.map(line => 'Original wording — ' + line)];
   }
   return { source, draft, observations, checks, ...(interactive && { landing }),
+    ...(finish.withheldStyles && { withheldStyles: finish.withheldStyles }),
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, withheldStyles }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -194,6 +200,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   assert.equal(plan.steps.length, checks.length);
   if (source.stylePolicy) plan.styles = styles;
   if (source.stylePolicy === 2) plan.stylePolicy = 2;
+  if (withheldStyles) plan.withheldStyles = withheldStyles;
   if (source.interactive) plan.steps.forEach((step, i) => assert.equal(step.input, checks[i].input));
   return { ...plan, discovered: 1, steps: plan.steps.map((step, i) => ({ ...step, ...checks[i] })) };
 }

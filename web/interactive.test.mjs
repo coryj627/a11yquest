@@ -268,7 +268,7 @@ test('screened resource stops distinguish a different site, a query and an unrec
   const { net, explore } = setup(t);
   for (const [url, reason] of [
     ['https://other.example.org/hidden-name.css', 'origin'], ['/hidden-name.css?private=yes', 'query'],
-    ['/hidden-name', 'type'], ['/hidden-name?v=1', 'stylePath'],
+    ['/hidden-name', 'type'], ['/hidden-name.bin?v=1', 'stylePath'],
   ]) {
     net.body = '<link rel="stylesheet" href="' + url + '">' + body;
     net.requests.length = 0;
@@ -279,6 +279,13 @@ test('screened resource stops distinguish a different site, a query and an unrec
     assert.deepEqual(net.requests, ['/']);
     assert.doesNotMatch(JSON.stringify(result), /hidden-name|private=yes/);
   }
+  net.requests.length = 0;
+  net.body = '<link rel="stylesheet" href="/hidden-name?v=1">' + body;
+  const limited = await explore();
+  assert.equal(limited.status, 'complete');
+  assert.equal(limited.withheldStyles, 1);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.doesNotMatch(JSON.stringify(limited), /hidden-name/);
 });
 
 test('a fresh revision grant keeps the original list boundary and rejects a different list', async t => {
@@ -650,7 +657,7 @@ test('an operator rule cannot authorize another origin, a new parameter or a scr
   const dynamic = '<script>document.head.append(Object.assign(document.createElement("link"),' +
     '{rel:"stylesheet",href:"' + theme + '"}))</script>';
   for (const html of [
-    linkedTheme.replace('dark', 'light'), linkedTheme.replace('dark', 'dark&token=canary'),
+    omitted, linkedTheme.replace('dark', 'light'), linkedTheme.replace('dark', 'dark&token=canary'),
     linkedTheme.replace('dark', 'dark&theme=dark'), linkedTheme.replace('theme=', 'unknown='),
     linkedTheme.replace('dark', '%64ark'), linkedTheme.replace('/assets/', '/static/'),
     linkedTheme.replace(theme, 'https://another.example.org' + theme), dynamic,
@@ -708,4 +715,137 @@ test('a new page needs its own static declaration even when both kinds of styles
   const stopped = await explore(task);
   assert.equal(stopped.boundary, 'styleSource');
   assert.deepEqual(net.requests, ['/', theme, '/article']);
+});
+
+const omittedPath = '/assets/palette?scheme=canary';
+const omitted = '<link rel="stylesheet" href="' + omittedPath + '">';
+
+test('a declared unsupported stylesheet stays unsent through a verified journey and clean ZIP replay', async t => {
+  const { app, net, preview, allow, root } = setup(t);
+  net.body = omitted + body;
+  net.styles = { [omittedPath]: '*{display:none}' };
+  const visit = await preview();
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', result.boundary);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.equal(result.blockedRequests, 0);
+  assert.equal(result.withheldStyles, 1);
+  assert.deepEqual(result.confirmed.map(s => s.check), ['focus', 'destination', 'disclosure', 'disclosure', 'checked']);
+  await assert.rejects(allow(visit));
+  const saved = await app('approve', { token: result.approve });
+  assert.equal(saved.withheldStyles, 1);
+  const offline = workspace(root);
+  const exported = await offline('export', saved);
+  assert.equal(exported.withheldStyles, 1);
+  assert.equal(offline.handoff(saved.key).withheldStyles, 1);
+  const { cwd, contents } = await extract(t, offline, exported);
+  assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /without loading/);
+  assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), /inventory\?|styles\.listed|\/\* omit/);
+  const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  const pin = hash('sha256', new URL(omittedPath, start).href);
+  assert.deepEqual(record.plan.styles, [{ [pin]: 'withheld' }, {}]);
+  const { withheldStyles, ...previous } = record.plan;
+  assert.equal(withheldStyles, 1);
+  assert.throws(() => render(previous));
+  for (const count of [0, -1, 1.1, 2, 65, '1']) assert.throws(() => render({ ...previous, withheldStyles: count }));
+  assert.throws(() => render({ ...record.plan, stylePolicy: 2 }));
+  for (const value of [result, saved, exported.inventory, record, offline.handoff(saved.key), contents.toString()]) {
+    assert.doesNotMatch(JSON.stringify(value), /canary|assets\/palette/);
+  }
+  simulateDocuments(cwd, net.body, article, false, net.styles);
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.requests, 2);
+  assert.equal(replay.withheldStyles, 1);
+  assert.doesNotMatch(JSON.stringify(replay), /canary|assets\/palette/);
+  for (const [name, first, second, expected, sent] of [
+    ['removed', body, article, 0, 1],
+    ['changed', net.body.replace('canary', 'other'), article, 0, 1],
+    ['added', net.body + omitted.replace('canary', 'other'), article, 0, 1],
+    ['moved', body, omitted + article, 0, 1],
+    ['repeated', net.body, omitted + article, 1, 2],
+    ['scope', net.body.replace('Primary', 'Secondary'), article, 0, 1],
+    ['effect', net.body, article.replace('type="checkbox"', 'type="checkbox" onclick="return false"'), 4, 2],
+  ]) {
+    const dir = join(root, name);
+    mkdirSync(dir, { mode: 0o700 });
+    simulateDocuments(dir, first, second, false, net.styles);
+    const failure = await run(record, 'browser', dir);
+    assert.equal(failure.outcome, 'indeterminate', name);
+    assert.equal(failure.confirmed, expected, name);
+    const runs = join(dir, 'runs');
+    const log = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(f => f.endsWith('.json')))));
+    assert.equal(log.requests, sent, name);
+    assert.doesNotMatch(JSON.stringify(log), /canary|assets\/palette/);
+  }
+});
+
+test('withholding never supplies a missing control, resolves ambiguity or substitutes an effect', async t => {
+  const { net, explore } = setup(t);
+  net.styles = { [omittedPath]: showMap };
+  for (const [html, reason] of [
+    [map, 'missing'],
+    [map + map + '<style>' + showMap + '</style>', 'indistinguishable'],
+    ['<label><input type="checkbox" onclick="return false">Campsites</label>', 'unconfirmed'],
+  ]) {
+    net.body = omitted + html;
+    net.requests.length = 0;
+    const result = await explore(checkMap);
+    assert.equal(result.reason, reason);
+    assert.equal(result.withheldStyles, 1);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests, ['/']);
+  }
+});
+
+test('a withheld stylesheet cannot excuse another boundary or a late or undeclared request', async t => {
+  const { net, explore } = setup(t);
+  const dynamic = 'document.head.append(Object.assign(document.createElement("link"),' +
+    '{rel:"stylesheet",href:"' + omittedPath + '"}))';
+  const visible = '<label><input type="checkbox">Campsites</label>';
+  for (const html of [
+    '<script>' + dynamic + '</script>',
+    '<noscript>' + omitted + '</noscript><script>' + dynamic + '</script>',
+    '<style>@import "' + omittedPath + '";</style>',
+    omitted.replace(omittedPath, 'https://other.example.org' + omittedPath),
+    omitted.replace('/assets/', '/checkout/'), omitted.replace('/assets/', '/login/'),
+    omitted + '<script src="/data?mode=canary"></script>',
+    omitted + '<script>fetch("' + omittedPath + '")</script>',
+    omitted + '<script>location.href="' + omittedPath + '"</script>',
+    '<script>document.addEventListener("input", () => ' + dynamic + ')</script>',
+  ]) {
+    net.requests.length = 0;
+    net.body = html + visible;
+    const outcome = await explore(checkMap);
+    assert.equal(outcome.reason, 'boundary', html);
+    assert.equal(outcome.approve, undefined);
+    assert.deepEqual(net.requests, ['/'], html);
+    assert.doesNotMatch(JSON.stringify(outcome), /canary|assets\/palette/);
+  }
+  net.requests.length = 0;
+  net.body = Array.from({ length: 64 }, (_, i) => omitted.replace('canary', 'color' + i)).join('') + visible;
+  assert.equal((await explore(checkMap)).boundary, 'limit');
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('withholding preserves the verified CSS requirement and isolates omissions by document', async t => {
+  const { app, net, explore } = setup(t);
+  const other = omitted.replace('canary', 'other');
+  net.body = omitted + '<a href="/article">Valley</a>';
+  net.article = '<h1>Valley</h1>' + map + stylesheet + other;
+  net.styles = { [cssPath]: showMap };
+  const result = await explore('Follow Valley, then check the Campsites checkbox');
+  assert.equal(result.status, 'complete', result.boundary);
+  assert.equal(result.withheldStyles, 2);
+  assert.deepEqual(net.requests, ['/', '/article', cssPath]);
+  const saved = await app('approve', { token: result.approve });
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, net.body, net.article, false, net.styles);
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.withheldStyles, 2);
+  assert.equal(replay.requests, 3);
+  net.onRequest = () => { net.headers = net.requests.at(-1) === cssPath ? { 'content-type': 'text/html' } : {}; };
+  assert.equal((await explore('Follow Valley, then check the Campsites checkbox')).boundary, 'response');
 });

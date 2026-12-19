@@ -65,6 +65,24 @@ export function stylesheetPolicy(page, signal, requireScope) {
       check(!expected || current.reviewed);
       pins.push(files);
     },
+/* omit */
+    // Never silently downgrade a configured resource or an approved fetch.
+    // A withheld address can only be blocked again on this same document.
+    async withhold(input) {
+      const doc = current;
+/* rules */      check(!inventory?.size, 'stylePath');
+      check(doc && !doc.sealed, 'styleSource');
+      const key = hash('sha256', input);
+      check(!doc.reviewed || doc.reviewed[key] === 'withheld');
+      check(!Object.hasOwn(doc.files, key), 'styleSource');
+      doc.files[key] = 'withheld';
+      doc.pending++;
+      doc.links ??= declaredStyles(page, doc, signal);
+      check((await doc.links).delete(input), 'styleSource');
+      signal.throwIfAborted();
+      doc.pending--;
+    },
+/* end omit */
     async authorize(input) {
       const url = versionedStyle(input) || listed(input);
       const doc = current;
@@ -72,6 +90,9 @@ export function stylesheetPolicy(page, signal, requireScope) {
       check(doc && !doc.sealed, 'styleSource');
       const key = hash('sha256', input);
       check(!doc.reviewed || Object.hasOwn(doc.reviewed, key));
+/* omit */
+      check(doc.reviewed?.[key] !== 'withheld');
+/* end omit */
       check(!Object.hasOwn(doc.files, key), 'query');
       doc.files[key] = null;
       doc.pending++;
