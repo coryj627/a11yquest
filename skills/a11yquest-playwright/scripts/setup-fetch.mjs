@@ -1,3 +1,4 @@
+import { diagnosePath } from './path-diagnostic.mjs';
 import { hash } from 'node:crypto';
 import { publicAddress } from './public-guest.mjs';
 
@@ -24,8 +25,10 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
       requireScope(!closed, 'fetchLate', 'request');
       requireScope(!request.isNavigationRequest() && !request.postDataBuffer() &&
         !Object.hasOwn(request.headers(), 'authorization') && request.url().length <= 2048, 'query', 'request');
+/* author */      diagnosePath(counts, requireScope, request.resourceType(), url, request, () => {
       const target = publicAddress(url.origin + url.pathname);
       requireScope(target.href + url.search === request.url() && !unsafeGuestAction(target.pathname), 'path', 'request');
+/* author */      });
       const key = hash('sha256', request.url());
       requireScope(!denials.has(key), 'fetchRepeated', 'request');
 /* xhr */      if (xhr) {

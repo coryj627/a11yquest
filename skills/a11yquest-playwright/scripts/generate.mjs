@@ -235,9 +235,10 @@ export function render(plan) {
     if (!styles) guest = guest.replace('url.pathname + url.search', 'url.pathname')
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
-      const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/^import .+\n/gm, '');
+      const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8')
+        .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
-      let guard = withFetch(withStorage(embed('interactive.mjs'))).replace(/^\/\* author \*\/.*\n/gm, '');
+      let guard = withFetch(withStorage(embed('interactive.mjs')));
       // Only a new visit can authorize the landing origin in its disposable context.
       if (!storage) {
         guard = guard.replace("sandbox allow-scripts allow-same-origin; worker-src 'none';", 'sandbox allow-scripts;');

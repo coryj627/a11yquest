@@ -3,6 +3,7 @@ import { stylesheetPolicy } from './static-styles.mjs';
 import { operatorStyle } from './operator-style.mjs';
 import { legacyScript, scriptChecks } from './script-media.mjs';
 import { setupFetch } from './setup-fetch.mjs';
+import { diagnosePath } from './path-diagnostic.mjs';
 import { consequential } from './consequential.mjs';
 
 // Also embedded in the standalone script. The browser stays offline. Only
@@ -36,6 +37,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     if (!stopped.aborted) {
       counts.blockedRequests++;
       counts.boundary = category;
+/* author */      if (category === 'path') counts.pathRule ??= 'publicAddress';
       if (resource) counts.resource = resource;
     }
     stop();
@@ -86,7 +88,9 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   async function read(url, kind, initial = false) {
     stopped.throwIfAborted();
     requireScope(++attempts <= 64, 'limit', kind);
+/* author */    diagnosePath(counts, requireScope, kind, url, null, () => {
     requireScope(!unsafeGuestAction(url.pathname), 'path', kind);
+/* author */    });
     if (!pins.has(url.hostname)) pins.set(url.hostname, destination(url.hostname));
     const addresses = await pins.get(url.hostname);
     stopped.throwIfAborted();
@@ -148,7 +152,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         !request.redirectedFrom(), 'request', resource);
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
-/* author */      if (kind === 'xhr') resource = kind;
+/* author */      if (kind === 'xhr' || kind === 'fetch') resource = kind;
 /* xhr */      if (kind === 'xhr' && parsed.search) {
 /* xhr */        requireScope(++attempts <= 64, 'limit', resource);
 /* xhr */        return await background.withhold(route, parsed);
@@ -161,8 +165,10 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* omit */
         if (/\/[a-z0-9_-]+$/i.test(parsed.pathname) && !operatorStyle(parsed.href)) {
           requireScope(++attempts <= 64, 'limit', resource);
+/* author */          diagnosePath(counts, requireScope, resource, parsed, request, () => {
           const base = publicAddress(parsed.origin + parsed.pathname);
           requireScope(base.href + parsed.search === request.url() && !unsafeGuestAction(base.pathname), 'path', resource);
+/* author */          });
           await styles.withhold(request.url());
           counts.withheldStyles = (counts.withheldStyles ?? 0) + 1;
           return await route.abort('blockedbyclient');

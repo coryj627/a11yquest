@@ -969,10 +969,12 @@ test('one menu ZIP repeats the blocked request, newly exposed link and exact arr
     assert.doesNotMatch(JSON.stringify(data), privateMenu);
   }
   assert.doesNotMatch(contents.toString(), privateMenu);
+  assert.doesNotMatch(contents.toString(), /diagnosePath|pathRule|path-diagnostic/);
   t.diagnostic('Five actions. Guest ' + result.browserMs + ' ms. Fresh ZIP ' + pass.elapsedMs + ' ms.');
   for (const [change, home, destination, sent, verified] of [
     ['missing XHR', body, article, 1, 0],
     ['changed XHR', menuStart.replace('language=', 'region='), menuArticle, 1, 0],
+    ['protected shopping path', menuStart.replace('/menu-data-marker', '/bag/menu-data-marker'), menuArticle, 1, 0],
     ['different request type', body + '<script>fetch("' + menuAddress + '").catch(()=>{})</script>', article, 1, 0],
     ['already open', alreadyOpen + menuLoad(), article, 1, 0],
     ['inert opener', menuStart.replace('onfocus', 'onclick'), menuArticle, 1, 0],
@@ -995,6 +997,7 @@ test('one menu ZIP repeats the blocked request, newly exposed link and exact arr
     assert.equal(log.unassisted.confirmed.length, verified, change);
     assert.equal(log.modelCalls, 0);
     assert.doesNotMatch(JSON.stringify(log), privateMenu);
+    assert.doesNotMatch(JSON.stringify(log), /shoppingBag|pathRule/);
   }
 });
 
@@ -1100,4 +1103,68 @@ test('other denied setup fetches do not excuse an incorrect menu destination', a
   assert.equal(rejected.confirmed.length, 1);
   assert(!rejected.approve);
   assert.deepEqual(net.requests, ['/', '/article', '/', '/article']);
+});
+
+test('the first path stop reports only the failed check and request type, never the address', async t => {
+  const { app, net, root, preview, allow } = setup(t);
+  const fetch = path => '<script>fetch("' + path + '").catch(()=>{})</script>';
+  const script = path => '<script src="' + path + '"></script>';
+  const style = path => '<link rel="stylesheet" href="' + path + '">';
+  for (const [html, resource, rule] of [
+    [menuLoad('/private-marker/basket/info?view=hidden-marker'), 'xhr', 'shoppingBag'],
+    [menuLoad('/private-marker/a-BAG.info?view=hidden-marker'), 'xhr', 'shoppingBag'],
+    [fetch('/private-marker/Cart-summary?x=hidden-marker'), 'fetch', 'shoppingBag'],
+    [menuLoad('/private-marker/account?x=hidden-marker'), 'xhr', 'accountAccess'],
+    [fetch('/private-marker/submit?x=hidden-marker'), 'fetch', 'consequential'],
+    [menuLoad('/private-marker/session?x=hidden-marker'), 'xhr', 'publicAddress'],
+    [fetch('/private-marker//assets?x=hidden-marker'), 'fetch', 'publicAddress'],
+    [script('/private-marker/login.js'), 'script', 'publicAddress'],
+    [script('/private-marker/subscribe.js'), 'script', 'consequential'],
+    [style('/private-marker/checkout.css'), 'stylesheet', 'guestAction'],
+    [style('/private-marker/cart?x=hidden-marker'), 'stylesheet', 'shoppingBag'],
+    [style('/private-marker/logout?x=hidden-marker'), 'stylesheet', 'publicAddress'],
+  ]) {
+    net.body = body + html;
+    net.requests.length = net.lookups.length = 0;
+    const choice = await preview();
+    const result = await allow(choice);
+    assert.equal(result.reason, 'boundary', html);
+    assert.equal(result.boundary, 'path', html);
+    assert.equal(result.resource, resource, html);
+    assert.equal(result.pathRule, rule, html);
+    assert.equal(result.blockedRequests, 1);
+    assert.equal(result.commands, 1);
+    assert.deepEqual(result.confirmed, []);
+    assert(!result.approve);
+    assert.deepEqual(net.requests, ['/']);
+    assert.equal(net.lookups.length, 2);
+    await assert.rejects(allow(choice));
+    assert.doesNotMatch(JSON.stringify(result), /private-marker|hidden-marker|basket|Cart-summary/);
+  }
+  assert.deepEqual((await app('home')).saved, []);
+  for (const file of readdirSync(root, { recursive: true }).filter(name => name.endsWith('.json'))) {
+    assert.doesNotMatch(readFileSync(join(root, file), 'utf8'), /private-marker|hidden-marker|basket|Cart-summary/);
+  }
+});
+
+test('a protected setup request leaves no guest state or diagnostic on the next visit', async t => {
+  const { net, explore } = setup(t);
+  net.body = body + `<script>
+    sessionStorage.setItem('private-marker','first');
+    localStorage.setItem('private-marker','first');
+    document.cookie = 'private-marker=first';
+  </script>` + menuLoad('/bag?view=hidden-marker');
+  const first = await explore();
+  assert.equal(first.pathRule, 'shoppingBag');
+  assert.deepEqual(net.requests, ['/']);
+  // A similar word in the path and protected words in the query alone
+  // do not make this second, locally withheld request a protected action.
+  net.body = menuStart.replace(menuAddress, '/baggage?view=cart');
+  net.article = menuArticle;
+  const second = await explore();
+  assert.equal(second.status, 'complete', second.reason);
+  assert.equal(second.withheldXHR, 1);
+  assert.equal(second.pathRule, undefined);
+  assert.equal(second.boundary, undefined);
+  assert.deepEqual(net.requests, ['/', '/', '/article']);
 });

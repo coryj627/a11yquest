@@ -14,7 +14,7 @@ New public journeys default to a fresh interactive Chromium browser. An operator
 
 - The starting document may return one 301, 302, 307 or 308 to the displayed HTTPS address with `www.` added and the exact same path. No alias is offered for a host already starting with `www.`. A later document needs an exact same-origin link on the landing site, armed for that dispatch only. No other redirects or page changes are allowed. Replay must reach the original landing address.
 - A sandboxed document can run inline scripts, use inline styles and keep [temporary data for this visit](#disposable-guest-storage). Scripts require same-origin `.js` or `.mjs` files and an [accepted JavaScript media type](#javascript-media-types). Styles require same-origin `.css` files or an exact [operator-reviewed stylesheet](#operator-reviewed-stylesheets). All require matching response types. Only [verified stylesheet versions](#verified-stylesheet-versions) and the reviewed display settings below may carry parameters. Credentials, form submissions, API calls, sockets, downloads, workers, popups and child frames remain blocked. During initial setup, some [blocked background reads](#blocked-background-reads) can fail locally without ending the visit. The content policy suppresses images, media and fonts. The browser can also [withhold an unsupported stylesheet](#withheld-stylesheets) without sending a request. Layout and available controls can differ from an ordinary browser.
-- A visit has 30 seconds of browser work, up to 64 commands including the start, two uses of the same action, 64 resource and document requests combined, 2 MiB per response and 12 MiB total. There is no automatic retry. A stop records a category and, where available, the resource type. It excludes resource addresses, request bodies and console messages.
+- A visit has 30 seconds of browser work, up to 64 commands including the start, two uses of the same action, 64 resource and document requests combined, 2 MiB per response and 12 MiB total. There is no automatic retry. A stop records a category and, where available, the resource type and [failed path check](#request-path-diagnostics). It excludes resource addresses, request bodies and console messages.
 
 **Rendered evidence.** The [observer](../../../web/observations.mjs) checks matching accessible names and roles in the rendered tree and retains the ancestor roles and names. A top navigation request needs a navigation landmark outside the main, complementary and footer landmarks. A requested section must be a named ancestor. Visual proximity to a heading alone is insufficient. Only a unique match can proceed. The [same action checks](../../../skills/a11yquest-playwright/scripts/interactive-actions.mjs) run during exploration and in the exported script.
 
@@ -27,6 +27,30 @@ New public journeys default to a fresh interactive Chromium browser. An operator
 | Check or uncheck | An enabled native checkbox starting in the opposite state. The browser's checked role, native state and a follow-up read must agree. An indeterminate state or a click that resets the control stops the visit. |
 
 The [compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) uses interactive guest policy 2 only after reconstruction from the completed receipts. Replay needs its own single-use grant bound to the generated script. A saved journey grants no access. The original document-only guest policy 1 and prepared scripts keep their existing bytes.
+
+### Request path diagnostics
+
+[Issue #151](https://github.com/coryj627/a11yquest/issues/151) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Diagnostic](../../../skills/a11yquest-playwright/scripts/path-diagnostic.mjs) · [Browser and ZIP tests](../../../web/interactive.test.mjs)
+
+**Decision.** Keep every existing path restriction. Playwright supplies the request type, but a browser failure alone cannot identify which local rule rejected it. During interactive authoring, record the first failed check alongside the resource type. In particular, distinguish a same-site Fetch request from an XMLHttpRequest (XHR) in the local receipt. Show a plain explanation and the first unconfirmed instruction. Do not infer an attempted transaction, user intent or a site defect.
+
+| Receipt value | What the browser established |
+|---|---|
+| `publicAddress` | The address or its base failed the public address checks. |
+| `exactAddress` | The checked base and query did not reproduce the exact request address. |
+| `consequential` | The path matched the existing rule for consequential actions. |
+| `shoppingBag` | The protected path contained a shopping bag, cart or basket term. |
+| `accountAccess` | The protected path contained an account or sign-in term. |
+| `guestAction` | Another protected guest action matched. |
+
+The guard checks the public address first. For parameterized background reads and withheld styles it checks exact reconstruction before the action restriction. Only after rejection can the diagnostic classify a protected path. It ignores words in the query. No matched text, request address, query, header, body or browser storage enters the diagnostic. A denied path stops the entire visit before dispatch. It cannot count as a successfully withheld request or as evidence of recovery. Earlier permitted requests may have reached the site.
+
+**Verification.** Run `node --test web/interactive.test.mjs web/setup-fetch.test.mjs web/xhr.test.mjs web/browser.test.mjs`. Use `A11YQUEST_VERIFY_INSTALL=1` and cached dependencies for independent offline installs.
+
+- Check XHR, Fetch, script and stylesheet stops. Verify that the host only looked up and sent the starting document, the grant was spent and no journey could be saved. Check that receipts contain no test markers. A controlled mismatch must stop before checking action words.
+- Check the explanation with keyboard and Guidepup Virtual. After an interrupted guest wrote cookies and temporary storage, a fresh guest started empty and completed a similar route with no previous diagnostic.
+- Replay the same menu ZIP against a protected setup path. It must stop before the first control without sending the protected request. The authoring diagnostic stays out of exported scripts and results. Compare prior runner bytes and reopen a saved approval.
+- Keep the [separate public reassessment](#author-selected-case) distinct from synthetic replay and participant evidence.
 
 ### Blocked background reads
 
@@ -265,6 +289,8 @@ Each of these four visits sent 22 permitted requests, withheld one stylesheet an
 **Separate #138 reassessment.** The clarified journey itself recorded a same-origin XHR GET with a query during setup. The browser blocked it before dispatch and stopped before the first control. It sent 22 permitted requests, withheld one stylesheet and accepted 11 responses with the legacy script type. There was no debugger, second diagnostic visit, AI transfer, save or replay. The interruption establishes a tool boundary. Whether the site could recover remains unknown. [#56](https://github.com/coryj627/a11yquest/issues/56) stays open.
 
 **Separate #149 reassessment.** One fresh visit used the clarified five actions. A request failed the path check during setup. The browser stopped before the first control, after 22 permitted requests, one withheld stylesheet and 11 accepted responses with the legacy script type. The diagnostic identified neither the exact path rule nor the type of request. Setup ended before the browser could confirm the full set of denials. There was no retry, AI transfer, save or public replay. Menu behavior on this site remains unverified.
+
+**Separate #151 reassessment.** One fresh guest visit with the clarified five actions stopped during setup. A same-origin XHR GET with a query reached the protected shopping-bag path rule. The browser denied it locally before dispatch. This explains the interruption without establishing whether the request would read or change anything. The browser sent 22 permitted requests, withheld one stylesheet and accepted 11 responses with the legacy script type. No control was confirmed. There was no retry, model transfer, save or public replay. Menu behavior and independent completion remain open under [#56](https://github.com/coryj627/a11yquest/issues/56).
 
 ## Restricted one-page check
 

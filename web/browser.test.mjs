@@ -930,3 +930,27 @@ test('keyboard and Virtual distinguish a verified menu from a complete list of m
   assert.match(await read('Download journey ZIP'), /other menu items are missing/);
   assert.deepEqual(net.requests, ['/', '/article']);
 });
+
+test('keyboard and Virtual explain a protected shopping address without claiming a bag change', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  net.body = `<nav aria-label="Primary">
+    <button type="button" onfocus="topics.hidden=false">Field notes</button>
+    <section hidden id="topics" aria-label="Coast"><a href="/article">Sea birds</a></section>
+    </nav><script>
+      const x = new XMLHttpRequest();
+      x.open('GET', '/basket/hidden-marker?view=private-marker');
+      x.send();
+    </script>`;
+  await input.fill(start);
+  await brief.fill('Focus on Field notes in the top nav\nFollow Sea birds under Coast');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const message = await read('Start a new journey');
+  assert.match(message, /blocked a background request before sending it[\s\S]*rule for shopping bags/);
+  assert.match(message, /cannot tell us whether[\s\S]*Earlier requests may have reached[\s\S]*First unconfirmed instruction[\s\S]*Field notes/);
+  assert.doesNotMatch(message, /private-marker|hidden-marker|basket|XMLHttpRequest|shoppingBag|work without it/);
+  assert.deepEqual(net.requests, ['/']);
+});

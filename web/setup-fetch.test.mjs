@@ -5,6 +5,7 @@ import test from 'node:test';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { extract, replayExtraction, temporary } from '../references/playwright/zip.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
+import { setupFetch } from '../skills/a11yquest-playwright/scripts/setup-fetch.mjs';
 import { run } from './artifacts.mjs';
 import { workspace } from './workspace.mjs';
 
@@ -231,4 +232,23 @@ test('several distinct setup denials must match as a set, regardless of request 
     assert.equal(failure.outcome, 'indeterminate', name);
     assert.equal(failure.commands, 1, name);
   }
+});
+
+test('a changed full address stops before checking protected words in its path', () => {
+  const counts = {};
+  const guard = setupFetch(null, counts, (ok, boundary, resource) => {
+    if (!ok) {
+      Object.assign(counts, { boundary, resource });
+      throw new Error('Outside guest scope');
+    }
+  }, () => assert.fail('The exact address failed first'));
+  guard.forOutcome();
+  const url = new URL('/bag?view=private-marker', start);
+  const request = {
+    resourceType: () => 'xhr', isNavigationRequest: () => false,
+    postDataBuffer: () => null, headers: () => ({}), url: () => url.href + '&other=private-marker',
+  };
+  assert.throws(() => guard.withhold({ request: () => request }, url), /Outside guest scope/);
+  assert.deepEqual(counts, { resource: 'xhr', boundary: 'path', pathRule: 'exactAddress' });
+  assert.deepEqual(guard.digests, []);
 });

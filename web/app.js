@@ -764,6 +764,7 @@ function explore(draft, interpretation) {
       if (state.reason === 'filterUnconfirmed' && state.filterCounts?.[state.stoppedAt.path]) {
         work.append(filterSummary(state.filterCounts[state.stoppedAt.path]));
       }
+      const background = state.resource === 'xhr' || state.resource === 'fetch';
       if (state.reason === 'boundary') {
         const rules = {
           origin: 'It points outside the allowed site.', query: 'Its address includes parameters outside this visit.',
@@ -783,18 +784,28 @@ function explore(draft, interpretation) {
           size: 'The site exceeded the download limit.', limit: 'The visit reached the request limit.',
           address: 'The site’s network addresses changed during the visit.',
         };
-        if (state.resource === 'xhr') {
+        const pathReason = state.boundary === 'path' && {
+          shoppingBag: 'The address matched the rule for shopping bags. A matching address alone cannot tell us whether the request would change the bag.',
+          accountAccess: 'The address matched the rule for account access.',
+          consequential: 'The address matched a rule for actions such as submitting a form or placing an order.',
+          guestAction: 'The address matched a rule for actions outside a guest visit.',
+          publicAddress: 'The address failed the checks for a public address. It may contain private information.',
+          exactAddress: 'The browser could not match the full address exactly to the one it checked.',
+        }[state.pathRule];
+        if (pathReason && background) {
+          work.append(el('p', 'The browser blocked a background request before sending it. ' + pathReason));
+        } else if (state.resource === 'xhr') {
           work.append(el('p', 'The browser blocked a request for more data. It could not verify that the page would work without it.'));
         } else if (rules[state.boundary]) {
           const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page' }[state.resource];
-          work.append(el('p', (what ? what + ' blocked. ' : '') + rules[state.boundary]));
+          work.append(el('p', (what ? what + ' blocked. ' : '') + (pathReason || rules[state.boundary])));
         }
       }
       if (state.alternatives?.length > 1) {
         work.append(el('h2', 'Which heading did you mean?'), list(state.alternatives),
           el('p', 'Choose Edit brief to name the heading in your stopping point. A new visit needs your permission.'));
       }
-      if (state.uncertain) work.append(el('p', state.resource === 'xhr'
+      if (state.uncertain) work.append(el('p', background
         ? 'Earlier requests may have reached the site. Their effects are uncertain. Check before trying again.'
         : 'A request may have been sent. Its effect is uncertain. Check before trying again.'));
       if (state.lastView) {
