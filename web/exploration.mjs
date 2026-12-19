@@ -17,7 +17,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 // The trusted host supplies the browser and environment. The public server
 // always supplies the pinned, offline guest browser. No caller supplies a
 // selector, result, permission scope or browser options.
-export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, stylesheetRules, onObservation, onComplete }) {
+export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, stylesheetRules, onObservation, onComplete, cardTrial }) {
   let session, last;
 
   async function handle(action, data, disconnect, revision, interpretation) {
@@ -62,6 +62,10 @@ export function exploration(root, { address, open, environment, simulateCart, in
     let authority;
     const soleHeading = permitsSoleHeading(route, environment);
     const [only] = route.actions;
+    // Only an in-process evaluation fixture may supply a screened mapping.
+    // No client request, model reply or stored journey can turn this on.
+    const trial = interactive && !revision && route.tasks.length === 1 && route.actions.length === 1 &&
+      only.requireFilter && route.tasks[0] === cardTrial?.source?.brief ? cardTrial : undefined;
     if (revision?.listSource) {
       const { landing, start } = revision.parent.plan;
       options.listEdit = { prior: revision.listSource, start: landing ?? start, name: only.name };
@@ -272,7 +276,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
             if (step.effect) pin = await pinEffect(browser.page, step, byRole);
             await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, authority, step, observation: before });
-            const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent);
+            const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent, trial);
             after = await verifyTransition(browser, step, options, pin, transition, soleHeading, baseline);
             transition.stage = after.status === 'observed' ? 'confirmation' : 'observation';
             checked = confirmedStep(before, after, step, intent, parent, soleHeading);

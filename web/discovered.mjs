@@ -147,6 +147,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       check.scopePath = step.scopePath;
       if (step.anchor) check.anchor = step.anchor;
       if (step.filterList !== undefined) check.filterList = step.filterList;
+      if (step.cardFilter) check.cardFilter = step.cardFilter;
     }
     if (step.presentation) check.presentation = step.presentation;
     if (step.check === 'closure') check.parentHeading = parent.headings.find(h => h.level === 1).name;

@@ -30,7 +30,7 @@ export function stylesheetInventory(rules = []) {
   return entries;
 }
 
-async function openGuest(url, counts, signal, interactive = false, landing, styles) {
+export async function openGuest(url, counts, signal, interactive = false, landing, styles) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -68,9 +68,9 @@ async function visit(id, url, counts, signal) {
 
 // Each workspace owns at most one pending or running visit. No browser,
 // account, path, request headers or execution steps come from the client.
-export function discovery(root, prepared, onObservation, onComplete, interactive, stylesheetRules) {
+export function discovery(root, prepared, onObservation, onComplete, interactive, stylesheetRules, cardTrial) {
   const known = new Set(prepared.map(site => new URL(site.url).origin));
-  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', interactive, stylesheetRules, onObservation, onComplete });
+  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', interactive, stylesheetRules, onObservation, onComplete, cardTrial });
   let pending, active;
 
   function address(input) {

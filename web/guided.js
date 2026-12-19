@@ -43,6 +43,9 @@ export function checkText(step) {
     case 'focus': return 'Keyboard focus is on the requested control.';
     case 'hover': return 'The pointer is over the requested control.';
     case 'checked':
+      if (step.cardFilter) return 'The checkbox changes to checked. In “' + step.cardFilter.region +
+        '”, every item labelled “' + step.cardFilter.field + '” with “' + step.control.name +
+        '” stays and the others disappear. Check that this is the list and detail you meant.';
       if (step.filterList) return 'The checkbox changes to checked. Every matching item in the visible list stays and all other items disappear.';
       if (step.filterList === null) return 'The checkbox changes to checked. This verifies only the selection. The effect on results is unknown.';
       return 'The checkbox changes to ' + (step.input === 'check' ? 'checked.' : 'unchecked.');

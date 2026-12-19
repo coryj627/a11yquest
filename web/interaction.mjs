@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { sampleEffect, verifyEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
+import { cardBaseline, cardBinding, cardResult } from '../skills/a11yquest-playwright/scripts/card-filter.mjs';
 import { filterBaseline, filterResult, verifiedFilter } from '../skills/a11yquest-playwright/scripts/filter-evidence.mjs';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
@@ -42,13 +43,17 @@ export async function observeEffect(page, step, observation, after, pin) {
 
 // Bind the final live check to one element. A locator that re-resolves
 // after replacement must not silently dispatch to the new control.
-export async function dispatch({ page, guard }, step, previous, signal, record, before, intent) {
+export async function dispatch({ page, guard }, step, previous, signal, record, before, intent, trial) {
   if (step.effect) verifyEffect(step, before.browserState.value.headings, before.effect, false);
   if (previous?.value !== undefined) await verifyValue(page, previous);
   if (step.shows) requireEvidence(await byRole(page, step.shows).count() === 0);
   if (step.hides) requireEvidence(await byRole(page, step.hides).isVisible());
   const target = step.scopePath && await interactiveTarget(page, step, byRole, observedContainers);
-  const baseline = target && step.input === 'check' ? await filterBaseline(target, step) : undefined;
+  let baseline = target && step.input === 'check' ? await filterBaseline(target, step) : undefined;
+  if (!baseline && trial) {
+    baseline = await cardBaseline(target, step, trial);
+    if (baseline) screen(baseline.cardFilter);
+  }
   if (intent.requireFilter && !baseline) throw new Error('filterMissing');
   const action = target
     ? await prepareInteractive(page, target, step)
@@ -100,9 +105,11 @@ export async function verifyTransition({ page, guard }, step, options, pin, tran
   await observeEffect(page, step, after, true, pin);
   if (step.scopePath && !step.url) {
     if (step.input === 'check') {
+      const compare = baseline?.cardFilter ? cardResult : filterResult;
       after.filter = baseline
-        ? await filterResult(await interactiveTarget(page, step, byRole, observedContainers), step, baseline)
+        ? await compare(await interactiveTarget(page, step, byRole, observedContainers), step, baseline)
         : null;
+      if (baseline?.cardFilter) after.cardFilter = baseline.cardFilter;
     }
     await verifyInteractive(page, step, byRole, observedContainers);
     after.verified = step.input;
@@ -169,6 +176,11 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
       // Receipts from before result verification cover the selection alone.
       if (after.filter !== undefined) {
         requireEvidence(step.input === 'check');
+        if (after.cardFilter) {
+          requireEvidence(intent.requireFilter && filterList === cardBinding(after.cardFilter));
+          screen(after.cardFilter);
+          return { ...step, filterList, cardFilter: after.cardFilter };
+        }
         return { ...step, filterList };
       }
     } else if (step.check === 'disclosure') requireEvidence(item.expanded === true);

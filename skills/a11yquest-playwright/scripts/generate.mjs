@@ -7,6 +7,7 @@ import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
+import { cardSample, cardInventory, cardBinding, cardBaseline, cardResult } from './card-filter.mjs';
 import { filterSample, filterBaseline, filterResult, verifiedFilter } from './filter-evidence.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { pinEffect, sampleEffect, verifyEffect, replayEffect } from './outcomes.mjs';
@@ -262,7 +263,15 @@ export function render(plan) {
         step.scopePath.at(-1)?.role === 'group' && step.scopePath.at(-1).name)));
     if (step.filterList) filters = true;
   }
-  if (filters) network += '\n' + [filterSample, filterBaseline, filterResult, verifiedFilter].join('\n');
+  const cards = plan.steps?.find(step => step.cardFilter);
+  if (cards) {
+    assert(filters && plan.steps.length === 1 && cards.filterList === cardBinding(cards.cardFilter));
+    fields(cards.cardFilter, ['heading', 'region', 'field']);
+    for (const key of ['heading', 'region', 'field']) assert(text(cards.cardFilter[key]).length <= 128);
+    screen(cards.cardFilter);
+    network += '\n' + [cardSample, cardInventory, cardBinding, cardBaseline, cardResult, verifiedFilter].join('\n');
+    network += '\nconst filterBaseline = cardBaseline, filterResult = cardResult;\n';
+  } else if (filters) network += '\n' + [filterSample, filterBaseline, filterResult, verifiedFilter].join('\n');
   const outcomes = discovered && plan.steps.some(step => step.effect);
   if (outcomes) {
     assert(mode === 'prepared' && plan.environment === 'Local');

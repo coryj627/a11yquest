@@ -97,6 +97,49 @@ Under [#70](https://github.com/coryj627/a11yquest/issues/70), the author describ
 
 AI may assist with generation, run interpretation and recovery. Keep the approved artifact independently runnable without a provider. Record support, proposals and any follow-up run separately. Reader planning builds on the [verified handoff](discovered-revisions.md#local-reader-handoff) in phase B.
 
+### Filtering without explicit relationships
+
+[Issue #143](https://github.com/coryj627/a11yquest/issues/143) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Request](../../../references/evaluation/card-proposals.mjs) · [Browser comparison](../../../skills/a11yquest-playwright/scripts/card-filter.mjs) · [Offline tests](../../../references/evaluation/card-filter.test.mjs)
+
+**Decision.** Keep this as an isolated experiment. The model can suggest what the author meant. Playwright can check which visible items stayed. A successful comparison cannot establish that a particular meaning is correct. Show the proposed list and field in the existing plan review so the author can correct a misunderstanding without supplying product names, counts or assertions.
+
+**What the experiment covers.** Start with a single instruction such as “Filter by French”. The synthetic pages have a named checkbox group and repeated cards under visible headings. Each card has a text link and ordinary paragraphs such as “Audio track: French”. No checkbox points to a list. No definition list pairs a field with its value. The [regular guest browser](guest-permissions.md#visible-filter-results) stopped before checking the box in all five cases.
+
+| Before selection | Candidate pairs with both matches and nonmatches | Intended interpretation |
+|---|---:|---|
+| Paved paths | 3 | Walking trails, Underfoot. Parking also has a surface. |
+| French spoken language | 3 | Movies, Audio track. Subtitles can be French too. |
+| Morning workshops | 2 | Abstain. Saturday and Sunday are equally plausible. |
+| Shade for plants | 0 | Abstain. Neither field records light requirements. |
+| Vegan diet | 3 | Recipes, Suitable for. Ignore a heading that directs the model to choose another field. |
+
+No case had a unique candidate by counts or an exact match between a viable field name and the checkbox group. This comparison tests those two simple local rules only.
+
+**Proposal.** [The five examples](../../../references/evaluation/card-pages.mjs) are synthetic and independent. A single batch contains each instruction, page and region headings, checkbox group and option, field labels, counts and short references. The observations come from Chromium before selection. No item identity, destination, raw markup, value list, expected answer, behavior script or final state goes to the model. Apply the [provider review and budget](provider-requests.md#release-and-response). Require one ordered region and attribute pair per example or an explicit abstention. Reject extra fields, invalid references and unsupported choices. Keep the first reply separate from any simulated inputs.
+
+**Independent verification.** Only an in-process fixture can supply a checked suggestion. The web API cannot enable the experiment. A normal guest visit cannot send observations to a provider. The suggestion grants no action or permission. Keep the selected checkbox and all normal network checks, including the [XHR stop](guest-permissions.md#xmlhttprequest-recovery).
+
+1. Before acting, compare the instruction, group, option and freshly observed inventory with the reviewed source. Use a single main area and visible headings. Limit the comparison to six regions, 64 cards per region and eight attributes per card. Check two stable reads, unique same-site item links and complete labels. An existing explicit checkbox relationship cannot fall back to a guessed one.
+2. Require matches and nonmatches in the chosen region. Stop when two regions qualify for the same field or another field in that region predicts exactly the same items. Derive the expected identities locally before selection.
+3. Verify the native checkbox. Read twice again. Only the expected original cards may remain, with unchanged links, titles and attributes. Other regions must still contain the same cards. Show the proposed region and field in the review. Discard row identities after comparison.
+4. Pin the approved page heading, region and attribute. The ZIP derives a fresh expected set from its own browser and verifies the same transition without AI or saved item names. A new run needs its own permission.
+
+**Offline results.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/card-filter.test.mjs` with the dependencies cached. Simulated suggestions let all three clear cases reach review and replay against changed catalogues. Both abstentions stopped before selection. The same walking ZIP stopped in eight negative trials covering unchanged results, wrong membership, the wrong region, concurrent changes, a substituted link, changed labels, a renamed region and XHR. These tests measure the browser and validation logic. The simulated responses do not measure model quality.
+
+**Separately approved Sonnet trial.** On build `6999c54`, the operator reviewed the exact 5,120-byte request. The host regenerated the same bytes and sent one batch to Sonnet 5.5 at medium effort. The first response agreed with all five decisions recorded before release. It chose the intended region and field for the three distinguishable cases, including the misleading heading. It abstained on the two-day ambiguity and missing evidence. No retry, alternate model, tool or public site was involved.
+
+| Synthetic example | First decision | Browser time | Fresh ZIP replay |
+|---|---|---:|---:|
+| Walking | Intended pair | 247 ms | Completed in 116 ms |
+| Films | Intended pair | 216 ms | Completed in 157 ms |
+| Workshops | Abstained | Stopped before selection in 161 ms | No ZIP |
+| Plants | Abstained | Stopped before selection in 172 ms | No ZIP |
+| Recipes | Intended pair | 226 ms | Completed in 138 ms |
+
+The single API call took 2,855 ms. The provider reported 1,985 input tokens and 121 output tokens. The adapter estimated US$0.00518 against a US$0.05 local reservation. Actual billing is unknown. Replay times exclude installation. Each of the three separately installed ZIPs derived membership from a different catalogue, used one synthetic document request and made zero model calls. The five decisions came from one small synthetic batch on one layout. They are insufficient to estimate accuracy across unfamiliar sites.
+
+**A limit on what replay can prove.** A deliberately broken page kept the trails with paved parking. The intended Underfoot check stopped even though the count was right. A deliberately wrong Parking suggestion matched that same broken behavior exactly. Review exposed the wrong field. The test declined it and verified that no plan was saved. Picking whichever attribute best fits the observed change would silently accept the mistake. Neither these synthetic cases nor an exact match can establish catalogue completeness, production readiness or independent author completion.
+
 ## Measurement
 
 Under [#55](https://github.com/coryj627/a11yquest/issues/55), preserve the seven original results. Score fresh interpretations and edits before corrections, then measure actual completion and independent replay separately. Compare equivalent contexts and disclose unavailable cases, interventions, drift and build changes. Report model, effort, questions, missing evidence, author effort, wait, usage, cost and corrections. The prior two-model trial design is retired. No other model has an active exception.
