@@ -707,6 +707,7 @@ function explore(draft, interpretation) {
     display(complete ? 4 : 3, complete ? 'Review your new plan' : 'Exploration stopped');
     $('saved').hidden = false;
     styleNotice(state);
+    if (complete && state.legacyScripts) work.append(el('p', 'A page used an older label for JavaScript. A new run will check that the same scripts load on that page.'));
     if (complete) {
       work.append(el('p', state.approve
         ? 'Check the actions and results from this visit. Approval saves this plan and its evidence privately on this computer. Running it is a separate choice.'
@@ -725,6 +726,8 @@ function explore(draft, interpretation) {
           navigation: 'The browser did not expect this page to open.',
           response: 'The site returned an unsupported response.',
           redirect: 'The site redirected to a different address than allowed.',
+          scriptChanged: 'The browser could not verify the scripts for this page.',
+          scriptError: 'The page reported a script error. The browser stopped before continuing.',
           stylePath: 'This stylesheet address is outside the visit limits.',
           styleSource: 'The page did not declare this stylesheet when it opened.',
           styleChanged: 'A stylesheet changed or could not be verified before the next step.',
@@ -949,6 +952,7 @@ function permit(s, reader = false) {
       '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.'));
     else if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
     styleNotice(s);
+    if (s.usesLegacyScripts) work.append(el('p', 'Where a page used an older JavaScript label, the run stops if its external scripts change.'));
     if (s.withheldStyles) work.append(el('p', 'Replay must block the same files on the same pages and verify each step again.'));
     if (s.stylePolicy) work.append(el('p', s.stylePolicy === 2
       ? 'Stylesheets with a version or a display setting must match the ones checked when you saved this journey.'

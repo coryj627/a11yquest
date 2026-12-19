@@ -54,7 +54,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       const origins = new Set((landing ? [landing] : [url, wwwStart(url)]).filter(Boolean).map(s => new URL(s).origin));
       styles = new Map([...stylesheetRules].filter(([address]) => origins.has(new URL(address).origin)));
     }
-    const mode = interactive ? { interactive: true, stylePolicy: styles?.size ? 2 : 1 } : {};
+    const mode = interactive ? { interactive: true, scriptPolicy: 1, stylePolicy: styles?.size ? 2 : 1 } : {};
     if (interactive) options.requested = route.actions.map(a => a.name).filter(Boolean);
     let authority;
     const soleHeading = permitsSoleHeading(route, environment);
@@ -126,7 +126,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
           stop: { after: steps.at(-1).path, forbid: route.forbid } };
       }
       try {
-        if (commands) record('finished', interactive && !interrupted ? { ...result, styles: browser.guard.styles.pins } : result);
+        if (commands) record('finished', interactive && !interrupted
+          ? { ...result, styles: browser.guard.styles.pins, scripts: browser.guard.scripts.pins } : result);
       } catch {
         result.receiptMissing = true;
         result.status = 'interrupted';

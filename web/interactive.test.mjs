@@ -524,6 +524,7 @@ test('a previous interactive script keeps its query ban and malformed stylesheet
   for (const styles of [null, [], [{}, {}], [{ 'raw-url': 'value' }], [{ ['b'.repeat(64)]: 'value' }]]) {
     assert.throws(() => render({ ...saved.plan, styles }));
   }
+  delete saved.plan.scripts;
   delete saved.plan.styles;
   const dir = join(root, 'previous');
   mkdirSync(dir, { mode: 0o700 });

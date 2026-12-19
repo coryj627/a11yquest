@@ -788,3 +788,25 @@ test('keyboard and Virtual disclose the limited rendering before permission, sav
   assert.match(await read('Download journey ZIP'), /blocked 1 stylesheet/);
   assert.deepEqual(net.requests, ['/']);
 });
+
+test('keyboard and Virtual explain the script check without an extra authorization', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  net.body = '<script defer src="/pond.js"></script><label hidden><input type="checkbox">Coastal</label>';
+  net.scripts = { '/pond.js': { headers: { 'content-type': 'application/x-javascript' },
+    body: 'document.querySelector("label").hidden=false' } };
+  await input.fill('field-station.example.org');
+  await brief.fill('Check the Coastal checkbox');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  const review = await read('Approve and save plan');
+  assert.match(review, /same scripts[\s\S]*Coastal/);
+  assert.doesNotMatch(review, /pond\.js/);
+  await press('Approve and save plan');
+  await heading('Allow one Playwright run?');
+  assert.match(await read('Allow one run'), /external scripts change/);
+  assert.deepEqual(net.requests, ['/', '/pond.js']);
+});
