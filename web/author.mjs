@@ -116,6 +116,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
     return { instruction, outcome, role: control.role, within: within?.name, url };
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),
+    ...(source?.storagePolicy && { storagePolicy: source.storagePolicy }),
     ...(withheldStyles && { withheldStyles }),
     ...(scripts?.some(Boolean) && { usesLegacyScripts: true }),
     url: start.url, account: draft.account, environment: draft.environment,

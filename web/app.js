@@ -600,6 +600,7 @@ function explore(draft, interpretation) {
         state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
+        'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
         state.stylePolicy === 2
           ? 'The page can request a stylesheet with a short version number or an exact theme or display setting checked by the person who set up a11yQuest. Other address parameters stop the visit.'
           : 'The page can request a stylesheet with a short version number. The browser may block an unsupported stylesheet and continue only if it can verify your steps. The page may look different.',
@@ -952,6 +953,7 @@ function permit(s, reader = false) {
       '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.'));
     else if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
     styleNotice(s);
+    if (s.storagePolicy) work.append(el('p', 'The site gets new, empty temporary storage. The browser discards it when this run ends.'));
     if (s.usesLegacyScripts) work.append(el('p', 'Where a page used an older JavaScript label, the run stops if its external scripts change.'));
     if (s.withheldStyles) work.append(el('p', 'Replay must block the same files on the same pages and verify each step again.'));
     if (s.stylePolicy) work.append(el('p', s.stylePolicy === 2

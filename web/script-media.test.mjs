@@ -108,6 +108,7 @@ test('script errors, blocked operations and out-of-scope requests cannot confirm
   for (const code of ['throw Error("private-marker")', 'const =', 'void localStorage.length', 'fetch("/private-marker")',
     'window.open("/private-marker")', 'document.body.append(document.createElement("iframe"))']) {
     net.requests.length = 0;
+    net.headers = code.includes('localStorage') ? { 'content-security-policy': 'sandbox allow-scripts' } : {};
     net.scripts[asset] = script(type, code);
     const result = await explore();
     assert.equal(result.reason, 'boundary', code);
@@ -172,6 +173,7 @@ test('an old interactive approval retains its original script response boundary'
   const result = await explore();
   await app('approve', { token: result.approve });
   const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  delete record.plan.storagePolicy;
   delete record.plan.scripts;
   assert.doesNotMatch(render(record.plan), /legacyScript|scriptChecks/);
   const dir = join(root, 'previous');

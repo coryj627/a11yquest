@@ -43,6 +43,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const { url, environment, route } = start;
   const interactive = source.interactive === true;
   assert.equal(start.interactive, source.interactive);
+  assert.equal(start.storagePolicy, source.storagePolicy);
+  if (source.storagePolicy !== undefined) assert(source.storagePolicy === 1 && source.scriptPolicy === 1);
   assert.equal(start.scriptPolicy, source.scriptPolicy);
   if (source.scriptPolicy !== undefined) assert(interactive && source.scriptPolicy === 1 && source.stylePolicy);
   assert.equal(start.stylePolicy, source.stylePolicy);
@@ -65,6 +67,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert(!route.problem && !capability(route, environment, simulateCart, interactive));
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
+  assert.equal(finish.storagePolicy, source.storagePolicy);
   assert.equal(finish.scriptPolicy, source.scriptPolicy);
   assert.equal(Array.isArray(finish.scripts), source.scriptPolicy === 1);
   assert.equal(finish.stylePolicy, source.stylePolicy);
@@ -203,6 +206,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
     : reviewed.draft.environment === 'Public'
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
+  if (source.storagePolicy) plan.storagePolicy = source.storagePolicy;
   if (source.scriptPolicy) plan.scripts = scripts;
   if (source.stylePolicy) plan.styles = styles;
   if (source.stylePolicy === 2) plan.stylePolicy = 2;
