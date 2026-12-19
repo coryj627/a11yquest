@@ -231,6 +231,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* classic */      const response = await page.goto(plan.start);
 /* interactive */      expectedURL = await guard.begin();
 /* interactive */      const response = await page.goto(expectedURL);
+/* fetch */      await guard.background.ready(plan.fetchDigests);
       expect(response?.ok()).toBe(true);
     }, async () => {
 /* classic */      await expect(page).toHaveURL(plan.start);

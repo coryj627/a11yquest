@@ -601,8 +601,9 @@ function explore(draft, interpretation) {
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
+        'The browser may block background requests while the first page opens. It can continue only if the page handles this and the browser can verify your steps.',
         state.stylePolicy === 2
-          ? 'The page can request a stylesheet with a short version number or an exact theme or display setting checked by the person who set up a11yQuest. Other address parameters stop the visit.'
+          ? 'The page can request a stylesheet with a short version number or an exact theme or display setting checked by the person who set up a11yQuest. Other stylesheet parameters stop the visit.'
           : 'The page can request a stylesheet with a short version number. The browser may block an unsupported stylesheet and continue only if it can verify your steps. The page may look different.',
         'A private record keeps your request, page addresses, control names and results on this computer. Saving the plan, sharing with AI and running a test are separate choices.',
         'Allow within 5 minutes. The browser has 30 seconds and up to 64 actions, including opening the page. It can make up to 64 requests and load up to 12 MB in total.',
@@ -707,7 +708,7 @@ function explore(draft, interpretation) {
     const complete = state.status === 'complete' && state.candidate;
     display(complete ? 4 : 3, complete ? 'Review your new plan' : 'Exploration stopped');
     $('saved').hidden = false;
-    styleNotice(state);
+    resourceNotice(state);
     if (complete && state.legacyScripts) work.append(el('p', 'A page used an older label for JavaScript. A new run will check that the same scripts load on that page.'));
     if (complete) {
       work.append(el('p', state.approve
@@ -727,6 +728,9 @@ function explore(draft, interpretation) {
           navigation: 'The browser did not expect this page to open.',
           response: 'The site returned an unsupported response.',
           redirect: 'The site redirected to a different address than allowed.',
+          fetchRepeated: 'The starting page tried the same blocked request again.',
+          fetchLate: 'The site tried to get more data after the starting page opened.',
+          fetchChanged: 'The background requests changed when the starting page opened.',
           scriptChanged: 'The browser could not verify the scripts for this page.',
           scriptError: 'The page reported a script error. The browser stopped before continuing.',
           stylePath: 'This stylesheet address is outside the visit limits.',
@@ -881,7 +885,11 @@ function clarify(input, { task, index, options, previous }) {
   }, true));
 }
 
-function styleNotice(data) {
+function resourceNotice(data) {
+  const count = data.withheldFetches;
+  if (count) work.append(el('p', 'The browser blocked ' + count + (count === 1 ? ' background request' : ' background requests') +
+    ' on the first page. Some content may be missing. A new run must block the same ' +
+    (count === 1 ? 'request' : 'requests') + ' and verify each step again.'));
   if (!data.withheldStyles) return;
   const number = data.withheldStyles;
   work.append(el('p', 'The browser blocked ' + number + (number === 1 ? ' stylesheet.' : ' stylesheets.') +
@@ -952,7 +960,7 @@ function permit(s, reader = false) {
     if (s.landing) work.append(el('p', 'The first page must open at ' + s.landing +
       '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.'));
     else if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
-    styleNotice(s);
+    resourceNotice(s);
     if (s.storagePolicy) work.append(el('p', 'The site gets new, empty temporary storage. The browser discards it when this run ends.'));
     if (s.usesLegacyScripts) work.append(el('p', 'Where a page used an older JavaScript label, the run stops if its external scripts change.'));
     if (s.withheldStyles) work.append(el('p', 'Replay must block the same files on the same pages and verify each step again.'));
@@ -982,7 +990,7 @@ const stopReasons = {
 function results(s) {
   show(s.discovered ? 6 : 4, 'Journey results', version(s), false, s.discovered ? guestStages : preparedStages);
   work.append(el('p', s.url, 'lead'));
-  styleNotice(s);
+  resourceNotice(s);
   if (s.blocked) work.append(el('p', s.blocked));
   else if (!s.attempts.length) work.append(el('p', s.discovered ? 'No attempts yet. Your plan is saved.' :
     'No attempts yet. Your plan is saved and can be exported without running.'));
@@ -1034,7 +1042,7 @@ function reviewExport(s, data) {
   filename.id = 'downloadName';
   work.append(el('h2', 'ZIP filename'), filename,
     el('p', 'The last code stays the same for every revision of this journey.', 'hint'));
-  styleNotice(data);
+  resourceNotice(data);
   route(data);
   work.append(el('h2', 'Included in the download'),
     el('p', 'The definition, site addresses, visible control names, sample values, review fingerprint, Playwright test, setup instructions and progress counts for ' + data.attempts.length + ' attempts.'));

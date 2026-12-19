@@ -183,6 +183,11 @@ export function render(plan) {
   if (omissions) assert(styles && !rules && Number.isInteger(plan.withheldStyles) &&
     plan.withheldStyles > 0 && plan.withheldStyles <= 64);
   const digest = /^[a-f0-9]{64}$/;
+  const background = Object.hasOwn(plan, 'fetchDigests');
+  if (background) assert(storage && Array.isArray(plan.fetchDigests) && plan.fetchDigests.length > 0 &&
+    plan.fetchDigests.length + (plan.withheldStyles ?? 0) < 64 &&
+    new Set(plan.fetchDigests).size === plan.fetchDigests.length &&
+    plan.fetchDigests.every(key => typeof key === 'string' && digest.test(key)));
   if (scripts) {
     assert(interactive && styles && Array.isArray(plan.styles) && Array.isArray(plan.scripts) &&
       plan.scripts.length === plan.styles.length &&
@@ -200,6 +205,7 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
+  const withFetch = source => source.replace(/^\/\* fetch \*\/([^\n]*\n)/gm, (_, line) => background ? line : '');
   const withStorage = source => source.replace(/^\/\* storage \*\/([^\n]*\n)/gm, (_, line) => storage ? line : '');
   const withScripts = source => source.replace(/^\/\* scripts \*\/([^\n]*\n)/gm, (_, line) => scripts ? line : '');
   const withStyles = source => source.replace(/^\/\* styles \*\/([^\n]*\n)/gm, (_, line) => styles ? line : '');
@@ -212,14 +218,14 @@ export function render(plan) {
     if (interactive) {
       const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/^import .+\n/gm, '');
       // Only a new visit can authorize the landing origin in its disposable context.
-      let guard = withStorage(embed('interactive.mjs'));
+      let guard = withFetch(withStorage(embed('interactive.mjs')));
       if (!storage) {
         guard = guard.replace("sandbox allow-scripts allow-same-origin; worker-src 'none';", 'sandbox allow-scripts;');
         assert(!guard.includes('allow-same-origin'));
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
       const resources = ((styles ? embed('static-styles.mjs') : '') + (scripts ? embed('script-media.mjs') : '') +
-        withScripts(withStyles(guard)))
+        (background ? embed('setup-fetch.mjs') : '') + withScripts(withStyles(guard)))
         .replace(/^\/\* omit \*\/\n([\s\S]*?)^\/\* end omit \*\/\n/gm, (_, block) => omissions ? block : '');
       network += '\n' + guest + (rules || omissions ? embed('operator-style.mjs') : '') + (rules
         ? resources.replace(/^\/\* rules \*\//gm, '')
@@ -263,7 +269,7 @@ export function render(plan) {
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withScripts(withStyles(withStorage(template))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withFetch(withScripts(withStyles(withStorage(template)))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* (sole|regular) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'sole') === sole ? line : '')

@@ -765,28 +765,30 @@ test('keyboard review keeps the stop and prohibition while correcting a conflict
 test('keyboard and Virtual disclose the limited rendering before permission, saving, replay and export', async t => {
   const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
   const read = await reader(page);
-  net.body = '<link rel="stylesheet" href="/palette?scheme=canary"><label><input type="checkbox">Coastal</label>';
+  net.body = '<link rel="stylesheet" href="/palette?scheme=canary"><label><input type="checkbox">Coastal</label>' +
+    '<script>fetch("/extra?item=private-marker").catch(() => {})</script>';
   await input.fill('field-station.example.org');
   await brief.fill('Check the Coastal checkbox');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /block an unsupported stylesheet[\s\S]*Allow guest journey/);
+  assert.match(await read('Allow guest journey'), /block background requests[\s\S]*block an unsupported stylesheet[\s\S]*Allow guest journey/);
   assert.deepEqual(net.lookups, []);
   assert.match(await read('Allow guest journey'), /temporary storage[\s\S]*discards this storage/);
   await press('Allow guest journey');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /blocked 1 stylesheet[\s\S]*Layout and available controls[\s\S]*Coastal/);
-  assert.doesNotMatch(review, /palette|canary/);
+  assert.match(review, /blocked 1 background request[\s\S]*Some content may be missing/);
+  assert.doesNotMatch(review, /palette|canary|extra\?|private-marker/);
   await press('Approve and save plan');
   await heading('Allow one Playwright run?');
-  assert.match(await read('Allow one run'), /blocked 1 stylesheet[\s\S]*same files on the same pages/);
+  assert.match(await read('Allow one run'), /block the same request[\s\S]*blocked 1 stylesheet[\s\S]*same files on the same pages/);
   await press('View results without running');
   await heading('Journey results');
   await expect(page.getByText(/blocked 1 stylesheet/)).toBeVisible();
   await press('Review export');
   await heading('Review your export');
-  assert.match(await read('Download journey ZIP'), /blocked 1 stylesheet/);
+  assert.match(await read('Download journey ZIP'), /blocked 1 background request[\s\S]*blocked 1 stylesheet/);
   assert.deepEqual(net.requests, ['/']);
 });
 
