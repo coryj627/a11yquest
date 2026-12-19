@@ -87,7 +87,7 @@ For [#123](https://github.com/coryj627/a11yquest/issues/123), the default public
 
 For [#141](https://github.com/coryj627/a11yquest/issues/141), a11yQuest distinguished a correct filter from a wrong list of the same size on synthetic pages with explicit item labels. It repeated the comparison on a new catalogue from the same ZIP. These observations cover the items the page showed. They cannot establish whether a blocked request would have supplied other items. The [#56](https://github.com/coryj627/a11yquest/issues/56) author-selected journey still stops before the first action.
 
-For [#143](https://github.com/coryj627/a11yquest/issues/143), the offline evaluation verified three proposed region and field pairs on synthetic pages without explicit relationships. It also showed that a wrong suggestion and a broken filter can agree. Keep the experiment separate from normal guest authoring. [#56](https://github.com/coryj627/a11yquest/issues/56) remains open.
+For [#143](https://github.com/coryj627/a11yquest/issues/143), [one synthetic Sonnet 5.5 medium trial](specs/ai-context.md#filtering-without-explicit-relationships) identified the three intended region and field pairs and abstained twice as expected. All three completed independent ZIP replay on changed catalogues. A separate offline counterexample showed that a wrong suggestion and a broken filter can agree. Keep the experiment separate from normal guest authoring. [#56](https://github.com/coryj627/a11yquest/issues/56) remains open.
 
 ### Earlier technical trials
 

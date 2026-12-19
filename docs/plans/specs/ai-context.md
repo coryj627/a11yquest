@@ -124,7 +124,19 @@ No case had a unique candidate by counts or an exact match between a viable fiel
 3. Verify the native checkbox. Read twice again. Only the expected original cards may remain, with unchanged links, titles and attributes. Other regions must still contain the same cards. Show the proposed region and field in the review. Discard row identities after comparison.
 4. Pin the approved page heading, region and attribute. The ZIP derives a fresh expected set from its own browser and verifies the same transition without AI or saved item names. A new run needs its own permission.
 
-**Offline results.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/card-filter.test.mjs` with the dependencies cached. Simulated suggestions let all three clear cases reach review and replay against changed catalogues. Both abstentions stopped before selection. The same walking ZIP stopped in eight negative trials covering unchanged results, wrong membership, the wrong region, concurrent changes, a substituted link, changed labels, a renamed region and XHR. These tests measure the browser and validation logic. Live Sonnet 5.5 medium accuracy, latency, usage and cost are unmeasured pending separate approval.
+**Offline results.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/card-filter.test.mjs` with the dependencies cached. Simulated suggestions let all three clear cases reach review and replay against changed catalogues. Both abstentions stopped before selection. The same walking ZIP stopped in eight negative trials covering unchanged results, wrong membership, the wrong region, concurrent changes, a substituted link, changed labels, a renamed region and XHR. These tests measure the browser and validation logic. The simulated responses do not measure model quality.
+
+**Separately approved Sonnet trial.** On build `6999c54`, the operator reviewed the exact 5,120-byte request. The host regenerated the same bytes and sent one batch to Sonnet 5.5 at medium effort. The first response agreed with all five decisions recorded before release. It chose the intended region and field for the three distinguishable cases, including the misleading heading. It abstained on the two-day ambiguity and missing evidence. No retry, alternate model, tool or public site was involved.
+
+| Synthetic example | First decision | Browser time | Fresh ZIP replay |
+|---|---|---:|---:|
+| Walking | Intended pair | 247 ms | Completed in 116 ms |
+| Films | Intended pair | 216 ms | Completed in 157 ms |
+| Workshops | Abstained | Stopped before selection in 161 ms | No ZIP |
+| Plants | Abstained | Stopped before selection in 172 ms | No ZIP |
+| Recipes | Intended pair | 226 ms | Completed in 138 ms |
+
+The single API call took 2,855 ms. The provider reported 1,985 input tokens and 121 output tokens. The adapter estimated US$0.00518 against a US$0.05 local reservation. Actual billing is unknown. Replay times exclude installation. Each of the three separately installed ZIPs derived membership from a different catalogue, used one synthetic document request and made zero model calls. The five decisions came from one small synthetic batch on one layout. They are insufficient to estimate accuracy across unfamiliar sites.
 
 **A limit on what replay can prove.** A deliberately broken page kept the trails with paved parking. The intended Underfoot check stopped even though the count was right. A deliberately wrong Parking suggestion matched that same broken behavior exactly. Review exposed the wrong field. The test declined it and verified that no plan was saved. Picking whichever attribute best fits the observed change would silently accept the mistake. Neither these synthetic cases nor an exact match can establish catalogue completeness, production readiness or independent author completion.
 
