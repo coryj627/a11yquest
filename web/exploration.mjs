@@ -55,7 +55,10 @@ export function exploration(root, { address, open, environment, simulateCart, in
       styles = new Map([...stylesheetRules].filter(([address]) => origins.has(new URL(address).origin)));
     }
     const mode = interactive ? { interactive: true, fetchPolicy: 1, storagePolicy: 1, scriptPolicy: 1, stylePolicy: styles?.size ? 2 : 1 } : {};
-    if (interactive) options.requested = route.actions.map(a => a.name).filter(Boolean);
+    if (interactive) {
+      options.requested = route.actions.map(a => a.name).filter(Boolean);
+      if (route.actions.some(a => a.kind === 'check')) options.omitListTitles = true;
+    }
     let authority;
     const soleHeading = permitsSoleHeading(route, environment);
     const [only] = route.actions;
@@ -69,6 +72,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     }
     const counts = { requests: 0, blockedRequests: 0 };
     const steps = [], answers = [];
+    const filterCounts = {};
     const context = { steps, simulateCart, interactive };
     const until = Date.now() + limits.sessionMs;
     let pending, busy, browser, evidence, parent, cause, alternatives, browserMs = 0, commands = 0;
@@ -135,6 +139,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
         result.reason ??= 'storage';
         delete result.candidate;
       }
+      // Explain this visit without turning its counts into replay requirements.
+      if (Object.keys(filterCounts).length) result.filterCounts = filterCounts;
       last = result;
       session = undefined;
       if (result.status === 'complete') onComplete?.({ type: 'discovered', version: 1, visit: id, limits, files, ...mode,
@@ -266,8 +272,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
             if (step.effect) pin = await pinEffect(browser.page, step, byRole);
             await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, authority, step, observation: before });
-            await dispatch(browser, step, steps.at(-1), signal, mark, before);
-            after = await verifyTransition(browser, step, options, pin, transition, soleHeading);
+            const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent);
+            after = await verifyTransition(browser, step, options, pin, transition, soleHeading, baseline);
             transition.stage = after.status === 'observed' ? 'confirmation' : 'observation';
             checked = confirmedStep(before, after, step, intent, parent, soleHeading);
             if (revision) {
@@ -282,7 +288,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
         if (error.message === 'ambiguousOutcome') {
           reason = 'ambiguousOutcome';
           alternatives = error.alternatives;
-        } else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
+        } else if (['filterMissing', 'filterUnconfirmed'].includes(error.message)) reason = error.message;
+        else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
         else reason = browser ? 'changed' : 'unavailable';
       } finally {
         await pin?.dispose().catch(() => {});
@@ -295,6 +302,10 @@ export function exploration(root, { address, open, environment, simulateCart, in
       if (step && phase) {
         try { record(step.path + '-after', { permission, step, phase, observation: after, reason, ...(reason && { transition }) }); }
         catch { reason ??= 'storage'; }
+      }
+      if (after?.filter && (!reason || reason === 'filterUnconfirmed')) {
+        const { total, expected, visible, retained } = after.filter;
+        filterCounts[step.path] = { total, expected, visible, retained };
       }
       if (reason) return finish(reason, Boolean(phase || (display.status === 'start' && counts.requests)));
       if (checked) {

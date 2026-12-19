@@ -42,7 +42,10 @@ export function checkText(step) {
   switch (step.check) {
     case 'focus': return 'Keyboard focus is on the requested control.';
     case 'hover': return 'The pointer is over the requested control.';
-    case 'checked': return 'The checkbox changes to ' + (step.input === 'check' ? 'checked.' : 'unchecked.');
+    case 'checked':
+      if (step.filterList) return 'The checkbox changes to checked. Every matching item in the visible list stays and all other items disappear.';
+      if (step.filterList === null) return 'The checkbox changes to checked. This verifies only the selection. The effect on results is unknown.';
+      return 'The checkbox changes to ' + (step.input === 'check' ? 'checked.' : 'unchecked.');
     case 'disclosure': return 'The button changes from collapsed to expanded.';
     case 'destination': return 'Check that the destination opens and its main heading identifies the requested page.';
     case 'results': return 'Check that the results page names the search term.';
@@ -58,6 +61,9 @@ export function checkText(step) {
 export function requirement(intent) {
   let text = intent.wording;
   switch (intent.kind) {
+    case 'check':
+      if (intent.requireFilter) text += ' — Check “' + intent.name + '” and verify which items remain visible';
+      break;
     case 'query': text = 'Enter “' + intent.value + '” in the search field'; break;
     case 'search': text = 'Activate the “' + intent.name + '” button'; break;
     case 'expand': text = 'Expand “' + intent.name + '”'; break;
@@ -78,6 +84,8 @@ export const explanation = {
   changed: 'The page or control could no longer be verified. An earlier choice may no longer apply.',
   unrelated: 'Another part of the journey changed. This edit cannot be saved. Check the original or start a new journey.',
   evidence: 'The browser could not get a stable view of this page.',
+  filterMissing: 'The page did not show enough information to tell which items should remain. The browser stopped before checking the box.',
+  filterUnconfirmed: 'The box was checked. The browser could not confirm that the list kept just the matching items.',
   unconfirmed: 'The browser could not confirm the expected result. Check the site before trying again.',
   wording: 'We could not match this instruction. Try a short action with the link name, such as “Open News”. Keep any check you still need.',
   missing: 'We could not find a matching control on this page. Check its name and the steps leading here.',

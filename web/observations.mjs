@@ -247,7 +247,7 @@ async function inspect(page, { target, heading, linkName, requested }, samples, 
 
 // A confirmation read must agree on the relevant evidence. Waiting is
 // optional and only for an explicit, initially absent role or heading.
-export async function observe(page, { visit, target, heading, linkName, requested, samples = [], waitMs = 0, signal, listEdit }) {
+export async function observe(page, { visit, target, heading, linkName, requested, omitListTitles, samples = [], waitMs = 0, signal, listEdit }) {
   const start = performance.now();
   const id = randomUUID();
   text(visit);
@@ -267,7 +267,7 @@ export async function observe(page, { visit, target, heading, linkName, requeste
     }
     for (const key of ['name', 'presentation', 'destination']) if (key in target) text(target[key]);
   }
-  const question = structuredClone({ target, heading, linkName, ...(requested && { requested }) });
+  const question = structuredClone({ target, heading, linkName, ...(requested && { requested }), ...(omitListTitles && { omitListTitles }) });
   screen([question, samples]);
   const reasons = ['inspect'];
   const read = () => inspect(page, question, samples, signal, listEdit);
@@ -302,6 +302,11 @@ export async function observe(page, { visit, target, heading, linkName, requeste
   }
   signal?.throwIfAborted();
   const { state, status, focus, active } = current;
+  // Compare complete headings above, then discard item titles and named
+  // ancestors. Preserve levels and multiplicity so a duplicate main heading
+  // cannot become a unique destination by redaction.
+  if (omitListTitles) state.headings = state.headings.map(h => h.within.some(s => s.role === 'listitem')
+    ? { role: h.role, level: h.level, name: null, within: [] } : h);
   state.controls.forEach((item, index) => { item.ref = id + '/' + (index + 1); });
   if (active >= 0) focus.ref = state.controls[active].ref;
   return { id, visit, at: new Date().toISOString(), source: 'Playwright', question, status,

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { sampleEffect, verifyEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
+import { filterBaseline, filterResult, verifiedFilter } from '../skills/a11yquest-playwright/scripts/filter-evidence.mjs';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
@@ -41,13 +42,16 @@ export async function observeEffect(page, step, observation, after, pin) {
 
 // Bind the final live check to one element. A locator that re-resolves
 // after replacement must not silently dispatch to the new control.
-export async function dispatch({ page, guard }, step, previous, signal, record, before) {
+export async function dispatch({ page, guard }, step, previous, signal, record, before, intent) {
   if (step.effect) verifyEffect(step, before.browserState.value.headings, before.effect, false);
   if (previous?.value !== undefined) await verifyValue(page, previous);
   if (step.shows) requireEvidence(await byRole(page, step.shows).count() === 0);
   if (step.hides) requireEvidence(await byRole(page, step.hides).isVisible());
-  const action = step.scopePath
-    ? await prepareInteractive(page, await interactiveTarget(page, step, byRole, observedContainers), step)
+  const target = step.scopePath && await interactiveTarget(page, step, byRole, observedContainers);
+  const baseline = target && step.input === 'check' ? await filterBaseline(target, step) : undefined;
+  if (intent.requireFilter && !baseline) throw new Error('filterMissing');
+  const action = target
+    ? await prepareInteractive(page, target, step)
     : await prepareAction(page, locate(page, step), step);
   try {
     signal.throwIfAborted();
@@ -56,10 +60,11 @@ export async function dispatch({ page, guard }, step, previous, signal, record, 
     record('dispatch');
     await action.act();
     record('sent');
+    return baseline;
   } finally { await action.dispose(); }
 }
 
-export async function verifyTransition({ page, guard }, step, options, pin, transition, soleHeading) {
+export async function verifyTransition({ page, guard }, step, options, pin, transition, soleHeading, baseline) {
   if (step.url) {
     transition.stage = 'url';
     await page.waitForURL(url => url.href === step.url, { timeout });
@@ -94,6 +99,11 @@ export async function verifyTransition({ page, guard }, step, options, pin, tran
   const after = await observe(page, options);
   await observeEffect(page, step, after, true, pin);
   if (step.scopePath && !step.url) {
+    if (step.input === 'check') {
+      after.filter = baseline
+        ? await filterResult(await interactiveTarget(page, step, byRole, observedContainers), step, baseline)
+        : null;
+    }
     await verifyInteractive(page, step, byRole, observedContainers);
     after.verified = step.input;
   }
@@ -152,8 +162,16 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
       matches.length === 1 && !item.disabled && item.method && item.destination === step.anchor &&
       item.presentation === step.presentation);
     if (step.check === 'focus') requireEvidence(after.domFocus.value.ref === item.ref);
-    else if (step.check === 'checked') requireEvidence(item.checked === (step.input === 'check'));
-    else if (step.check === 'disclosure') requireEvidence(item.expanded === true);
+    else if (step.check === 'checked') {
+      requireEvidence(item.checked === (step.input === 'check'));
+      const filterList = verifiedFilter(after.filter);
+      if (intent.requireFilter && !filterList) throw new Error('filterUnconfirmed');
+      // Receipts from before result verification cover the selection alone.
+      if (after.filter !== undefined) {
+        requireEvidence(step.input === 'check');
+        return { ...step, filterList };
+      }
+    } else if (step.check === 'disclosure') requireEvidence(item.expanded === true);
     else requireEvidence(step.check === 'hover');
   } else if (step.check === 'dialog') {
     requireEvidence(start.scope.role === 'page' && isDeepStrictEqual(state.scope, step.shows));
