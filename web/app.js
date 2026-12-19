@@ -389,6 +389,52 @@ function interpretationReview(draft, result, display, back) {
   actions(...controls);
 }
 
+function providerDisclosure(review, purpose, { interview, visit }) {
+  const { provider, endpoint, model, effort, limits, body } = review;
+  const packet = JSON.parse(body);
+  const context = JSON.parse(packet.messages[0].content);
+  work.append(el('p', purpose + ' It cannot visit the page, act or save a journey.', 'lead'),
+    el('h2', 'Who receives it'), el('p', provider + ' at ' + endpoint),
+    el('p', model + ' at ' + effort + ' effort. One request, no tools or retries.' +
+      (visit ? ' Choose before the visit ends at ' + new Date(visit.until).toLocaleTimeString() + '.' :
+        ' This choice expires in 5 minutes.')),
+    el('h2', 'Time and cost limits'),
+    list(['This request allows ' + limits.timeoutMs / 1000 + ' seconds and up to ' + limits.maxCents +
+      ' US cents at list prices. It reserves ' + limits.reserveCents + ' cents. Actual billing may differ.',
+    'This session allows ' + limits.maxCalls + ' requests, ' + limits.totalMs / 1000 + ' seconds and ' +
+      limits.totalCents + ' US cents in total.',
+    'Already used in this session — ' + review.calls + ' requests, ' + review.elapsedMs / 1000 +
+      ' seconds and ' + review.reservedCents + ' cents reserved.']),
+    el('h2', 'Instructions to the provider'), el('p', packet.system),
+    el('h2', visit ? 'Filter and page labels to share' : context.goal ?? 'Your steps and page labels'),
+    el('p', 'Check every line for personal details or misleading instructions. If unsure, return without sharing.'));
+  if (context.tasks) work.append(list(context.tasks, true));
+  if (context.constraints) work.append(el('h3', interview ? 'What the browser can do and where to stop' : 'Where to stop and what to avoid'),
+    list(context.constraints));
+  if (context.clarifications?.length) work.append(el('h3', 'Earlier choices'), list(context.clarifications));
+  if (visit) {
+    const [source] = context.observations.map(line => JSON.parse(line));
+    work.append(el('p', source.brief, 'briefCopy'), el('p', 'Page “' + source.heading + '”. Checkbox “' +
+      source.option + '” in “' + source.group + '”.'));
+    for (const { region, count, attributes } of source.regions) {
+      work.append(el('h3', 'List “' + region + '” (' + count + ' visible)'));
+      if (attributes.length) work.append(list(attributes.map(({ field, matches }) =>
+        '“' + field + '” matches “' + source.option + '” on ' + matches + ' of ' + count + '.')));
+      else work.append(el('p', 'No comparable details.'));
+    }
+  } else if (interview) {
+    if (context.observations?.length) work.append(el('h3', 'Relevant approved steps'), list(context.observations));
+  } else {
+    const [scope, ...controls] = context.observations.map(line => JSON.parse(line));
+    if (scope.lastConfirmed) work.append(el('p', 'Last confirmed action — ' + scope.lastConfirmed));
+    if (scope.mainHeading) work.append(el('p', 'Main heading — ' + scope.mainHeading));
+    work.append(el('h3', scope.role === 'page' ? 'Controls on the page' : 'Controls in the dialog “' + scope.name + '”'),
+      list(controls.map(controlLabel)));
+  }
+  work.append(details('Exact message and control references', el('pre', packet.messages[0].content)),
+    details('Exact request including response format and token limit', el('pre', body)));
+}
+
 function reviewProvider(draft, back = () => editor(draft), guided = false, interview) {
   const display = heading => guided || interview
     ? show(guided ? 3 : 1, heading, draft.previous ? version(draft.previous) : 'New site', false, guestStages)
@@ -402,41 +448,12 @@ function reviewProvider(draft, back = () => editor(draft), guided = false, inter
   };
   const data = interview ?? { url: startingAddress(draft.url), brief: draft.brief };
   request(interview ? 'interpretpreview' : 'providerpreview', data, review => {
-    const { token, provider, endpoint, model, effort, limits, body } = review;
-    const packet = JSON.parse(body);
-    const context = JSON.parse(packet.messages[0].content);
+    const { token } = review;
     display('Share this text for one suggestion?');
     const purpose = interview ? 'The provider will suggest how to interpret ' + (draft.previous ? 'your change' : 'your steps') +
       ' before a visit. This computer keeps a private copy of the checked suggestion and your words.'
       : 'The provider will try to match ' + (guided ? 'this instruction' : 'your first action') + ' to an observed control.';
-    work.append(el('p', purpose + ' It cannot visit the page, act or save a journey.', 'lead'),
-      el('h2', 'Who receives it'), el('p', provider + ' at ' + endpoint),
-      el('p', model + ' at ' + effort + ' effort. One request, no tools or retries. This choice expires in 5 minutes.'),
-      el('h2', 'Time and cost limits'),
-      list(['This request allows ' + limits.timeoutMs / 1000 + ' seconds and up to ' + limits.maxCents +
-        ' US cents at list prices. It reserves ' + limits.reserveCents + ' cents. Actual billing may differ.',
-      'This session allows ' + limits.maxCalls + ' requests, ' + limits.totalMs / 1000 + ' seconds and ' +
-        limits.totalCents + ' US cents in total.',
-      'Already used in this session — ' + review.calls + ' requests, ' + review.elapsedMs / 1000 +
-        ' seconds and ' + review.reservedCents + ' cents reserved.']),
-      el('h2', 'Instructions to the provider'), el('p', packet.system),
-      el('h2', context.goal ?? 'Your steps and page labels'),
-      el('p', 'Check every line for personal details or misleading instructions. If unsure, return without sharing.'),
-      list(context.tasks, true));
-    if (context.constraints) work.append(el('h3', interview ? 'What the browser can do and where to stop' : 'Where to stop and what to avoid'),
-      list(context.constraints));
-    if (context.clarifications?.length) work.append(el('h3', 'Earlier choices'), list(context.clarifications));
-    if (interview) {
-      if (context.observations?.length) work.append(el('h3', 'Relevant approved steps'), list(context.observations));
-    } else {
-      const [scope, ...controls] = context.observations.map(line => JSON.parse(line));
-      if (scope.lastConfirmed) work.append(el('p', 'Last confirmed action — ' + scope.lastConfirmed));
-      if (scope.mainHeading) work.append(el('p', 'Main heading — ' + scope.mainHeading));
-      work.append(el('h3', scope.role === 'page' ? 'Controls on the page' : 'Controls in the dialog “' + scope.name + '”'),
-        list(controls.map(controlLabel)));
-    }
-    work.append(details('Exact message and control references', el('pre', packet.messages[0].content)),
-      details('Exact request including response format and token limit', el('pre', body)));
+    providerDisclosure(review, purpose, { interview });
     actions(button('Return without sharing', () => request('providerstop', { token }, back, '', failed)),
       button('Send once for a suggestion', () => {
         display('Waiting for a suggestion');
@@ -542,11 +559,14 @@ function explore(draft, interpretation) {
       });
     });
     stop.classList.add('stop');
-    display(3, state.interactive ? 'Checking your guest journey' : choice ? 'Checking your choice' : state.status === 'start' ? 'Opening the starting page' : 'Checking the result');
-    work.append(el('p', 'Stopping prevents further actions. A request already sent cannot be recalled.'));
+    const sharing = state.status === 'filter';
+    display(3, sharing ? 'Checking the suggested filter' : state.interactive ? 'Checking your guest journey' : choice ? 'Checking your choice' : state.status === 'start' ? 'Opening the starting page' : 'Checking the result');
+    work.append(el('p', 'Stopping prevents further actions. A request already sent cannot be recalled.' +
+      (sharing ? ' The provider may still charge for it.' : '')));
     actions(stop);
-    await request(choice ? 'exploreanswer' : 'exploreallow', { token, choice },
-      response => { result = response; }, 'Waiting for the browser…', message => { error = message; }, controller.signal);
+    await request(sharing ? 'explorefilter' : choice ? 'exploreanswer' : 'exploreallow', { token, choice },
+      response => { result = response; }, sharing ? 'Waiting for the provider and browser…' : 'Waiting for the browser…',
+      message => { error = message; }, controller.signal);
     if (stopping) result = await stopping ?? result;
     if (result && !(stopping && result.token)) return render(result);
 
@@ -704,6 +724,16 @@ function explore(draft, interpretation) {
       button('Allow this action', () => advance(state), true));
   }
 
+  function shareFilter(state) {
+    display(3, 'Share this text for one filter suggestion?');
+    work.append(el('p', 'The page does not say which list the checkbox filters. The visit is paused before checking the box.'),
+      el('p', 'If you share, the browser will continue your approved visit only if it can check the suggestion. ' +
+        'The wait counts toward the remaining browser time. Returning without sharing ends the visit and keeps your draft.'));
+    providerDisclosure(state.review, 'AI can suggest which list and item detail to check.', { visit: state });
+    actions(button('Return without sharing', () => leave(state, true)),
+      button('Send once for a suggestion', () => advance(state), true));
+  }
+
   function filterSummary({ total, expected, visible, retained }) {
     const remaining = visible === 1 ? '1 item was' : visible + ' items were';
     return el('p', 'On this visit, ' + expected + ' of ' + total + ' visible items matched before selection. ' +
@@ -786,8 +816,15 @@ function explore(draft, interpretation) {
       const steps = el('ol', '', 'route');
       for (const step of state.confirmed) {
         const row = el('li');
-        row.append(el('strong', actionText(step)), el('p', 'Requested — ' + state.tasks[step.line - 1], 'hint'),
-          el('p', checkText(step)));
+        row.append(el('strong', actionText(step)), el('p', 'Requested — ' + state.tasks[step.line - 1], 'hint'));
+        if (step.cardFilter) {
+          const { region, field } = step.cardFilter;
+          row.append(el('h3', 'What AI suggested'),
+            el('p', 'In “' + region + '”, keep only items whose “' + field + '” is “' + step.control.name + '”.'),
+            el('p', 'Is this the list and detail you meant? If either is wrong, choose Edit brief before saving.'),
+            el('h3', 'What the browser verified'),
+            el('p', 'The box was checked. Only the items matching that detail stayed visible in this list.'));
+        } else row.append(el('p', checkText(step)));
         if (state.filterCounts?.[step.path]) row.append(filterSummary(state.filterCounts[step.path]));
         if (step.url) row.append(el('p', step.url, 'hint'));
         steps.append(row);
@@ -815,6 +852,7 @@ function explore(draft, interpretation) {
     }
     switch (state.status) {
       case 'start': return start(state);
+      case 'filter': return shareFilter(state);
       case 'question': return question(state);
       case 'review': return review(state);
       default: return finish(state);

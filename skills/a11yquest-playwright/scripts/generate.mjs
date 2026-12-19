@@ -265,7 +265,10 @@ export function render(plan) {
   }
   const cards = plan.steps?.find(step => step.cardFilter);
   if (cards) {
-    assert(filters && plan.steps.length === 1 && cards.filterList === cardBinding(cards.cardFilter));
+    // A single final card filter can follow navigation. Never use its
+    // comparison in place of an earlier explicitly linked list check.
+    assert(filters && plan.steps.at(-1) === cards && plan.steps.filter(step => step.filterList).length === 1 &&
+      cards.filterList === cardBinding(cards.cardFilter));
     fields(cards.cardFilter, ['heading', 'region', 'field']);
     for (const key of ['heading', 'region', 'field']) assert(text(cards.cardFilter[key]).length <= 128);
     screen(cards.cardFilter);

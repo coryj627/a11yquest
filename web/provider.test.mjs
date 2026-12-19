@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium, expect } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
-import { start, transport } from '../references/playwright/document-transport.mjs';
+import { cards, pages } from '../references/evaluation/card-pages.mjs';
+import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { localGuest } from '../references/playwright/local-guest.mjs';
 import { browserSeries } from '../references/evaluation/score.mjs';
@@ -34,7 +35,7 @@ async function guest(app) {
 
 // Only the test process routes the outbound Messages POST to this API.
 // The application cannot select a loopback provider or disable TLS.
-async function setup(t, { visit = true, html = '' } = {}) {
+async function setup(t, { visit = true, html = '', guestMode = 'restricted' } = {}) {
   const dir = mkdtempDisposableSync(join(tmpdir(), 'provider-'));
   t.after(() => dir.remove());
   const root = join(dir.path, 'workspace');
@@ -52,6 +53,7 @@ async function setup(t, { visit = true, html = '' } = {}) {
     api.requests.push({ url: req.url, headers: req.headers, method: req.method, body: Buffer.concat(chunks).toString() });
     if (api.disconnect) return res.destroy();
     if (api.hold) return api.hold();
+    await api.beforeReply?.();
     res.writeHead(api.status, { 'content-type': 'application/json', ...api.headers });
     res.end(api.raw ?? JSON.stringify(api.data));
   });
@@ -65,7 +67,7 @@ async function setup(t, { visit = true, html = '' } = {}) {
     assert.equal(options.agent, false);
     return http.request({ ...options, host: '127.0.0.1', port: server.address().port, path: new URL(address).pathname }, receive);
   });
-  const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted', provider });
+  const app = workspace(root, { allowDiscovery: true, guestMode, provider });
   t.after(app.close);
   if (visit) await guest(app);
   const preview = () => app('providerpreview', draft);
@@ -1246,4 +1248,219 @@ test('a distinct quoted heading needs both the selected link destination and the
     }
   }
   assert.deepEqual(net.requests, ['/', '/article', '/', '/article']);
+});
+
+const walk = 'Filter by Paved';
+const walkingPage = names => cards(pages[0], 'rows(1)[0].hidden=true', names);
+const filterReply = (region = 'r2', attribute = 'a2') => reply({ choices: [{ example: 'e1', region, attribute }] });
+async function guestFilter(app, brief = walk) {
+  const startVisit = await app('explorepreview', { url: start, brief });
+  return app('exploreallow', { token: startVisit.token });
+}
+
+test('a final filter shares just the reviewed inventory and replays a different catalogue without AI', async t => {
+  const { app, api, net, root, records } = await setup(t, { visit: false, guestMode: 'interactive' });
+  net.body = '<h1>Welcome</h1><a href="/article">Find a walking route</a>';
+  net.article = walkingPage();
+  api.data = filterReply();
+  const offer = await guestFilter(app, 'Open Find a walking route\n' + walk);
+  assert.equal(offer.status, 'filter', offer.reason);
+  assert.equal(offer.commands, 2);
+  assert.equal(api.requests.length, 0);
+  const { body } = offer.review;
+  assert.match(body, /Underfoot/);
+  assert.doesNotMatch(body, /Open Find|field-station|Maple|Spruce|Fern|Dirt|Gravel|item-|synthetic/);
+  await assert.rejects(app('providersend', { token: offer.token }));
+  assert.deepEqual(await app('explorestatus', { id: offer.id }), offer);
+  const result = await app('explorefilter', { token: offer.token });
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.commands, 3);
+  assert.deepEqual(result.confirmed[1].cardFilter, { heading: pages[0].heading, region: 'Walking trails', field: 'Underfoot' });
+  assert.deepEqual(result.filterCounts['step-2'], { total: 3, expected: 2, visible: 2, retained: 2 });
+  assert.deepEqual(net.requests, ['/', '/article']);
+  assert.deepEqual(api.requests.map(req => req.body), [body]);
+  await assert.rejects(app('explorefilter', { token: offer.token }));
+  assert.equal((await app('home')).saved.length, 0);
+  assert.equal(records().length, 2);
+  const saved = await app('approve', { token: result.approve });
+  const offline = workspace(root);
+  t.after(offline.close);
+  assert.deepEqual((await offline('open', saved)).steps, saved.steps);
+  const { cwd, contents } = await extract(t, offline, await offline('export', saved));
+  assert.doesNotMatch(contents.toString(), /Maple|Spruce|Fern|provider\.example|Nearby parking|synthetic-key/);
+  simulateDocuments(cwd, net.body, walkingPage(['Oak', 'Ash', 'Elm', 'Fir']));
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.modelCalls, 0);
+  assert.equal(replay.requests, 2);
+  const broken = await extract(t, offline, await offline('export', saved));
+  assert(broken.contents.equals(contents));
+  // Switch one match and one nonmatch without changing the script, link
+  // labels, checkbox state or number of remaining items.
+  const swapped = walkingPage().replace('Underfoot: Dirt', 'Underfoot: Paved')
+    .replace(/Underfoot: Paved(?![\s\S]*Underfoot: Paved)/, 'Underfoot: Dirt');
+  simulateDocuments(broken.cwd, net.body, swapped);
+  await assert.rejects(replayExtraction(broken.cwd), { code: 1, stdout: /^indeterminate / });
+  const runs = join(broken.cwd, 'runs');
+  const failure = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(f => f.endsWith('.json')))));
+  assert.equal(failure.unassisted.confirmed.length, 1);
+  assert.equal(failure.scriptSha256, replay.scriptSha256);
+  assert.equal(failure.modelCalls, 0);
+  assert.equal(api.requests.length, 1);
+  t.diagnostic('Guest visit ' + result.browserMs + ' ms including the test API, independent replay ' + replay.elapsedMs + ' ms');
+});
+
+test('keyboard review distinguishes a wrong AI meaning from a matching change without another save decision', async t => {
+  const { root, provider, api, net } = await setup(t, { visit: false });
+  net.body = cards(pages[0], 'rows(1)[1].hidden=true');
+  api.data = filterReply('r2', 'a1');
+  const { url, server } = await serve(root, { provider });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 540 }, forcedColors: 'active' });
+  page.setDefaultTimeout(5000);
+  const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+  const heading = name => expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
+  const brief = page.getByLabel('Steps to follow');
+  const work = page.locator('#work');
+  await page.goto(url);
+  await page.getByLabel('Starting URL').fill(start);
+  await brief.fill(walk);
+  for (const decline of [true, false]) {
+    await press('Review new site');
+    await press('Allow guest journey');
+    await heading('Share this text for one filter suggestion?');
+    await expect(work).toContainText('“Underfoot” matches “Paved” on 2 of 3');
+    await expect(work).toContainText('reserves 5 cents');
+    await expect(work).toContainText(endpoint);
+    await expect(work).not.toContainText('Maple');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    assert.equal(api.requests.length, 0);
+    if (decline) {
+      await press('Return without sharing');
+      await expect(brief).toBeFocused();
+      await expect(brief).toHaveValue(walk);
+    }
+  }
+  await press('Send once for a suggestion');
+  await heading('Review your new plan');
+  const review = await work.ariaSnapshot();
+  assert.match(review, /What AI suggested[\s\S]*Walking trails[\s\S]*Parking[\s\S]*Paved[\s\S]*What the browser verified[\s\S]*2 of 3 visible/);
+  assert.equal(await work.getByRole('button', { name: 'Approve and save plan' }).count(), 1);
+  assert.equal(await work.getByRole('checkbox').count(), 0);
+  await press('Edit brief');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(walk);
+  assert.equal(api.requests.length, 1);
+  assert.equal((await workspace(root)('home')).saved.length, 0);
+});
+
+test('a filter offer cannot be bypassed, repurposed, or used after a change of provider', async t => {
+  const { app, api, net, configure, records } = await setup(t, { visit: false, guestMode: 'interactive' });
+  net.body = walkingPage();
+  for (const action of ['exploreallow', 'explorefilter']) {
+    const { token } = await guestFilter(app);
+    const result = await app(action, { token, ...(action === 'explorefilter' && { field: 'Parking' }) });
+    assert.equal(result.reason, 'permission');
+    assert.equal(result.commands, 1);
+    await assert.rejects(app('explorefilter', { token }));
+  }
+  const { token } = await guestFilter(app);
+  configure({ endpoint: 'https://other.example.org/v1/messages' });
+  assert.equal((await app('explorefilter', { token })).reason, 'filterFailed');
+  assert.equal(api.requests.length, 0);
+  assert.deepEqual(records(), []);
+});
+
+test('a missing, invalid or contradicted filter suggestion cannot produce a plan', async t => {
+  const { app, api, net, records } = await setup(t, { visit: false, guestMode: 'interactive' });
+  net.body = walkingPage();
+  for (const [data, reason, commands] of [
+    [filterReply('none', 'none'), 'filterUnclear', 1],
+    [filterReply('r9', 'a1'), 'filterFailed', 1],
+    [filterReply('r2', 'a1'), 'filterUnconfirmed', 2],
+  ]) {
+    api.data = data;
+    const { token } = await guestFilter(app);
+    const result = await app('explorefilter', { token });
+    assert.equal(result.reason, reason);
+    assert.equal(result.commands, commands);
+    assert(!result.approve);
+  }
+  assert.equal((await guestFilter(app)).reason, 'filterUnavailable');
+  assert.equal(api.requests.length, 3);
+  assert.equal(records().find(r => r.failure === 'invalid').invalidReason, 'source');
+});
+
+test('same-count row changes before release or during the reply stop before selection', async t => {
+  const { app, api, net } = await setup(t, { visit: false, guestMode: 'interactive' });
+  net.body = walkingPage();
+  api.data = filterReply();
+  let guest;
+  const launch = chromium.launch.bind(chromium);
+  t.mock.method(chromium, 'launch', async options => (guest = await launch(options)));
+  const swap = () => guest.contexts()[0].pages()[0].locator('main a').last()
+    .evaluate(link => { link.href = '/replacement'; });
+  for (const during of [false, true]) {
+    const { token } = await guestFilter(app);
+    if (during) api.beforeReply = swap;
+    else await swap();
+    const result = await app('explorefilter', { token });
+    assert.equal(result.reason, 'changed');
+    assert.equal(result.commands, 1);
+    assert(!result.approve);
+    assert.equal(api.requests.length, Number(during));
+  }
+});
+
+test('stopping during a filter request ends the visit without selection, retry or approval', async t => {
+  const { app, api, net, records } = await setup(t, { visit: false, guestMode: 'interactive' });
+  net.body = walkingPage();
+  for (const disconnect of [false, true]) {
+    const client = new AbortController();
+    const started = Promise.withResolvers();
+    api.hold = started.resolve;
+    const { id, token } = await guestFilter(app);
+    const request = app('explorefilter', { token }, client.signal);
+    await Promise.race([started.promise, request.then(() => assert.fail('Visit ended too early'))]);
+    await assert.rejects(app('explorefilter', { token }));
+    if (disconnect) client.abort();
+    else assert.equal((await app('explorestop', { id })).status, 'stopping');
+    const result = await request;
+    assert.equal(result.reason, 'cancelled');
+    assert.equal(result.commands, 1);
+    assert(!result.approve);
+    await assert.rejects(app('explorefilter', { token }));
+  }
+  assert.equal(api.requests.length, 2);
+  assert.equal(records().filter(r => r.failure === 'cancelled').length, 2);
+});
+
+test('selection, explicit relationships, missing evidence and unsafe labels do not ask to share', async t => {
+  const { app, net, api, records } = await setup(t, { visit: false, guestMode: 'interactive' });
+  net.body = walkingPage();
+  const selection = await guestFilter(app, 'Check the box for Paved');
+  assert.equal(selection.status, 'complete');
+  assert.equal(selection.confirmed[0].filterList, null);
+  net.body = walkingPage().replace('<input', '<input aria-controls="missing"');
+  assert.equal((await guestFilter(app)).reason, 'filterMissing');
+  net.body = cards(pages[3]);
+  assert.equal((await guestFilter(app, 'Filter by Shade')).reason, 'filterMissing');
+  for (const text of ['private.example.org', 'https://private.example.org/', 'password: private']) {
+    net.body = walkingPage().replaceAll('Underfoot', text);
+    const result = await guestFilter(app);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.commands, 1);
+    assert(!result.review);
+  }
+  net.body = `<fieldset><legend>Surface</legend><label><input type="checkbox" aria-controls="routes">Paved</label></fieldset>
+    <ol id="routes" aria-label="Trails"><li><a href="/a">Village</a><dl><dt>Surface</dt><dd>Paved</dd></dl></li>
+      <li><a href="/b">Hills</a><dl><dt>Surface</dt><dd>Gravel</dd></dl></li></ol>
+    <script>document.querySelector("input").onchange=()=>routes.children[1].hidden=true</script>`;
+  const linked = await guestFilter(app);
+  assert.equal(linked.status, 'complete', linked.reason);
+  assert(linked.confirmed[0].filterList && !linked.confirmed[0].cardFilter);
+  assert.equal(api.requests.length, 0);
+  assert.deepEqual(records(), []);
 });

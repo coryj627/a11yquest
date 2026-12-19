@@ -1,7 +1,8 @@
+import { hash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { sampleEffect, verifyEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
-import { cardBaseline, cardBinding, cardResult } from '../skills/a11yquest-playwright/scripts/card-filter.mjs';
+import { cardSample, cardInventory, cardBaseline, cardBinding, cardResult } from '../skills/a11yquest-playwright/scripts/card-filter.mjs';
 import { filterBaseline, filterResult, verifiedFilter } from '../skills/a11yquest-playwright/scripts/filter-evidence.mjs';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
@@ -41,6 +42,19 @@ export async function observeEffect(page, step, observation, after, pin) {
   observation.effect = sample;
 }
 
+// Keep a local fingerprint of the full sample across the decision and
+// provider wait. Equal counts alone would miss a replaced or renamed row.
+export async function filterEvidence(page, step, brief) {
+  const target = await interactiveTarget(page, step, byRole, observedContainers);
+  const view = await cardSample(target, step, false);
+  if (!view) return;
+  const option = step.control.name;
+  const regions = cardInventory(view, option);
+  if (!regions.some(area => area.attributes.some(a => a.matches && a.matches < area.count))) return;
+  const source = { brief, heading: view.heading, group: step.scopePath.at(-1).name, option, regions };
+  return { source, digest: hash('sha256', JSON.stringify(view)) };
+}
+
 // Bind the final live check to one element. A locator that re-resolves
 // after replacement must not silently dispatch to the new control.
 export async function dispatch({ page, guard }, step, previous, signal, record, before, intent, trial) {
@@ -49,11 +63,12 @@ export async function dispatch({ page, guard }, step, previous, signal, record, 
   if (step.shows) requireEvidence(await byRole(page, step.shows).count() === 0);
   if (step.hides) requireEvidence(await byRole(page, step.hides).isVisible());
   const target = step.scopePath && await interactiveTarget(page, step, byRole, observedContainers);
-  let baseline = target && step.input === 'check' ? await filterBaseline(target, step) : undefined;
-  if (!baseline && trial) {
-    baseline = await cardBaseline(target, step, trial);
-    if (baseline) screen(baseline.cardFilter);
+  const baseline = trial ? await cardBaseline(target, step, trial) :
+    target && step.input === 'check' ? await filterBaseline(target, step) : undefined;
+  if (trial?.digest && (!baseline || trial.digest !== hash('sha256', JSON.stringify(baseline.view)))) {
+    throw new Error('changed');
   }
+  if (baseline?.cardFilter) screen(baseline.cardFilter);
   if (intent.requireFilter && !baseline) throw new Error('filterMissing');
   const action = target
     ? await prepareInteractive(page, target, step)
