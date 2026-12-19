@@ -1,5 +1,6 @@
 import { destination, documentBytes, publicAddress } from './public-guest.mjs';
 import { stylesheetPolicy } from './static-styles.mjs';
+import { operatorStyle } from './operator-style.mjs';
 import { consequential } from './consequential.mjs';
 
 // Also embedded in the standalone script. The browser stays offline. Only
@@ -128,6 +129,16 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
 /* styles */      if (parsed.search && kind === 'stylesheet' && !request.isNavigationRequest()) {
+/* omit */
+        if (/\/[a-z0-9_-]+$/i.test(parsed.pathname) && !operatorStyle(parsed.href)) {
+          requireScope(++attempts <= 64, 'limit', resource);
+          const base = publicAddress(parsed.origin + parsed.pathname);
+          requireScope(base.href + parsed.search === request.url() && !unsafeGuestAction(base.pathname), 'path', resource);
+          await styles.withhold(request.url());
+          counts.withheldStyles = (counts.withheldStyles ?? 0) + 1;
+          return await route.abort('blockedbyclient');
+        }
+/* end omit */
 /* styles */        requireScope(/\.css$/i.test(parsed.pathname) || styles.listed(parsed.href), 'stylePath', resource);
 /* styles */        const url = await styles.authorize(request.url());
 /* styles */        const file = await read(url, kind);

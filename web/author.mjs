@@ -105,7 +105,7 @@ function strategy(site, selected) {
   if (selected.length === 3) return 'pitch';
 }
 
-export function describe({ draft, name, observations, reader, checks, landing, source }) {
+export function describe({ draft, name, observations, reader, checks, landing, source, withheldStyles }) {
   const { start, stop, revision } = draft.definition.journey;
   const steps = route(draft.definition).map(({ instruction, outcome, variable }, i) => {
     const { control, within, url } = observations[i];
@@ -116,6 +116,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
     return { instruction, outcome, role: control.role, within: within?.name, url };
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),
+    ...(withheldStyles && { withheldStyles }),
     url: start.url, account: draft.account, environment: draft.environment,
     project: draft.project, steps, forbid: stop.forbid, tasks: draft.tasks, clarifications: draft.clarifications, reader };
 }

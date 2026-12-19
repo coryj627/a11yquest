@@ -761,3 +761,30 @@ test('keyboard review keeps the stop and prohibition while correcting a conflict
   await expect(button('Allow this action')).toHaveCount(0);
   assert.deepEqual(net.requests, ['/', '/article']);
 });
+
+test('keyboard and Virtual disclose the limited rendering before permission, saving, replay and export', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  net.body = '<link rel="stylesheet" href="/palette?scheme=canary"><label><input type="checkbox">Coastal</label>';
+  await input.fill('field-station.example.org');
+  await brief.fill('Check the Coastal checkbox');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /block an unsupported stylesheet[\s\S]*Allow guest journey/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  const review = await read('Approve and save plan');
+  assert.match(review, /blocked 1 stylesheet[\s\S]*Layout and available controls[\s\S]*Coastal/);
+  assert.doesNotMatch(review, /palette|canary/);
+  await press('Approve and save plan');
+  await heading('Allow one Playwright run?');
+  assert.match(await read('Allow one run'), /blocked 1 stylesheet[\s\S]*same files on the same pages/);
+  await press('View results without running');
+  await heading('Journey results');
+  await expect(page.getByText(/blocked 1 stylesheet/)).toBeVisible();
+  await press('Review export');
+  await heading('Review your export');
+  assert.match(await read('Download journey ZIP'), /blocked 1 stylesheet/);
+  assert.deepEqual(net.requests, ['/']);
+});

@@ -602,7 +602,7 @@ function explore(draft, interpretation) {
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         state.stylePolicy === 2
           ? 'The page can request a stylesheet with a short version number or an exact theme or display setting checked by the person who set up a11yQuest. Other address parameters stop the visit.'
-          : 'A stylesheet listed by the page can include a short version number. Other address parameters stop the visit.',
+          : 'The page can request a stylesheet with a short version number. The browser may block an unsupported stylesheet and continue only if it can verify your steps. The page may look different.',
         'A private record keeps your request, page addresses, control names and results on this computer. Saving the plan, sharing with AI and running a test are separate choices.',
         'Allow within 5 minutes. The browser has 30 seconds and up to 64 actions, including opening the page. It can make up to 64 requests and load up to 12 MB in total.',
       ]), el('h2', 'Your request'), original());
@@ -706,6 +706,7 @@ function explore(draft, interpretation) {
     const complete = state.status === 'complete' && state.candidate;
     display(complete ? 4 : 3, complete ? 'Review your new plan' : 'Exploration stopped');
     $('saved').hidden = false;
+    styleNotice(state);
     if (complete) {
       work.append(el('p', state.approve
         ? 'Check the actions and results from this visit. Approval saves this plan and its evidence privately on this computer. Running it is a separate choice.'
@@ -876,6 +877,13 @@ function clarify(input, { task, index, options, previous }) {
   }, true));
 }
 
+function styleNotice(data) {
+  if (!data.withheldStyles) return;
+  const number = data.withheldStyles;
+  work.append(el('p', 'The browser blocked ' + number + (number === 1 ? ' stylesheet.' : ' stylesheets.') +
+    ' Layout and available controls may differ from a normal visit. Only the steps verified in this view count.'));
+}
+
 function route(data, container = work) {
   if (data.clarifications && !data.inventory) {
     container.append(el('h2', 'Your clarifications'), list(data.clarifications));
@@ -940,6 +948,8 @@ function permit(s, reader = false) {
     if (s.landing) work.append(el('p', 'The first page must open at ' + s.landing +
       '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.'));
     else if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
+    styleNotice(s);
+    if (s.withheldStyles) work.append(el('p', 'Replay must block the same files on the same pages and verify each step again.'));
     if (s.stylePolicy) work.append(el('p', s.stylePolicy === 2
       ? 'Stylesheets with a version or a display setting must match the ones checked when you saved this journey.'
       : 'Versioned stylesheets must match the ones checked when you saved this journey.'));
@@ -966,6 +976,7 @@ const stopReasons = {
 function results(s) {
   show(s.discovered ? 6 : 4, 'Journey results', version(s), false, s.discovered ? guestStages : preparedStages);
   work.append(el('p', s.url, 'lead'));
+  styleNotice(s);
   if (s.blocked) work.append(el('p', s.blocked));
   else if (!s.attempts.length) work.append(el('p', s.discovered ? 'No attempts yet. Your plan is saved.' :
     'No attempts yet. Your plan is saved and can be exported without running.'));
@@ -1017,6 +1028,7 @@ function reviewExport(s, data) {
   filename.id = 'downloadName';
   work.append(el('h2', 'ZIP filename'), filename,
     el('p', 'The last code stays the same for every revision of this journey.', 'hint'));
+  styleNotice(data);
   route(data);
   work.append(el('h2', 'Included in the download'),
     el('p', 'The definition, site addresses, visible control names, sample values, review fingerprint, Playwright test, setup instructions and progress counts for ' + data.attempts.length + ' attempts.'));

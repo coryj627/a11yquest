@@ -49,6 +49,7 @@ export function readerHandoff(record, evidence, supplied) {
   });
   const body = { format: 1, journey: plan.journey, environment: plan.environment,
     start: plan.start, landing: plan.landing, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',
+    ...(plan.withheldStyles && { withheldStyles: plan.withheldStyles }),
     assumptions: reviewed.draft.assumptions, readerOutput: 'unmeasured', readerPosition: 'unmeasured',
     readerScript: 'unavailable' };
   screen(body);
