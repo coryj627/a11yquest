@@ -317,11 +317,14 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* outcomes */        try {
 /* outcomes */        if (step.effect) await replayEffect(page, step, byRole, false, pin);
 /* classic *//* discovered */        const prepared = await prepareAction(page, target, step);
+/* filter */        const baseline = step.filterList && await filterBaseline(target, step);
+/* filter */        if (step.filterList && baseline?.list !== step.filterList) throw new Error();
 /* interactive */        const prepared = await prepareInteractive(page, target, step);
 /* discovered */        act = prepared.act;
 /* discovered */        try {
         await dispatch(step.input, act, async () => {
           await effect();
+/* filter */          if (step.filterList && verifiedFilter(await filterResult(target, step, baseline)) !== step.filterList) throw new Error();
 /* outcomes */          if (step.effect) await replayEffect(page, step, byRole, true, pin);
 /* outcomes */          else await verifyDiscovered(page, target, step, byRole, expect);
 /* regular *//* existing *//* discovered */          await verifyDiscovered(page, target, step, byRole, expect);

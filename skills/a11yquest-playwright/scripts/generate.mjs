@@ -7,6 +7,7 @@ import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
+import { filterSample, filterBaseline, filterResult, verifiedFilter } from './filter-evidence.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { pinEffect, sampleEffect, verifyEffect, replayEffect } from './outcomes.mjs';
 import { discoveredTarget, observedContainers, prepareAction, verifyDiscovered, soleHeadingMatches } from './discovered.mjs';
@@ -253,6 +254,15 @@ export function render(plan) {
       'Use the reviewed level of the only heading on a public destination.');
     network += '\n' + soleHeadingMatches;
   }
+  let filters = false;
+  for (const step of plan.steps ?? []) {
+    if (step.filterList === undefined) continue;
+    assert(discovered && interactive && mode === 'public' && step.input === 'check' && step.check === 'checked' &&
+      (step.filterList === null || (typeof step.filterList === 'string' && /^[a-f0-9]{64}$/.test(step.filterList) &&
+        step.scopePath.at(-1)?.role === 'group' && step.scopePath.at(-1).name)));
+    if (step.filterList) filters = true;
+  }
+  if (filters) network += '\n' + [filterSample, filterBaseline, filterResult, verifiedFilter].join('\n');
   const outcomes = discovered && plan.steps.some(step => step.effect);
   if (outcomes) {
     assert(mode === 'prepared' && plan.environment === 'Local');
@@ -272,6 +282,7 @@ export function render(plan) {
   // A callback preserves literal $ replacement tokens in serialized page data.
   return withFetch(withScripts(withStyles(withStorage(template)))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
+    .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')
     .replace(/^\/\* (sole|regular) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'sole') === sole ? line : '')
     .replace(/^\/\* (outcomes|existing) \*\/([^\n]*\n)/gm, (_, scope, line) =>

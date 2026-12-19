@@ -67,6 +67,39 @@ Both error cases received a trusted event, announced the same offline status and
 - Replay a saved link and checkbox from a freshly installed ZIP. Keep the exported contents identical while changing only the synthetic site. The original completed. Changing a blocked `fetch` to XHR at the same address, adding a handled XHR, requesting data on arrival or checking the box with an XHR stopped replay. An ineffective checkbox also failed verification with no network change.
 - Preserve earlier runner diagnostics and exact approved bytes. Seventeen previous variants matched and a prior saved approval with a blocked `fetch` reopened.
 
+### Visible filter results
+
+[Issue #141](https://github.com/coryj627/a11yquest/issues/141) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Shared comparison](../../../skills/a11yquest-playwright/scripts/filter-evidence.mjs) · [Tests](../../../web/filter-evidence.test.mjs)
+
+**Decision.** The author supplies an option. The browser can sometimes derive a check of the visible results from the page. Playwright verifies the scoped native checkbox and its state. A separate comparison is needed because both a broken filter and a working one can produce the same checked state, status message and number of results.
+
+| Author's words | What the plan can confirm |
+|---|---|
+| Check the box for Woodland | Check the selection. Include the list check when independently verified. Otherwise explain that only the selection is verified. |
+| Filter by Woodland | Require the checkbox and the list check. Stop before acting if the browser cannot derive a meaningful starting set. After acting, stop without saving if the list cannot be confirmed. |
+
+**How it works.** The interactive guest browser shows the intended action before the single visit decision. No extra visit, model call, product name, exact count or technical input is required.
+
+1. Use the unique requested checkbox, its named group and the matching visible fieldset legend. Require one explicit `aria-controls` reference to a visible, named native list. Check the same list ID and label throughout the action and on replay.
+2. Each visible row needs one identifying same-origin text link with a distinct path and a single visible definition for the field named by the legend. For example, the field is Habitat and its value is Woodland. Compare the full value with the requested checkbox name. Skip rows removed from layout with `display: none`. Reject unclear evidence such as missing labels, multiple definitions, duplicate identities, nested lists, explicit partial sets and busy lists. Limit the sample to 128 rows and 32 terms per row.
+3. Read twice before checking. Require agreement and at least one match and one nonmatch. After checking, read twice again. Require the same set of matching paths and titles, each still labelled with the option, and no other visible rows. Order may change. Late or ambiguous changes can leave the result unconfirmed. The comparison describes the sampled view.
+4. Show the original count, expected matches, visible count and retained matches when comparable. Keep the comparison counts in the private receipt. The comparison discards row identities and records a digest of the list ID and label. On checkbox journeys the observer still compares headings for stability and keeps their levels and multiplicity, but omits list item heading text from receipts. A separately requested control can still appear by name.
+5. Reconstruct the check from the bound receipts. A verified filter cannot disappear on an unrelated edit. The generated test derives a fresh subset on every authorized run. An older saved selection keeps its original meaning.
+
+**Evaluation.** Run `node --test web/filter-evidence.test.mjs` with `A11YQUEST_VERIFY_INSTALL=1` for fresh offline installs. Use `web/browser.test.mjs` for keyboard and Guidepup Virtual review at 320 CSS pixels. The first baseline confirmed the checkbox on both working and ineffective pages and rejected explicit filter wording. The updated synthetic trials gave these results.
+
+| Case | Observation |
+|---|---|
+| Two of three matched, then reordered | Both matches remained. A new catalogue in the same ZIP run kept three of four. |
+| Status claimed two matches but the list stayed unchanged | Selection alone could be saved. An explicit filter stopped. |
+| Two rows remained but one was wrong, even when relabelled | Independent replay stopped. |
+| All or none matched, the link to the list was unclear, or a row lacked a usable label | Explicit filtering stopped before selection. |
+| List changed, a match disappeared or XHR began on selection | The same ZIP stopped. The denied request stayed off the network. |
+
+The first privacy check with titles in headings found them in private observations. After minimization, the same check found no such titles in the tested receipts, handoff, ZIP or run log. A second main heading inside an item still prevented destination verification.
+
+**Limit.** A catalogue that starts incomplete can still produce an exact subset of the visible items. The earlier [XHR comparison](#xmlhttprequest-recovery) has no independent field labels. The guest guard continues to block XHR and stop the visit. This evaluation involved synthetic sites only. It establishes neither recovery of missing data nor independent completion of the [author-selected case](#author-selected-case).
+
 ### Disposable guest storage
 
 [Issue #134](https://github.com/coryj627/a11yquest/issues/134) · [Guest browser](../../../web/discovery.mjs) · [Shared guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) · [Browser and ZIP tests](../../../web/guest-storage.test.mjs)

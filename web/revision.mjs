@@ -171,6 +171,7 @@ export function revise(parent, request) {
       if (source) field.value = intentFor(source).value;
     }
     if (!isDeepStrictEqual(step.effect, effect)) return false;
+    if (finished && (prior.filterList ?? null) !== (step.filterList ?? null)) return false;
     const fields = ['input', 'check', 'within', 'scopePath', 'anchor', 'presentation', 'hides', 'control', 'value', 'url', 'shows'];
     return fields.every(field => {
       if (field === 'scopePath' && listSource && prior.scopePath && step.scopePath &&

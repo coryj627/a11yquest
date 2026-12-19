@@ -146,6 +146,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       check.input = step.input;
       check.scopePath = step.scopePath;
       if (step.anchor) check.anchor = step.anchor;
+      if (step.filterList !== undefined) check.filterList = step.filterList;
     }
     if (step.presentation) check.presentation = step.presentation;
     if (step.check === 'closure') check.parentHeading = parent.headings.find(h => h.level === 1).name;
@@ -158,6 +159,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       // Revision matching above requires the same outer scope and a
       // verified common list before the innermost item can change.
       if (interactive && revision.listSource) priorCheck.scopePath = step.scopePath;
+      // Older approvals do not carry the explicit selection-only marker.
+      if (check.filterList === null && priorCheck.filterList === undefined) priorCheck.filterList = null;
       assert.deepEqual(check, priorCheck);
     }
     collect?.(step, before.observation, after.observation);

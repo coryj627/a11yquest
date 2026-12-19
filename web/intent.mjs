@@ -159,6 +159,8 @@ function interactiveClause(part) {
   if (point) return [{ kind: /^focus/i.test(source) ? 'focus' : 'hover', name: unquote(point[1]), ...place }];
   const box = /^(check|uncheck) (?:the )?(?:(?:check ?box|box) for (.+)|(.+) check ?box)$/i.exec(source);
   if (box) return [{ kind: lower(box[1]), name: unquote(box[2] ?? box[3]), ...place }];
+  const filter = /^filter (?:(?:the )?results )?by (.+)$/i.exec(source);
+  if (filter) return [{ kind: 'check', name: unquote(filter[1]), requireFilter: true, ...place }];
   if (unavailableInteraction(source)) return clause(source);
   return clause(source.replace(/^select /i, 'activate ')).map(intent =>
     ({ ...intent, ...(intent.name && { name: unquote(intent.name) }), ...place }));

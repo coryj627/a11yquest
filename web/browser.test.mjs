@@ -435,7 +435,7 @@ test('keyboard and Virtual review the default interactive visit before a single 
   await press('Allow guest journey');
   await heading('Review your new plan');
   await expect(button('Allow this action')).toHaveCount(0);
-  await expect(page.getByText('The checkbox changes to checked.')).toBeVisible();
+  await expect(page.getByText(/The checkbox changes to checked\. This verifies only the selection/)).toBeVisible();
   await press('Approve and save plan');
   await heading('Allow one Playwright run?');
   await expect(page.getByText(/Versioned stylesheets must match/)).toBeVisible();
@@ -830,4 +830,33 @@ test('keyboard and Virtual users hear why a blocked data request stopped the vis
   assert.match(message, /Earlier requests may have reached the site/);
   assert.doesNotMatch(message, /private-marker|lookup-marker|XMLHttpRequest|A request may have been sent/);
   assert.deepEqual(net.requests, ['/']);
+});
+
+test('keyboard and Virtual distinguish a matching list from a checked box with the wrong items', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  const pageBody = `<fieldset><legend>Surface</legend>
+    <label><input type="checkbox" aria-controls="routes">Paved</label></fieldset>
+    <ol id="routes" aria-label="Routes">
+      <li><a href="/a">Village</a><dl><dt>Surface</dt><dd>Paved</dd></dl></li>
+      <li><a href="/b">Hills</a><dl><dt>Surface</dt><dd>Gravel</dd></dl></li>
+    </ol><script>document.querySelector("input").onchange=()=>routes.children[0].hidden=true</script>`;
+  net.body = pageBody;
+  await input.fill(start);
+  await brief.fill('Filter the results by Paved');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Check “Paved” and verify which items remain visible/);
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  assert.match(await read('Start a new journey'), /box was checked[\s\S]*1 of 2 visible items[\s\S]*including 0 of the original matches/);
+  await press('Edit brief');
+  net.body = pageBody.replace('children[0]', 'children[1]');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  const review = await read('Approve and save plan');
+  assert.match(review, /Every matching item[\s\S]*1 of 2 visible items[\s\S]*including 1 of the original matches/);
+  assert.doesNotMatch(review, /Village|Hills/);
+  assert.deepEqual(net.requests, ['/', '/']);
 });

@@ -704,6 +704,12 @@ function explore(draft, interpretation) {
       button('Allow this action', () => advance(state), true));
   }
 
+  function filterSummary({ total, expected, visible, retained }) {
+    const remaining = visible === 1 ? '1 item was' : visible + ' items were';
+    return el('p', 'On this visit, ' + expected + ' of ' + total + ' visible items matched before selection. ' +
+      'After selection, ' + remaining + ' visible, including ' + retained + ' of the original matches.');
+  }
+
   function finish(state) {
     const complete = state.status === 'complete' && state.candidate;
     display(complete ? 4 : 3, complete ? 'Review your new plan' : 'Exploration stopped');
@@ -720,6 +726,9 @@ function explore(draft, interpretation) {
       work.append(el('p', state.reason === 'ambiguousOutcome' ? ambiguity
         : explanation[state.reason] || 'We could not verify this visit.'),
         el('p', 'This plan is incomplete. No journey was saved.'));
+      if (state.reason === 'filterUnconfirmed' && state.filterCounts?.[state.stoppedAt.path]) {
+        work.append(filterSummary(state.filterCounts[state.stoppedAt.path]));
+      }
       if (state.reason === 'boundary') {
         const rules = {
           origin: 'It points outside the allowed site.', query: 'Its address includes parameters outside this visit.',
@@ -779,6 +788,7 @@ function explore(draft, interpretation) {
         const row = el('li');
         row.append(el('strong', actionText(step)), el('p', 'Requested — ' + state.tasks[step.line - 1], 'hint'),
           el('p', checkText(step)));
+        if (state.filterCounts?.[step.path]) row.append(filterSummary(state.filterCounts[step.path]));
         if (step.url) row.append(el('p', step.url, 'hint'));
         steps.append(row);
       }
