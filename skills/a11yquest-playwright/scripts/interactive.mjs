@@ -27,6 +27,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   const stopped = controller.signal;
   const pins = new Map();
   let pending, expected, first, origin, attempts = 0, bytes = 0;
+/* passive */  let sealedDocument;
   counts.requests = 0;
   function stop() {
     if (stopped.aborted) return;
@@ -61,6 +62,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   for (const event of ['download', 'dialog', 'frameattached', 'worker']) page.once(event, () => outside('operation'));
   page.on('framenavigated', frame => {
     if (frame !== page.mainFrame() || frame.url() !== expected) outside();
+/* passive */    // Keep the old page sealed while its approved successor is in flight.
+/* passive */    else if (!pending && sealedDocument !== expected) sealedDocument = undefined;
   });
   // The CSP sandbox also denies forms, popups, child frames and workers.
   // Observe denied active operations even when Chromium raises no request.
@@ -78,6 +81,26 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* fetch */    const unhandled = console.warn.bind(console, 'a11yQuest:unhandled');
 /* fetch */    addEventListener('unhandledrejection', () => unhandled(), true);
 /* scripts */    addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) block(); }, true);
+/* passive */    // Register before site listeners. The page can only tighten this document's limits.
+/* passive */    const protectedLinks = new WeakSet();
+/* passive */    const protect = protectedLinks.add.bind(protectedLinks);
+/* passive */    const protectedLink = protectedLinks.has.bind(protectedLinks);
+/* passive */    let active = false;
+/* passive */    Object.defineProperty(window, '__a11yQuestProtectLink', { value: link => {
+/* passive */      protect(link);
+/* passive */      active = true;
+/* passive */    } });
+/* passive */    const stopClick = console.warn.bind(console, 'a11yQuest:scope-stop');
+/* passive */    const cancel = Function.call.bind(Event.prototype.preventDefault);
+/* passive */    const halt = Function.call.bind(Event.prototype.stopImmediatePropagation);
+/* passive */    const path = Function.call.bind(Event.prototype.composedPath);
+/* passive */    const some = Function.call.bind(Array.prototype.some);
+/* passive */    for (const type of ['click', 'auxclick']) addEventListener(type, event => {
+/* passive */      if (!active || (event.isTrusted && !some(path(event), protectedLink))) return;
+/* passive */      cancel(event);
+/* passive */      halt(event);
+/* passive */      stopClick();
+/* passive */    }, true);
     addEventListener('submit', event => { event.preventDefault(); block(); }, true);
     HTMLFormElement.prototype.submit = HTMLFormElement.prototype.requestSubmit = block;
     window.open = () => { block(); return null; };
@@ -150,6 +173,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       if (['document', 'script', 'stylesheet'].includes(kind)) resource = kind;
       requireScope(request.frame() === page.mainFrame() && request.method() === 'GET' &&
         !request.redirectedFrom(), 'request', resource);
+/* passive */      if (sealedDocument) requireScope(request.isNavigationRequest() && pending && request.url() === pending,
+/* passive */        'navigation', resource);
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
 /* author */      if (kind === 'xhr' || kind === 'fetch') resource = kind;
@@ -217,6 +242,10 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       pending = expected = target.href;
       return target.href;
     },
+/* passive */    async protectLink(element) {
+/* passive */      sealedDocument = expected;
+/* passive */      await element.evaluate(el => window.__a11yQuestProtectLink(el));
+/* passive */    },
     arm(address) {
       stopped.throwIfAborted();
       const target = publicAddress(address);

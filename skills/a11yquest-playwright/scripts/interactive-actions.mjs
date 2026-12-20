@@ -47,6 +47,7 @@ export async function prepareInteractive(page, target, step) {
     if (control.role === 'checkbox' && await target.isChecked() === checked) throw new Error();
     if (!await target.evaluate((el, prior) => el === prior, element, { timeout })) throw new Error();
     return {
+/* passive */      element,
       async act() {
         if (input === 'focus') await element.focus();
         else if (input === 'hover') {
@@ -71,6 +72,7 @@ export async function prepareInteractive(page, target, step) {
         else if (input === 'uncheck') await element.uncheck({ timeout });
         else if (input === 'click') await element.click({ timeout });
         else throw new Error();
+/* passive */        if (step.protectedAnchor && !await target.evaluate((el, prior) => el === prior, element, { timeout })) throw new Error();
       },
       dispose: () => element.dispose(),
     };
@@ -95,6 +97,8 @@ export async function verifyInteractive(page, step, byRole, containers) {
   const point = pointerPositions.get(page);
   if (!await target.evaluate((el, { action, point }) => {
     if (action.anchor && el.href !== action.anchor) return false;
+/* passive */    if (action.protectedAnchor && (!el.matches('a[href]') || el.hasAttribute('ping') ||
+/* passive */        el.hasAttribute('download') || (el.target && el.target !== '_self'))) return false;
     if (action.input === 'focus') return el === document.activeElement && el.matches(':focus');
     if (action.input === 'hover') return point && el.contains(document.elementFromPoint(point.x, point.y));
     if (action.check === 'disclosure') return el.ariaExpanded === 'true';

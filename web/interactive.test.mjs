@@ -1280,23 +1280,122 @@ test('a blocked bag request still needs the exact menu, link, destination and re
   assert.deepEqual((await app('home')).saved, []);
 });
 
-test('a locally blocked bag request cannot authorize focus on a protected destination', async t => {
-  const { net, explore } = setup(t);
-  // The same named, focusable link opens the same menu. Only its address
-  // changes. A footer link with that name must never serve as a substitute.
-  const link = body.replace('<button type="button"', '<a href="/hub"').replace('</button>', '</a>');
-  net.body = link + menuLoad(bagAddress);
-  const permitted = await explore(menuOnly);
-  assert.equal(permitted.status, 'complete', permitted.reason);
-  assert.equal(permitted.confirmed[0].input, 'focus');
+const protectedMenu = body.replace('<button type="button"', '<a href="/buy-guides" onclick="return false"')
+  .replace('</button>', '</a>');
+
+for (const input of ['focus', 'hover']) test(input + ' on a protected destination keeps the link closed through ZIP replay', async t => {
+  const { app, net, root, explore } = setup(t);
+  const movement = input === 'focus' ? 'onfocus' : 'onmouseenter';
+  const text = input === 'focus' ? brief : brief.replace('focus on', 'hover over');
+  // The opener only works in a clean context. Arrival needs state set in this same visit.
+  const home = protectedMenu.replace('onfocus', movement) + menuLoad(bagAddress).replace('request.send()', `
+    if (localStorage.length || sessionStorage.length || document.cookie) document.querySelector('nav').remove();
+    localStorage.setItem('private-state', 'local-marker');
+    sessionStorage.setItem('private-state', 'session-marker');
+    request.send()`);
+  Object.assign(net, { body: home, article: menuArticle });
+  const result = await explore(text);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.withheldBag, 1);
+  assert.deepEqual(result.confirmed.map(step => step.input), [input, 'click', 'click', 'click', 'check']);
+  assert.equal(result.confirmed[0].anchor, start + 'buy-guides');
+  assert.equal(result.confirmed[0].url, undefined);
   assert.deepEqual(net.requests, ['/', '/article']);
-  net.requests.length = 0;
-  net.body = link.replace('/hub', '/buy-guides') + menuLoad(bagAddress);
-  const protectedLink = await explore(menuOnly);
-  assert.equal(protectedLink.withheldBag, 1);
-  assert.equal(protectedLink.reason, 'permission');
-  assert.equal(protectedLink.commands, 1);
-  assert.deepEqual(protectedLink.confirmed, []);
-  assert(!protectedLink.approve);
-  assert.deepEqual(net.requests, ['/']);
+  const saved = await app('approve', { token: result.approve });
+  assert.match(saved.steps[0].outcome, /link stays unopened.*Coast.*Sea birds/);
+  assert.doesNotMatch(JSON.stringify(app.handoff(saved.key)), /buy-guides/);
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  for (const change of [{ protectedAnchor: undefined }, { anchor: start + 'hub' }, { input: 'click' },
+    { url: start + 'article' }, { anchor: 'https://else.example.org/buy' }, { check: 'destination' }]) {
+    const copy = structuredClone(plan);
+    Object.assign(copy.steps[0], change);
+    assert.throws(() => render(copy));
+  }
+  const { cwd, contents } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, home, menuArticle);
+  const pass = await replayExtraction(cwd);
+  assert.equal(pass.unassisted.outcome, 'completed');
+  assert.equal(pass.commandCount, 6);
+  assert.equal(pass.requests, 2);
+  assert.equal(pass.modelCalls, 0);
+  assert.equal(pass.withheldBag, 1);
+  assert.doesNotMatch(contents.toString(), privateMenu);
+  t.diagnostic(input + ' guest ' + result.browserMs + ' ms. Fresh ZIP ' + pass.elapsedMs + ' ms.');
+
+  for (const [name, changed] of [
+    ['changed address', home.replace('/buy-guides', '/buy-other')],
+    ['changed while pointing', home.replace('topics.hidden=false', "topics.hidden=false;this.target='_blank'")],
+    ['scripted activation', home.replace('topics.hidden=false', 'topics.hidden=false;this.click()')],
+    ['early navigation', home.replace('topics.hidden=false', "topics.hidden=false;location.href='/article'")],
+    ['unexpected resource', home.replace('topics.hidden=false',
+      "topics.hidden=false;document.head.append(Object.assign(document.createElement('script'),{src:'/extra.js'}))")],
+  ]) {
+    const copy = await extract(t, app, await app('export', saved));
+    assert(copy.contents.equals(contents));
+    simulateDocuments(copy.cwd, changed, menuArticle);
+    await assert.rejects(replayExtraction(copy.cwd), { code: 1, stdout: /^indeterminate / }, name);
+    const runs = join(copy.cwd, 'runs');
+    const log = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(f => f.endsWith('.json')))));
+    assert.equal(log.scriptSha256, pass.scriptSha256, name);
+    assert.equal(log.requests, 1, name);
+    assert.deepEqual(log.unassisted.confirmed, [], name);
+  }
+});
+
+test('focus on a protected destination works without a setup denial and cannot turn into activation', async t => {
+  const { net, explore, app } = setup(t);
+  net.body = protectedMenu;
+  const focus = 'Focus on Field notes in the top nav';
+  const result = await explore(focus);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.withheldBag, undefined);
+  const saved = await app('approve', { token: result.approve });
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, protectedMenu, '');
+  const pass = await replayExtraction(cwd);
+  assert.equal(pass.unassisted.outcome, 'completed');
+  assert.equal(pass.requests, 1);
+  const stop = await explore(focus + '\nFollow Field notes in the top nav');
+  assert.equal(stop.reason, 'permission');
+  assert.deepEqual(stop.confirmed.map(s => s.input), ['focus']);
+  assert(!stop.approve);
+  assert.deepEqual(net.requests, ['/', '/']);
+});
+
+test('a protected destination stays blocked while only the next verified page can load its assets', async t => {
+  const { net, explore } = setup(t);
+  net.body = protectedMenu;
+  net.article = '<script src="/article.js"></script>' + article;
+  net.scripts = { '/article.js': { body: 'void 0', headers: { 'content-type': 'text/javascript' } } };
+  const result = await explore(menuOnly);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.deepEqual(net.requests, ['/', '/article', '/article.js']);
+});
+
+test('a protected destination gives no authority to follow, substitute or trigger another action', async t => {
+  const { app, net, explore } = setup(t);
+  for (const [name, html, task = menuOnly] of [
+    ['activate', protectedMenu, 'Follow Field notes in the top nav'],
+    ['protected section', protectedMenu.replace('Primary', 'Basket')],
+    ['another site', protectedMenu.replace('/buy-guides', 'https://else.example.org/buy-guides')],
+    ['private address', protectedMenu.replace('/buy-guides', '/login/buy-guides')],
+    ['download', protectedMenu.replace('href=', 'download href=')],
+    ['popup', protectedMenu.replace('href=', 'target="_blank" href=')],
+    ['ping', protectedMenu.replace('href=', 'ping="/other" href=')],
+    ...["this.click()", "location.href=this.href", "history.pushState({},'', '/other')",
+      "this.dispatchEvent(new MouseEvent('click',{cancelable:true}))", "this.download='data'",
+      "this.replaceWith(this.cloneNode(true))", "this.ping='/other'",
+      "this.dispatchEvent(new MouseEvent('auxclick'))", "fetch('/order',{method:'POST'})",
+      "document.querySelector('footer a').click()", "this.href='/buy-other'", "this.blur()"]
+      .map(code => [code, protectedMenu.replace('topics.hidden=false', 'topics.hidden=false;' + code)]),
+  ]) {
+    net.body = html;
+    net.requests.length = 0;
+    const result = await explore(task);
+    assert.equal(result.status, 'interrupted', name);
+    assert.deepEqual(result.confirmed, [], name);
+    assert(!result.approve);
+    assert.deepEqual(net.requests, ['/'], name);
+  }
+  assert.deepEqual((await app('home')).saved, []);
 });

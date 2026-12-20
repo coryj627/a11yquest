@@ -909,19 +909,23 @@ for (const bag of [false, true]) test('keyboard and Virtual explain the menu che
       x.open('GET', '/data-marker?sort=private-marker');
       x.send();
     </script>`;
-  if (bag) net.body = net.body.replace('/data-marker', '/bag/data-marker');
+  if (bag) net.body = net.body.replace('/data-marker', '/bag/data-marker')
+    .replace('<button type="button"', '<a href="/buy-guides"').replace('</button>', '</a>');
   net.article = '<main><h1>Sea birds</h1></main>';
   await input.fill(start);
   await brief.fill('Focus on Field notes in the top nav\nFollow Sea birds under Coast');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /including one for a shopping bag[\s\S]*menu opens, the requested link appears/);
+  const limits = await read('Allow guest journey');
+  assert.match(limits, /including one for a shopping bag[\s\S]*menu opens, the requested link appears/);
+  assert.match(limits, /Focus and hover[\s\S]*Protected destinations stay blocked/);
   assert.deepEqual(net.lookups, []);
   await press('Allow guest journey');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /blocked 1 background request[\s\S]*other menu items are missing[\s\S]*Coast[\s\S]*Sea birds/);
-  assert.doesNotMatch(review, /This filter check|data-marker|private-marker/);
+  assert.equal(/link stays unopened/.test(review), bag);
+  assert.doesNotMatch(review, /This filter check|data-marker|private-marker|buy-guides/);
   const limitation = /blocked a shopping bag request before sending it[\s\S]*missing or out of date/;
   assert.equal(limitation.test(review), bag);
   await press('Approve and save plan');

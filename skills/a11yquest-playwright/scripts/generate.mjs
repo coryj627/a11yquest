@@ -151,11 +151,14 @@ function validateGuest(plan) {
       const { input, control, check, url, anchor, scopePath } = step;
       assert(!unsafeGuestAction(control.name) && !step.effect && !step.hides && step.value === undefined);
       assert(Array.isArray(scopePath) && scopePath.every(s => observedContainers.includes(s.role) && typeof s.name === 'string'));
-      if (plan.withheldBag) assert(!scopePath.some(scope => unsafeGuestAction(scope.name)));
+      if (plan.withheldBag || step.protectedAnchor) assert(!scopePath.some(scope => unsafeGuestAction(scope.name)));
+      if (Object.hasOwn(step, 'protectedAnchor')) assert(step.protectedAnchor === true && control.role === 'link');
       assert.deepEqual(step.within, scopePath.findLast(part => part.name));
       if (control.role === 'link') {
         const target = publicAddress(url ?? anchor);
-        assert(target.origin === landing.origin && !unsafeGuestAction(target.pathname));
+        assert(target.origin === landing.origin);
+        if (unsafeGuestAction(target.pathname)) assert(step.protectedAnchor && anchor && url === undefined);
+        else assert(!step.protectedAnchor);
         assert(input === 'click' ? check === 'destination' && url && !anchor && step.shows?.role === 'heading'
           : !url && anchor && !step.shows && ['focus', 'hover'].includes(input) && check === input);
       } else {
@@ -222,6 +225,8 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
+  const passive = interactive && plan.steps.some(s => s.protectedAnchor);
+  const withPassive = source => source.replace(/^\/\* passive \*\/([^\n]*\n)/gm, (_, line) => passive ? line : '');
   const withXHR = source => source.replace(/^\/\* bag \*\/([^\n]*\n)/gm, (_, line) => bag ? line : '')
     .replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => {
       if (!xhr) return '';
@@ -242,7 +247,7 @@ export function render(plan) {
       const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8')
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
-      let guard = withFetch(withStorage(embed('interactive.mjs')));
+      let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))));
       // Only a new visit can authorize the landing origin in its disposable context.
       if (!storage) {
         guard = guard.replace("sandbox allow-scripts allow-same-origin; worker-src 'none';", 'sandbox allow-scripts;');
@@ -258,7 +263,7 @@ export function render(plan) {
           .replace(' || listed(input)', '').replace(' || styles.listed(parsed.href)', ''));
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
       network += 'const pointerPositions = new WeakMap();\n';
-      network += [interactiveTarget, prepareInteractive, verifyInteractive].join('\n');
+      network += withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'));
       if (menu) network += '\n' + [menuPair, menuEvidence].join('\n');
     } else {
       // Preserve the signed bytes of document-only journeys from before
@@ -315,7 +320,7 @@ export function render(plan) {
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withFetch(withScripts(withStyles(withStorage(template)))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withPassive(withFetch(withScripts(withStyles(withStorage(template))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* menu \*\/([^\n]*\n)/gm, (_, line) => menu ? line : '')
     .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')
