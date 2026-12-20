@@ -9,7 +9,7 @@ import { menuEvidence } from '../skills/a11yquest-playwright/scripts/menu-eviden
 import { observedContainers } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
-import { capability, menuRequest, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { capability, menuRequest, openingMenu, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep, dispatch, filterEvidence, observeEffect, verifyTransition } from './interaction.mjs';
 import { actionText } from './guided.js';
 
@@ -69,6 +69,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     if (interactive && !revision && route.actions.length === 1 && only.requireFilter) mode.xhrPolicy = 1;
     const menu = interactive && !revision && menuRequest(route.actions);
     if (menu) mode.xhrPolicy = 3;
+    if (menu && ['focus', 'hover'].includes(only.kind)) mode.menuWait = 1;
     // Only an in-process evaluation fixture may supply a screened mapping.
     // No client request, model reply or stored journey can turn this on.
     const trial = interactive && !revision && route.tasks.length === 1 && route.actions.length === 1 &&
@@ -267,7 +268,6 @@ export function exploration(root, { address, open, environment, simulateCart, in
           record('started', { permission, ...mode, environment, url, route, limits, until, edit, interpretation });
           commands++;
           browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy);
-          if (menu && counts.withheldXHR) browser.menu = menuEvidence(browser.page, byRole, observedContainers, menu);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;
@@ -309,6 +309,9 @@ export function exploration(root, { address, open, environment, simulateCart, in
             if (step.effect) pin = await pinEffect(browser.page, step, byRole);
             await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, authority, step, observation: before });
+            if (menu && !steps.length && openingMenu(menu, mode.menuWait, counts.withheldXHR, context.initial, step)) {
+              browser.menu = menuEvidence(browser.page, byRole, observedContainers, menu);
+            }
             const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent, mapping);
             after = await verifyTransition(browser, step, options, pin, transition, soleHeading, baseline);
             if (browser.menu) {
@@ -330,7 +333,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
           reason = 'ambiguousOutcome';
           alternatives = error.alternatives;
         } else if (error instanceof Problem) reason = sharing ? 'filterFailed' : 'filterUnavailable';
-        else if (['filterMissing', 'filterUnconfirmed', 'menuStart', 'menuOpen', 'menuArrival'].includes(error.message)) reason = error.message;
+        else if (['filterMissing', 'filterUnconfirmed', 'menuStart', 'menuOpen', 'menuArrival',
+          'menuAmbiguous', 'menuMissing', 'menuChanged', 'menuLate'].includes(error.message)) reason = error.message;
         else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
         else reason = browser ? 'changed' : 'unavailable';
       } finally {
@@ -342,7 +346,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       reason = cause ?? (Date.now() >= until ? 'expired' : browserMs >= limits.browserMs ? 'timeout' : reason);
       if (interactive && counts.blockedRequests) reason = 'boundary';
       if (step && phase) {
-        try { record(step.path + '-after', { permission, step, phase, observation: after, reason, ...(reason && { transition }) }); }
+        try { record(step.path + '-after', { permission, step, phase, observation: after, reason, ...((reason || transition.menuOpening) && { transition }) }); }
         catch { reason ??= 'storage'; }
       }
       if (after?.filter && (!reason || reason === 'filterUnconfirmed')) {

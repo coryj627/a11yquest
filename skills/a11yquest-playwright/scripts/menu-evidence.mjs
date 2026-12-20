@@ -80,6 +80,11 @@ export function menuEvidence(page, byRole, containers, menu) {
       require(!await panels.count() && !await links.count());
       stage = 'opening';
     },
+/* wait */    async wait(report) {
+/* wait */      if (stage === 'done') return;
+/* wait */      require(stage === 'opening' && !panel);
+/* wait */      ({ panel, anchor, href } = await waitForMenu(navigation, trigger, panels, links, report, timeout));
+/* wait */    },
     async after(step) {
       if (stage === 'done') return;
       if (stage === 'arrival') {
@@ -97,12 +102,57 @@ export function menuEvidence(page, byRole, containers, menu) {
       }
       require(stage === 'opening' && step === opener);
       require(await panels.count() === 1 && await links.count() === 1);
+/* wait */      if (!panel) {
       panel = await panels.elementHandle({ timeout });
       anchor = await links.elementHandle({ timeout });
       href = await anchor.evaluate(el => el.href);
+/* wait */      }
       await opened();
       stage = 'open';
       return { menu };
     },
   };
+}
+
+// Playwright can wait for a single match. Keep the first section and link
+// across both waits so one cannot silently replace the other while opening.
+export async function waitForMenu(navigation, trigger, panels, links, report, timeout) {
+  const deadline = performance.now() + timeout;
+  const remaining = () => Math.max(1, Math.ceil(deadline - performance.now()));
+  const [sections, targets] = await Promise.all([panels.elementHandles(), links.elementHandles()]);
+  const first = { sections: Math.min(2, sections.length), links: Math.min(2, targets.length) };
+  report.menuOpening = first;
+  const fail = reason => {
+    first.result = reason;
+    throw new Error(reason);
+  };
+  if (sections.length > 1 || targets.length > 1) fail('menuAmbiguous');
+  const take = (matches, locator) => matches[0] ?? locator.elementHandle({ timeout: remaining() });
+  const link = async () => {
+    const anchor = await take(targets, links);
+    return { anchor, href: await anchor.evaluate(el => el.href) };
+  };
+  let panel, anchor, href;
+  try {
+    // Strict role lookups exclude hidden controls. Pin the address as soon as
+    // the link appears, even if its section is still missing.
+    [panel, { anchor, href }] = await Promise.all([take(sections, panels), link()]);
+    await Promise.all([panel, anchor].map(el => el.waitForElementState('stable', { timeout: remaining() })));
+  } catch (error) {
+    const [groups, matches] = await Promise.all([panels.count(), links.count()]);
+    first.lastSections = Math.min(2, groups);
+    first.lastLinks = Math.min(2, matches);
+    if (groups > 1 || matches > 1) fail('menuAmbiguous');
+    if (((panel || sections.length) && !groups) || ((anchor || targets.length) && !matches)) fail('menuChanged');
+    if (error.name === 'TimeoutError') fail(groups && matches ? 'menuLate' : 'menuMissing');
+    fail('menuChanged');
+  }
+  // A detached element can have a stable bounding box. A same-named
+  // replacement must not inherit the observation of the original node.
+  if (!await navigation.evaluate((nav, { trigger, panel, anchor, href }) =>
+    nav.isConnected && [trigger, panel, anchor].every(el => nav.contains(el)) &&
+    anchor.href === href, { trigger, panel, anchor, href })) fail('menuChanged');
+  if (performance.now() > deadline) fail('menuLate');
+  first.result = first.sections && first.links ? 'immediate' : 'delayed';
+  return { panel, anchor, href };
 }

@@ -7,7 +7,7 @@ import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
-import { menuEvidence, menuPair } from './menu-evidence.mjs';
+import { menuEvidence, menuPair, waitForMenu } from './menu-evidence.mjs';
 import { cardSample, cardInventory, cardBinding, cardBaseline, cardResult } from './card-filter.mjs';
 import { filterSample, filterBaseline, filterResult, verifiedFilter } from './filter-evidence.mjs';
 import { publicAddress } from './public-guest.mjs';
@@ -199,11 +199,14 @@ export function render(plan) {
   const menu = plan.steps?.[0]?.menu;
   const bag = Object.hasOwn(plan, 'withheldBag');
   if (bag) assert(plan.withheldBag === 1 && menu && xhr, 'A blocked shopping bag request requires a verified menu.');
+  const wait = Object.hasOwn(plan, 'menuWait');
+  if (wait) assert(menu && storage && plan.menuWait === (xhr ? 'after-denial' : 'ordinary') &&
+    ['focus', 'hover'].includes(plan.steps[0].input));
   if (menu !== undefined) {
     const [opener, link] = plan.steps;
     fields(menu, ['section', 'link']);
     screen(menu);
-    assert(xhr && text(menu.section) && text(menu.link) && menuPair(opener, link, menu) &&
+    assert((xhr || wait) && text(menu.section) && text(menu.link) && menuPair(opener, link, menu) &&
       link.shows?.name.toLowerCase() === menu.link.toLowerCase(), 'Verify the opening menu, link and heading.');
   }
   if (xhr) assert(background && plan.fetchDigests.includes(plan.xhrDigest) &&
@@ -225,6 +228,7 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
+  const withWait = source => source.replace(/^\/\* wait \*\/([^\n]*\n)/gm, (_, line) => wait ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
   const withPassive = source => source.replace(/^\/\* passive \*\/([^\n]*\n)/gm, (_, line) => passive ? line : '');
   const withXHR = source => source.replace(/^\/\* bag \*\/([^\n]*\n)/gm, (_, line) => bag ? line : '')
@@ -264,7 +268,8 @@ export function render(plan) {
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
       network += 'const pointerPositions = new WeakMap();\n';
       network += withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'));
-      if (menu) network += '\n' + [menuPair, menuEvidence].join('\n');
+      if (menu) network += '\n' + [menuPair, withWait(menuEvidence.toString())].join('\n');
+      if (wait) network += '\n' + waitForMenu;
     } else {
       // Preserve the signed bytes of document-only journeys from before
       // the pinned connection acquired an optional resource reader.
@@ -320,7 +325,7 @@ export function render(plan) {
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withPassive(withFetch(withScripts(withStyles(withStorage(template))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(template)))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* menu \*\/([^\n]*\n)/gm, (_, line) => menu ? line : '')
     .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')

@@ -181,18 +181,21 @@ test('focus, hover and activation are distinct and missing sections cannot fall 
   const { net, explore } = setup(t);
   net.body = body.replace('onfocus', 'onmouseenter');
   const focus = await explore();
-  assert.deepEqual(focus.confirmed.map(s => s.input), ['focus']);
-  assert.equal(focus.reason, 'missing');
+  assert.equal(focus.stoppedAt.kind, 'focus');
+  assert.equal(focus.commands, 2);
+  assert.deepEqual(focus.confirmed, []);
+  assert.equal(focus.reason, 'menuMissing');
   const wrong = await explore(brief.replace('focus on', 'hover over').replace('Coast', 'Inland'));
-  assert.equal(wrong.reason, 'missing');
+  assert.equal(wrong.reason, 'menuMissing');
   assert.deepEqual(net.requests, ['/', '/']);
   const hover = await explore(brief.replace('focus on', 'hover over'));
   assert.equal(hover.status, 'complete', JSON.stringify(hover));
   assert.equal(hover.confirmed[0].input, 'hover');
   net.body = body.replace('onfocus', 'onclick');
   const click = await explore();
-  assert.equal(click.reason, 'missing');
-  assert.equal(click.confirmed.length, 1);
+  assert.equal(click.reason, 'menuMissing');
+  assert.equal(click.commands, 2);
+  assert.equal(click.confirmed.length, 0);
 });
 
 test('disclosures and checkboxes need independently observed transitions', async t => {
@@ -894,7 +897,9 @@ test('a visible link and matching arrival alone cannot prove that a menu opened 
   // The ordinary focus, link and heading checks can all succeed on a menu
   // that never opened. Keep this control separate from the XHR decision.
   net.body = alreadyOpen;
-  assert.equal((await explore(menuOnly)).status, 'complete');
+  const direct = await explore(menuOnly);
+  assert.equal(direct.status, 'complete');
+  assert.equal(direct.confirmed[0].menu, undefined);
   net.body += menuLoad();
   net.requests.length = 0;
   const rejected = await explore(menuOnly);
@@ -1283,16 +1288,20 @@ test('a blocked bag request still needs the exact menu, link, destination and re
 const protectedMenu = body.replace('<button type="button"', '<a href="/buy-guides" onclick="return false"')
   .replace('</button>', '</a>');
 
-for (const input of ['focus', 'hover']) test(input + ' on a protected destination keeps the link closed through ZIP replay', async t => {
-  const { app, net, root, explore } = setup(t);
+function protectedHome(input) {
   const movement = input === 'focus' ? 'onfocus' : 'onmouseenter';
-  const text = input === 'focus' ? brief : brief.replace('focus on', 'hover over');
   // The opener only works in a clean context. Arrival needs state set in this same visit.
-  const home = protectedMenu.replace('onfocus', movement) + menuLoad(bagAddress).replace('request.send()', `
+  return protectedMenu.replace('onfocus', movement) + menuLoad(bagAddress).replace('request.send()', `
     if (localStorage.length || sessionStorage.length || document.cookie) document.querySelector('nav').remove();
     localStorage.setItem('private-state', 'local-marker');
     sessionStorage.setItem('private-state', 'session-marker');
     request.send()`);
+}
+
+for (const input of ['focus', 'hover']) test(input + ' on a protected destination keeps the link closed through ZIP replay', async t => {
+  const { app, net, root, explore } = setup(t);
+  const text = input === 'focus' ? brief : brief.replace('focus on', 'hover over');
+  const home = protectedHome(input);
   Object.assign(net, { body: home, article: menuArticle });
   const result = await explore(text);
   assert.equal(result.status, 'complete', result.reason);
@@ -1398,4 +1407,150 @@ test('a protected destination gives no authority to follow, substitute or trigge
     assert.deepEqual(net.requests, ['/'], name);
   }
   assert.deepEqual((await app('home')).saved, []);
+});
+
+// The menu changes after a single interaction. A second movement or any
+// activation would stop the guest instead of helping the fixture succeed.
+const delayed = (home, change = 'topics.hidden=false', delay = 500) => home.replace('topics.hidden=false',
+  "if (this.dataset.used) this.click();this.dataset.used='yes';setTimeout(()=>{" + change + "}," + delay + ")");
+
+for (const input of ['focus', 'hover']) test('delayed menu after ' + input + ' keeps the first read and repeats the proof in a fresh ZIP', async t => {
+  const { app, root, net, explore } = setup(t);
+  const home = protectedHome(input);
+  const text = input === 'focus' ? brief : brief.replace('focus on', 'hover over');
+  Object.assign(net, { body: delayed(home), article: menuArticle });
+  const result = await explore(text);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.withheldBag, 1);
+  assert.equal(result.commands, 6);
+  assert.equal(result.confirmed[0].input, input);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  const receipt = join(root, 'exploration-' + result.id, 'step-1-after.json');
+  const { transition, observation } = JSON.parse(readFileSync(receipt));
+  assert.deepEqual(transition.menuOpening, { sections: 0, links: 0, result: 'delayed' });
+  assert.equal(observation.verified, input);
+  assert.deepEqual(observation.menu, { section: 'Coast', link: 'Sea birds' });
+  const saved = await app('approve', { token: result.approve });
+  const offline = workspace(root);
+  t.after(offline.close);
+  assert.deepEqual((await offline('open', saved)).steps, saved.steps);
+  assert.doesNotMatch(JSON.stringify(offline.handoff(saved.key)), /menuOpening|menuWait|private-marker/);
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.equal(plan.menuWait, 'after-denial');
+  for (const value of [undefined, true, 2, 30000, 'ordinary']) assert.throws(() => render({ ...plan, menuWait: value }));
+  const ordinary = structuredClone(plan);
+  delete ordinary.steps[0].menu;
+  assert.throws(() => render(ordinary));
+  let digest;
+  for (const [label, html] of [['immediate', home], ['delayed', delayed(home, undefined, 650)]]) {
+    const { cwd, contents } = await extract(t, offline, await offline('export', saved));
+    assert.doesNotMatch(contents.toString(), privateMenu);
+    assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /up to three seconds/);
+    simulateDocuments(cwd, html, menuArticle);
+    const log = await replayExtraction(cwd);
+    digest ??= log.scriptSha256;
+    assert.equal(log.scriptSha256, digest);
+    assert.equal(log.menuOpening.result, label);
+    assert.equal(log.unassisted.outcome, 'completed');
+    assert.equal(log.commandCount, 6);
+    assert.equal(log.requests, 2);
+    assert.equal(log.withheldBag, 1);
+    assert.equal(log.modelCalls, 0);
+    t.diagnostic(input + ' guest ' + result.browserMs + ' ms. ' + label + ' ZIP ' + log.elapsedMs + ' ms.');
+  }
+});
+
+test('delayed menu stops on missing, ambiguous, changed or out-of-scope openings in both guests', async t => {
+  const { app, root, net, explore } = setup(t);
+  const home = protectedHome('focus');
+  Object.assign(net, { body: home, article: menuArticle });
+  const saved = await app('approve', { token: (await explore(menuOnly)).approve });
+  const partial = home.replace('href="/article"', 'hidden href="/article"');
+  // The first panel vanishes. A later, identical replacement must not take its place.
+  const replacement = partial.replace('topics.hidden=false', `topics.hidden=false;
+    setTimeout(()=>{topics.hidden=true},200);
+    setTimeout(()=>{const copy=topics.cloneNode(true);copy.hidden=false;
+      copy.querySelector('a').hidden=false;topics.replaceWith(copy)},600)`);
+  for (const [name, html, reason, initialSections = 0] of [
+    ['missing', home.replace('onfocus', 'onmouseenter'), 'menuMissing'],
+    ['too late', delayed(home, undefined, 4500), 'menuMissing'],
+    ['unstable', delayed(home + '<style>@keyframes drift {to {transform:translateX(1000px)}}' +
+      '#topics {animation:drift 5s linear infinite}</style>'), 'menuLate'],
+    ['replaced panel', replacement, 'menuChanged', 1],
+    ['replaced opener', delayed(home, `const copy=this.cloneNode(true);copy.removeAttribute('onfocus');
+      this.replaceWith(copy);copy.focus();topics.hidden=false`), 'menuChanged'],
+    ['ambiguous', delayed(home.replace('</section>', '<a href="/other">Sea birds</a></section>')), 'menuAmbiguous'],
+    ['wrong scope', delayed(home.replace('</section>', '')
+      .replace('<a href="/article"', '</section><div hidden id="other"><a href="/article"')
+      .replace('</nav>', '</div></nav>'), 'topics.hidden=other.hidden=false'), 'menuOpen'],
+    ['request', delayed(home, "fetch('/later?extra=1')"), 'boundary'],
+    ['activation', delayed(home, 'this.click()'), 'boundary'],
+    ['early navigation', delayed(home, "location.href='/article'"), 'boundary'],
+  ]) {
+    net.body = html;
+    net.requests.length = 0;
+    const result = await explore(menuOnly);
+    assert.equal(result.reason, reason, name);
+    assert.equal(result.commands, 2, name);
+    assert.deepEqual(result.confirmed, [], name);
+    assert.equal(result.withheldBag, 1, name);
+    assert(!result.approve);
+    assert.deepEqual(net.requests, ['/'], name);
+    const receipt = join(root, 'exploration-' + result.id, 'step-1-after.json');
+    const { transition } = JSON.parse(readFileSync(receipt));
+    assert.equal(transition.menuOpening.sections, initialSections, name);
+    assert.equal(transition.menuOpening.links, 0, name);
+    assert.doesNotMatch(JSON.stringify(transition), privateMenu);
+
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, html, menuArticle);
+    await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / }, name);
+    const runs = join(cwd, 'runs');
+    const log = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(f => f.endsWith('.json')))));
+    assert.equal(log.requests, 1, name);
+    assert.equal(log.commandCount, 2, name);
+    assert.deepEqual(log.unassisted.confirmed, [], name);
+    assert.equal(log.menuOpening.sections, initialSections, name);
+    if (!['boundary', 'menuOpen'].includes(reason)) assert.equal(log.menuOpening.result, reason, name);
+    assert.doesNotMatch(JSON.stringify(log), privateMenu);
+  }
+  assert.equal((await app('home')).saved.length, 1);
+});
+
+test('an ordinary delayed menu needs no setup denial and keeps its own proof on replay', async t => {
+  const { app, net, root, explore } = setup(t);
+  net.body = delayed(protectedMenu);
+  const result = await explore(menuOnly);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.deepEqual(result.confirmed[0].menu, { section: 'Coast', link: 'Sea birds' });
+  assert.equal(result.withheldXHR, undefined);
+  assert.equal(result.commands, 3);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  const saved = await app('approve', { token: result.approve });
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.equal(plan.menuWait, 'ordinary');
+  assert.throws(() => render({ ...plan, menuWait: 'after-denial' }));
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, delayed(protectedMenu, undefined, 650), article);
+  const pass = await replayExtraction(cwd);
+  assert.equal(pass.unassisted.outcome, 'completed');
+  assert.equal(pass.menuOpening.result, 'delayed');
+  assert.equal(pass.requests, 2);
+  for (const html of [protectedMenu.replace(' hidden id="topics"', ' id="topics"'),
+    protectedMenu + menuLoad(bagAddress)]) {
+    const copy = await extract(t, app, await app('export', saved));
+    simulateDocuments(copy.cwd, html, article);
+    await assert.rejects(replayExtraction(copy.cwd), { code: 1, stdout: /^indeterminate / });
+  }
+});
+
+test('an initially exposed link in another navigation cannot bypass the delayed menu check', async t => {
+  const { net, explore } = setup(t);
+  net.body = protectedMenu.replace('onfocus', 'onmouseenter') +
+    '<nav aria-label="Secondary"><section aria-label="Coast"><a href="/article">Sea birds</a></section></nav>';
+  const result = await explore(menuOnly);
+  assert.equal(result.reason, 'menuMissing');
+  assert.deepEqual(result.confirmed, []);
+  assert(!result.approve);
+  assert.deepEqual(net.requests, ['/']);
 });
