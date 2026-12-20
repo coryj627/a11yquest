@@ -216,6 +216,32 @@ See the [separate public checks](#author-selected-case) for the remaining menu q
 
 See the [public observations](#author-selected-case) for the unresolved result.
 
+### Guest menu content
+
+[Issue #159](https://github.com/coryj627/a11yquest/issues/159) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Local comparison](../../../references/evaluation/menu-content.mjs) · [Controlled examples](../../../references/evaluation/menu-content.test.mjs)
+
+**Decision.** Compare what the guest received with what the browser exposed before trying another interaction. This is a local evaluation only. It adds no access, author prompts, saved journey fields or changes to generated tests.
+
+1. After the interactive guest checks the opening page and resolves the requested opener, call `menuContent(guest, opener, menu)` before dispatching any action. Use the existing guest guard before and after observation. Require the single retained main document response at the current address. Stop if the history is incomplete. Never fetch it again.
+2. Look for literal wording in the response. Parse the same HTML with the browser’s DOMParser in a detached document in a separate offline context with scripts and service workers disabled and all requests denied. Close that context immediately. Compare labels on leaf elements, headings, links, buttons and roles, explicit labels and navigation structure with the live document. These samples can miss split text or dynamically constructed labels.
+3. Within the resolved navigation, use Playwright to compare exact accessible names with and without hidden elements. Count visible matches separately. Distinguish a named group or region containing the link from a heading, separate button, menu item or unrelated link. Check disclosure attributes on the opener and buttons in its list item. None of these observations proves that a menu opened or that a link can be followed.
+4. Match each confirmed denial once against the Fetch and XHR history. A stylesheet with the same address cannot satisfy that check. Count Fetch paths quoted as double-quoted strings in the checked document. The count can include unrelated paths and miss computed ones. Review the purpose of a match locally. Never infer the contents of a withheld response or grant access from a string match. Keep addresses, page data, scripts and wording out of the report.
+
+**Verification.** Run `node --test references/evaluation/menu-content.test.mjs` and repeat the [independent menu checks](#bounded-menu-opening) with clean offline ZIP installs.
+
+| Controlled comparison | Finding |
+|---|---|
+| Static, inserted, removed and absent content | The opening response and rendered navigation distinguished all four. Parsing the copy sent no additional request. |
+| Hidden section, accessible name from another element, hidden link and separate disclosure | Hidden role lookups found the panel and link. The opener and disclosure remained distinct. |
+| Visible heading, named button, transparent menu item and matching link elsewhere | None supplied the required link in a named section in the requested navigation. |
+| Comment, template and script data | Literal matches supplied no usable control. |
+| Same locally denied requests, with and without a fallback | Only the fallback exposed the requested pair. The path match alone could not explain the outcome. |
+| Missing history or navigation, stopped guest and later fresh guest | The comparison stopped without a substitute source. Storage did not carry over. |
+
+All nine comparison tests and five clean ZIP checks passed. Both opening methods completed on the controlled pages. Discovery and the independent runner stopped on missing, ambiguous, replaced or out-of-scope evidence. See the [separate public findings](#author-selected-case).
+
+[Issue #160](https://github.com/coryj627/a11yquest/issues/160) will evaluate whether one narrowly constrained menu data read is feasible on controlled pages. No such access is enabled. The [opening and arrival checks](#verifying-a-menu-after-a-denied-xmlhttprequest) still apply independently to every replay.
+
 ### Visible filter results
 
 [Issue #141](https://github.com/coryj627/a11yquest/issues/141) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Shared comparison](../../../skills/a11yquest-playwright/scripts/filter-evidence.mjs) · [Tests](../../../web/filter-evidence.test.mjs)
@@ -378,6 +404,12 @@ A separate synthetic comparison exposed a timing limitation. Both methods verifi
 **Separate #157 reassessment.** The first guest verified focus on the requested navigation link. The named section and next link were both absent at the first check and at the end of the bounded wait. A separate fresh opening-page comparison verified hover and observed the same absence. Neither guest activated a link. The requested focus instruction remains unchanged.
 
 A third fresh guest inspected the opening document without interacting. No exact match for either requested label appeared among the inspected navigation elements, including hidden ones. This check cannot rule out content created later, different wording or a different rendering. Each visit sent 29 permitted requests, withheld a stylesheet and three background requests including one shopping bag XHR, and accepted 18 legacy script responses. No provider transfer, save or public replay occurred. The public checks preceded the extension to ordinary pages without a denied XHR. The public cause and independent author completion remain open under [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+**Separate #159 reassessment.** Two fresh guests inspected the opening page without interacting. The first found the requested top-level link in the delivered document and the rendered navigation. Its list item contained no separate button and the link declared no disclosure relationship. Neither requested label appeared literally in the opening response or the 19 delivered scripts. Checks of rendered text, accessible names and hidden elements found neither the section nor the requested link.
+
+The second guest repeated the content comparison. A local inspection matched the blocked request paths to their uses in the delivered document. The reusable comparison counts quoted Fetch paths and leaves interpretation to the operator. The opening document explicitly configured a submenu data source. A same-origin Fetch request with a query matched its path and was blocked locally during setup. The other Fetch and the shopping bag XHR were separate. The guest received no data from that source. The unseen response might contain different wording or no matching items. This finding cannot establish that allowing it would complete the journey.
+
+Each guest sent 29 permitted requests, withheld one stylesheet and three background reads, and accepted 18 legacy script responses. The checks took about 1.2 seconds each from launch through inspection. Neither guest moved focus, hovered, activated a link, called a model, saved a journey or replayed the public route. The original focus instruction and [independent authoring study](https://github.com/coryj627/a11yquest/issues/56) remain open.
 
 ## Restricted one-page check
 
