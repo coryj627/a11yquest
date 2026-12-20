@@ -621,7 +621,9 @@ function explore(draft, interpretation) {
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         ...(state.remaining.some(item => ['focus', 'hover'].includes(item.kind))
           ? ['Focus and hover can reveal a menu without following the link. Protected destinations stay blocked.'] : []),
-        'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
+        state.menuDataPolicy
+          ? 'The site sees your network address and requests for pages, scripts, styles and one reviewed menu file. A missing or changed file stops the visit. Other sites, sign-in, submissions and purchases are blocked.'
+          : 'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
         ...(state.menuWait ? ['After focus or hover the browser can wait up to three seconds for the menu. It won’t repeat the action.'] : []),
         state.xhrPolicy === 3
@@ -776,6 +778,7 @@ function explore(draft, interpretation) {
           navigation: 'The browser did not expect this page to open.',
           response: 'The site returned an unsupported response.',
           redirect: 'The site redirected to a different address than allowed.',
+          menuData: 'The browser could not verify the menu file checked for this page. Ask the person who set up a11yQuest to review it.',
           fetchRepeated: 'The starting page tried the same blocked request again.',
           fetchLate: 'The site tried to get more data after the starting page opened.',
           fetchChanged: 'The background requests changed when the starting page opened.',
@@ -957,6 +960,7 @@ function clarify(input, { task, index, options, previous }) {
 }
 
 function resourceNotice(data) {
+  if (data.menuReads) work.append(el('p', 'The browser loaded one checked menu file. Each run must load the same file and verify the menu again.'));
   const count = data.withheldFetches;
   if (count) work.append(el('p', 'The browser blocked ' + count + (count === 1 ? ' background request' : ' background requests') +
     ' on the first page. Some content may be missing. A new run must block the same ' +
@@ -1033,7 +1037,8 @@ function permit(s, reader = false) {
     work.append(el('p', 'This fresh guest run uses no AI. The browser has ' + s.limits.timeoutMs / 1000 +
       ' seconds and up to ' + s.limits.maxCommands + ' actions including the visit. Results stay on this computer.'));
     if (s.landing) work.append(el('p', 'The first page must open at ' + s.landing +
-      '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.'));
+      (s.menuReads ? '. The reviewed steps can use same-site scripts, styles and one checked menu file. Unexpected actions stop the run.'
+        : '. Only the reviewed steps and same-site scripts and styles are allowed. Unexpected actions stop the run.')));
     else if (s.environment === 'Public') work.append(el('p', 'Only the links shown here are allowed. Scripts, forms and other files stay blocked.'));
     resourceNotice(s);
     if (s.storagePolicy) work.append(el('p', 'The site gets new, empty temporary storage. The browser discards it when this run ends.'));

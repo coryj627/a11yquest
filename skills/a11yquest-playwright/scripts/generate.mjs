@@ -190,8 +190,9 @@ export function render(plan) {
   if (omissions) assert(styles && !rules && Number.isInteger(plan.withheldStyles) &&
     plan.withheldStyles > 0 && plan.withheldStyles <= 64);
   const digest = /^[a-f0-9]{64}$/;
+  const data = Object.hasOwn(plan, 'menuData');
   const background = Object.hasOwn(plan, 'fetchDigests');
-  if (background) assert(storage && Array.isArray(plan.fetchDigests) && plan.fetchDigests.length > 0 &&
+  if (background) assert(storage && Array.isArray(plan.fetchDigests) && (data || plan.fetchDigests.length > 0) &&
     plan.fetchDigests.length + (plan.withheldStyles ?? 0) < 64 &&
     new Set(plan.fetchDigests).size === plan.fetchDigests.length &&
     plan.fetchDigests.every(key => typeof key === 'string' && digest.test(key)));
@@ -202,6 +203,13 @@ export function render(plan) {
   const wait = Object.hasOwn(plan, 'menuWait');
   if (wait) assert(menu && storage && plan.menuWait === (xhr ? 'after-denial' : 'ordinary') &&
     ['focus', 'hover'].includes(plan.steps[0].input));
+  if (data) {
+    const pin = plan.menuData;
+    fields(pin, ['page', 'address', 'sha256']);
+    assert(wait && background && pin.page === hash('sha256', plan.landing) &&
+      [pin.address, pin.sha256].every(key => typeof key === 'string' && digest.test(key)) &&
+      !plan.fetchDigests.includes(pin.address), 'Check the reviewed menu data.');
+  }
   if (menu !== undefined) {
     const [opener, link] = plan.steps;
     fields(menu, ['section', 'link']);
@@ -228,6 +236,7 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
+  const withData = source => source.replace(/^\/\* data \*\/([^\n]*\n)/gm, (_, line) => data ? line : '');
   const withWait = source => source.replace(/^\/\* wait \*\/([^\n]*\n)/gm, (_, line) => wait ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
   const withPassive = source => source.replace(/^\/\* passive \*\/([^\n]*\n)/gm, (_, line) => passive ? line : '');
@@ -245,10 +254,15 @@ export function render(plan) {
   if (mode === 'public') {
     validateGuest(plan);
     let guest = readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
+    if (!data) {
+      const menuAccept = "url.search && url.pathname.endsWith('.json') ? 'application/json' : ";
+      assert(guest.includes(menuAccept), 'Preserve the approved guest request headers.');
+      guest = guest.replace(menuAccept, '');
+    }
     if (!styles) guest = guest.replace('url.pathname + url.search', 'url.pathname')
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
-      const embed = file => readFileSync(new URL(file, import.meta.url), 'utf8')
+      const embed = file => withData(readFileSync(new URL(file, import.meta.url), 'utf8'))
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))));
@@ -259,7 +273,7 @@ export function render(plan) {
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
       const resources = ((styles ? embed('static-styles.mjs') : '') + (scripts ? embed('script-media.mjs') : '') +
-        (background ? withXHR(embed('setup-fetch.mjs')) : '') + withScripts(withStyles(guard)))
+        (data ? embed('menu-data.mjs') : '') + (background ? withXHR(embed('setup-fetch.mjs')) : '') + withScripts(withStyles(guard)))
         .replace(/^\/\* omit \*\/\n([\s\S]*?)^\/\* end omit \*\/\n/gm, (_, block) => omissions ? block : '');
       network += '\n' + guest + (rules || omissions ? embed('operator-style.mjs') : '') + (rules
         ? resources.replace(/^\/\* rules \*\//gm, '')
@@ -325,7 +339,7 @@ export function render(plan) {
     network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(template)))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(template))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* menu \*\/([^\n]*\n)/gm, (_, line) => menu ? line : '')
     .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')

@@ -71,7 +71,7 @@ if (import.meta.main) {
   const prepared = [...sites, ...(config.sites ?? [])];
   if (new Set(prepared.map(s => s.url)).size !== prepared.length) throw new Error('Use distinct starting addresses.');
   const { url } = await serve(resolve(A11YQUEST_HOME || join(homedir(), '.a11yquest')), {
-    prepared, guestMode: config.guestMode, stylesheetRules: config.stylesheetRules,
+    prepared, guestMode: config.guestMode, stylesheetRules: config.stylesheetRules, menuDataRule: config.menuDataRule,
     project: config.project, bindings: A11YQUEST_BINDINGS && resolve(A11YQUEST_BINDINGS),
     provider: process.env.A11YQUEST_PROVIDER,
   });

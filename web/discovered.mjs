@@ -78,6 +78,16 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.equal(finish.menuWait, source.menuWait);
   if (source.menuWait !== undefined) assert(source.menuWait === 1 && source.xhrPolicy === 3 &&
     request && ['focus', 'hover'].includes(actions[0].kind));
+  assert.equal(start.menuDataPolicy, source.menuDataPolicy);
+  assert.equal(finish.menuDataPolicy, source.menuDataPolicy);
+  if (source.menuDataPolicy !== undefined) {
+    assert(source.menuDataPolicy === 1 && source.menuWait && finish.menuReads === 1);
+    assert.equal(start.menuData.page, hash('sha256', finish.landing));
+    assert(!finish.fetchDigests?.includes(start.menuData.address));
+  } else {
+    assert.equal(start.menuData, undefined);
+    assert.equal(finish.menuReads, undefined);
+  }
   if (finish.withheldBag !== undefined) assert(source.xhrPolicy === 3 && request && finish.withheldXHR === 1 && finish.withheldBag === 1);
   assert.equal(finish.fetchPolicy, source.fetchPolicy);
   if (finish.withheldFetches !== undefined || finish.fetchDigests !== undefined) {
@@ -152,7 +162,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     const after = receipt(path + '-after');
     assert(after.permission === before.permission && after.phase === 'sent' && !after.reason);
     assert.deepEqual(after.step, before.step);
-    if (!confirmed.length) menu = openingMenu(request, source.menuWait, finish.withheldXHR, context.initial, before.step);
+    if (!confirmed.length) menu = openingMenu(request, source.menuWait, finish.withheldXHR || start.menuData, context.initial, before.step);
     assert.deepEqual(after.observation.menu, confirmed.length === 0 ? menu : undefined);
     const opening = after.transition?.menuOpening;
     if (source.menuWait && menu && !confirmed.length) {
@@ -229,6 +239,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       ...original.tasks.map(line => 'Original wording — ' + line)];
   }
   return { source, draft, observations, checks, ...(interactive && { landing }),
+    ...(start.menuData && { menuData: start.menuData }),
     ...(finish.withheldXHR && { xhrDigest: finish.xhrDigest }),
     ...(finish.withheldBag && { withheldBag: finish.withheldBag }),
     ...(finish.withheldFetches && { fetchDigests: finish.fetchDigests }),
@@ -237,7 +248,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles, fetchDigests, xhrDigest, withheldBag }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles, fetchDigests, xhrDigest, withheldBag, menuData }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -249,7 +260,8 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   if (source.scriptPolicy) plan.scripts = scripts;
   if (source.stylePolicy) plan.styles = styles;
   if (source.stylePolicy === 2) plan.stylePolicy = 2;
-  if (fetchDigests) plan.fetchDigests = fetchDigests;
+  if (menuData) plan.menuData = menuData;
+  if (fetchDigests || menuData) plan.fetchDigests = fetchDigests ?? [];
   if (xhrDigest) plan.xhrDigest = xhrDigest;
   if (source.menuWait && checks[0].menu) plan.menuWait = xhrDigest ? 'after-denial' : 'ordinary';
   if (withheldBag) plan.withheldBag = withheldBag;

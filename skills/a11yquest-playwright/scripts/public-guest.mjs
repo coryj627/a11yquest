@@ -80,7 +80,7 @@ async function documentBytes(url, address, signal, counts, readResponse) {
     const req = https.request({
       hostname: address, port: 443, servername: url.hostname, rejectUnauthorized: true,
       agent: false, method: 'GET', path: url.pathname + url.search, signal,
-      headers: { Host: url.hostname, Accept: url.search ? 'text/css' : 'text/html', 'Accept-Encoding': 'identity' },
+      headers: { Host: url.hostname, Accept: url.search && url.pathname.endsWith('.json') ? 'application/json' : url.search ? 'text/css' : 'text/html', 'Accept-Encoding': 'identity' },
     }, resolve);
     req.on('error', reject);
     req.once('socket', socket => socket.once('secureConnect', () => {

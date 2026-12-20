@@ -377,7 +377,7 @@ async function reader(page) {
   return (until = 'Review plan') => page.evaluate(async until => {
     const { virtual } = await import('/test-reader.js');
     await virtual.start({ container: document.body });
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 110; i++) {
       const phrase = await virtual.lastSpokenPhrase();
       if (phrase.includes(until) && phrase.includes('button')) break;
       await virtual.next();
@@ -440,6 +440,34 @@ test('keyboard and Virtual review the default interactive visit before a single 
   await heading('Allow one Playwright run?');
   await expect(page.getByText(/Versioned stylesheets must match/)).toBeVisible();
   assert.deepEqual(net.requests, ['/']);
+});
+
+test('keyboard and Virtual explain the reviewed menu file within the one guest decision', async t => {
+  const data = '{"name":"Pears"}';
+  const path = '/menu.json?locale=en';
+  const host = { menuDataRule: { page: start, url: new URL(path, start).href, sha256: hash('sha256', data) } };
+  const { net, page, brief, input, press, heading, button } = await guestEditor(t, 1, host);
+  const read = await reader(page);
+  net.body = '<nav aria-label="Main"><button type="button" onfocus="panel.hidden=false">Guide</button>' +
+    '<section hidden id="panel" aria-label="Fruit"><a href="/article"></a></section></nav>' +
+    '<script>fetch("' + path + '").then(r=>r.json()).then(item=>document.querySelector("a").textContent=item.name)</script>';
+  net.scripts = { [path]: { body: data, headers: { 'content-type': 'application/json' } } };
+  net.article = '<h1>Pears</h1>';
+  await input.fill(start);
+  await brief.fill('Focus on Guide in the top nav, activate “Pears” under “Fruit”');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  const review = await read('Allow guest journey');
+  assert.match(review, /Visit limits[\s\S]*one reviewed menu file[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  assert.doesNotMatch(review, /locale=en|menu\.json/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  await expect(button('Allow this action')).toHaveCount(0);
+  assert.deepEqual(net.requests, ['/', path, '/article']);
+  await press('Approve and save plan');
+  await heading('Allow one Playwright run?');
+  await expect(page.getByText(/Each run must load the same file/)).toBeVisible();
 });
 
 test('keyboard and Virtual disclose operator styles in the same guest decision without revealing the address', async t => {
