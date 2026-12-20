@@ -263,6 +263,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       case 'exploreallow':
       case 'explorefilter':
       case 'exploreanswer':
+      case 'explorefollow':
       case 'explorestop':
       case 'explorestatus':
       case 'visitpreview':

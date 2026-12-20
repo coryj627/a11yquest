@@ -47,4 +47,27 @@ The facilitator provided the goals and decision sequence. No troubleshooting hin
 
 Keep [#56](https://github.com/coryj627/a11yquest/issues/56) open. The next test starts with a site the author chooses and a goal described in their own words. Capture the first result before supplying examples or changing the tool. Preserve the original wording and distinguish subsequent fixes from independent success. Recheck the ordinary edit, the version received and the author’s understanding of what ran.
 
-Track [repeated confirmations in #118](https://github.com/coryj627/a11yquest/issues/118). Measure whether a clearly labelled choice can authorize the same low-risk action without another decision, and whether saving can lead directly to revision or export. Keep separate control of test runs, data sharing and consequential actions.
+## Routine guest decisions
+
+[Issue #118](https://github.com/coryj627/a11yquest/issues/118) · [Decision and verification rules](specs/guided-discovery.md#one-decision-for-a-link) · [Author guide](web-authoring.md#explore-a-new-site)
+
+We compared [the earlier flow](https://github.com/coryj627/a11yquest/tree/32de00b6ab1d71eda0c5388359faf4668914d2f7) with the revised app in Google Chrome 159. Each check used a fresh profile, a 320 CSS pixel viewport, forced colors, keyboard navigation and Guidepup Virtual to read the app. The synthetic pages and instructions stayed the same across builds. The first measurement setup omitted the license needed to build the ZIP, then the reader stopped before reaching the download button. Restoring the file and increasing the reading limit let both versions complete the same check.
+
+Count each button activation from a filled brief, including the local preview. “Ready” means the saved version offers revision and export directly. Both download totals include previewing the ZIP and requesting the file. The restricted example also required one radio selection in each version. The counts exclude typing, Tab presses and reading. They measure interface steps, not effort or the number of times a person considered a decision.
+
+| One-link journey | Earlier to ready | Revised to ready | Earlier through download | Revised through download |
+|---|---:|---:|---:|---:|
+| Restricted guest choosing a written title over an image | 6 | 4 | 8 | 6 |
+| Default interactive guest with a unique link | 4 | 3 | 6 | 5 |
+
+In restricted mode **Follow selected link once** replaced **Apply choice** followed by **Allow this action** for eligible links. Selection alone made no request. In both modes the saved revision opened directly, removing the need to decline a separate run. Only the starting page and the chosen article were requested. All four downloads completed with no test run or AI transfer.
+
+The [host checks](../../web/exploration.test.mjs) also covered an altered alternative, an invalid choice, expiry, refusal, disconnect, duplicate use, protected destinations and a later action needing its own permission. A freshly installed ZIP required independent authorization, completed on the original page and stopped when the destination changed. Five earlier approvals reopened and 38 prior runner variants matched byte for byte.
+
+### Author-selected check
+
+One author chose a public site and a multi-step goal for a VoiceOver and keyboard session in Chrome. One request outside the study operations was refused. Its type was not recorded. The first full brief stopped during local review on line 1. A navigation instruction produced an out-of-scope destination message. Two subsequent reviews stopped on wording on line 2. No browser command ran. The author did not reach the new saved revision or link decision in those attempts. Keep this interruption separate from the button counts above.
+
+An unrelated example, “Go to Exhibits using the header navigation”, reproduced the first problem locally. The parser treated the label as an attempted change of address. [#165](https://github.com/coryj627/a11yquest/issues/165) tracks that distinction. Shortening the second instruction did not resolve it. In another local example, “Open Calendar Dialog” became a request for a dialog named “Calendar”. [#167](https://github.com/coryj627/a11yquest/issues/167) tracks literal labels and their navigation scope. Neither result establishes whether the requested controls were present on the site.
+
+The author understood that interpretation was still in progress. The facilitator provided no replacement wording and later said further attempts were unnecessary. Other assistance and understanding of optional runs remain unmeasured. The temporary workspace was removed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open to revisit the original goal in the author’s own words once the app can handle it. Preserve this first interruption separately.

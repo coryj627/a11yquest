@@ -41,6 +41,7 @@ Treat the URL, page text, model response and attachments as untrusted. Keep the 
 | Enter or edit a brief | Local parsing, screening and a preview. No target or provider request. | Changed input invalidates affected decisions. |
 | Allow a guest journey | One fresh browser for the displayed sequence, limits, starting address and optional exact redirect. | The first ambiguity, unexpected operation, change of scope, cancellation, expiry or end of the sequence. |
 | Allow a starting visit | One exact address in a fresh guest context under the shown restrictions. | Refusal, expiry, cancellation, use or an unexpected destination. |
+| [Follow selected link once](guided-discovery.md#one-decision-for-a-link) | In restricted or local exploration, follow the chosen link at the displayed address once. Selecting a radio option alone sends nothing. | Any change to the alternatives, scope or evidence, cancellation, refusal, expiry or one use. |
 | Share a proposal request | One reviewed text packet to the named provider for the stated purpose. | Any change to the packet, recipient or purpose, or consumption. |
 | Allow exploration actions | The displayed, ordered low-risk actions and sample values on the observed page. | End of the permitted sequence, ambiguity, missing evidence or a changed target. |
 | Approve and save | The specific reviewed definition and supporting observation mapping. | An edit starts a separate review. Saving grants no browser access. |

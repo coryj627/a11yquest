@@ -8,7 +8,7 @@ For [interactive public journeys](guest-permissions.md#interactive-guest-journey
 
 A complete [exploration](observed-interactions.md) can offer **Approve and save plan**. The author compares the original request and choices with the guest start, controls, methods, values, results, restrictions and stop. Editing, starting again, expiry, consumption or restart retires the approval. A lost response can return the same current decision. Neither a page label nor an AI reply can supply a new action.
 
-The [workspace](../../../web/workspace.mjs) keeps the review for 30 minutes at most. The client sends only the one-use decision token. Approval stores a private revision. **View results without running** makes no visit. Opening a revision, including after restart, performs local checks only. No provider, prepared entry, rediscovery or network request is needed.
+The [workspace](../../../web/workspace.mjs) keeps the review for 30 minutes at most. The client sends only the one-use decision token. Approval stores a private revision and opens the [saved journey](guided-discovery.md#one-decision-for-a-link). Review an export or revise it directly. **Review Playwright run** shows a separate decision. **Back to saved journey** makes no visit. Opening a revision, including after restart, performs local checks only. No provider, prepared entry, rediscovery or network request is needed.
 
 ## Private record and verification
 

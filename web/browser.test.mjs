@@ -437,6 +437,11 @@ test('keyboard and Virtual review the default interactive visit before a single 
   await expect(button('Allow this action')).toHaveCount(0);
   await expect(page.getByText(/The checkbox changes to checked\. This verifies only the selection/)).toBeVisible();
   await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await expect(button('Allow one run')).toHaveCount(0);
+  await expect(page.locator('#progress')).not.toContainText(/run|Results/);
+  assert.match(await read('Review Playwright run'), /Revision 1 saved[\s\S]*checked the steps during exploration[\s\S]*No separate test has run[\s\S]*Revise journey[\s\S]*Review export[\s\S]*Optional test/);
+  await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   await expect(page.getByText(/Versioned stylesheets must match/)).toBeVisible();
   assert.deepEqual(net.requests, ['/']);
@@ -471,6 +476,8 @@ for (const changing of [false, true]) test('keyboard and Virtual explain the ' +
   await expect(button('Allow this action')).toHaveCount(0);
   assert.deepEqual(net.requests, ['/', path, '/article']);
   await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   await expect(page.getByText(changing ? /Other menu links can change/ : /Each run must load the same file/)).toBeVisible();
 });
@@ -496,6 +503,8 @@ test('keyboard and Virtual disclose operator styles in the same guest decision w
   await expect(button('Allow this action')).toHaveCount(0);
   assert.deepEqual(net.requests, ['/', '/styles?media=screen']);
   await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   await expect(page.getByText(/display setting must match/)).toBeVisible();
 });
@@ -512,7 +521,7 @@ test('keyboard and Virtual review identify both list items before permission to 
   await press('Allow starting visit');
   await press('Allow this action');
   await press('Approve and save plan');
-  await press('View results without running');
+  await heading('Revision 1 saved');
   await press('Revise journey');
   await page.getByLabel('What should change?').fill('Open Music instead');
   await press('Review change');
@@ -525,7 +534,7 @@ test('keyboard and Virtual review identify both list items before permission to 
   assert.deepEqual(net.requests, ['/', '/art', '/']);
 });
 
-test('new site keyboard and Virtual review distinguish choosing, allowing and keeping an observed check', async t => {
+test('keyboard and Virtual authorize one selected link and separately keep an observed check', async t => {
   const { net, page, key, button, brief, input, press, heading } = await guestEditor(t);
   net.body += '<a href="/article"><svg role="img" aria-label="Read article"></svg></a>';
   const read = await reader(page);
@@ -550,21 +559,25 @@ test('new site keyboard and Virtual review distinguish choosing, allowing and ke
   await press('Allow starting visit');
   await heading('Which control did you mean?');
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
-  assert.match(await read('Apply choice'), /Welcome[\s\S]*text link[\s\S]*image link[\s\S]*Apply choice/);
-  await press('Apply choice');
+  const follow = 'Follow selected link once';
+  const offer = await read(follow);
+  assert.match(offer, /Welcome[\s\S]*opens it immediately[\s\S]*text link[\s\S]*Destination[\s\S]*Expected result[\s\S]*image link[\s\S]*Stop exploring[\s\S]*Follow selected link once/);
+  await expect(button('Apply choice')).toHaveCount(0);
+  await press(follow);
   await expect(page.locator('#error')).toBeFocused();
-  assert.match(await read('Apply choice'), /Select an option[\s\S]*Go to choices/);
+  assert.match(await read(follow), /Select an option[\s\S]*Go to choices/);
   await key('Tab');
   await key('Enter');
   const title = page.getByRole('radio', { name: /text link/ });
   await expect(title).toBeFocused();
+  await expect(title).toHaveAccessibleName(/text link.*field-station\.example\.org\/article.*Expected result/);
   await key('Space');
-  await press('Apply choice');
-  await heading('Allow action 1?');
-  await expect(page.locator('.nextAction')).toContainText(start + 'article');
-  assert.match(await read('Allow this action'), /Follow the text link[\s\S]*Expected result[\s\S]*Stop exploring[\s\S]*Allow this action/);
+  await key('ArrowDown');
+  await expect(page.getByRole('radio', { name: /image link/ })).toBeChecked();
+  await key('ArrowUp');
+  await expect(title).toBeChecked();
   assert.deepEqual(net.requests, ['/']);
-  await press('Allow this action');
+  await press(follow);
   await heading('Does this line repeat the last result?');
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(button('Review AI request')).toHaveCount(0);
@@ -814,10 +827,12 @@ test('keyboard and Virtual disclose the limited rendering before permission, sav
   assert.match(review, /blocked 1 background request[\s\S]*Some content may be missing/);
   assert.doesNotMatch(review, /palette|canary|extra\?|private-marker/);
   await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   assert.match(await read('Allow one run'), /block the same request[\s\S]*blocked 1 stylesheet[\s\S]*same files on the same pages/);
-  await press('View results without running');
-  await heading('Journey results');
+  await press('Back to saved journey');
+  await heading('Revision 1 saved');
   await expect(page.getByText(/blocked 1 stylesheet/)).toBeVisible();
   await press('Review export');
   await heading('Review your export');
@@ -842,6 +857,8 @@ test('keyboard and Virtual explain the script check without an extra authorizati
   assert.match(review, /same scripts[\s\S]*Coastal/);
   assert.doesNotMatch(review, /pond\.js/);
   await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   assert.match(await read('Allow one run'), /empty temporary storage[\s\S]*external scripts change/);
   assert.deepEqual(net.requests, ['/', '/pond.js']);
@@ -920,10 +937,12 @@ test('keyboard and Virtual carry the starting list limitation from visit review 
   assert.match(review, /blocked 1 background request[\s\S]*only the items visible before selection[\s\S]*1 of 2 visible items/);
   assert.doesNotMatch(review, /data-marker|private-marker/);
   await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   assert.match(await read('Allow one run'), /block the same request[\s\S]*only the items visible before selection/);
-  await press('View results without running');
-  await heading('Journey results');
+  await press('Back to saved journey');
+  await heading('Revision 1 saved');
   await press('Review export');
   await heading('Review your export');
   assert.match(await read('Download journey ZIP'), /only the items visible before selection/);
@@ -963,12 +982,14 @@ for (const bag of [false, true]) test('keyboard and Virtual explain the menu che
   const limitation = /blocked a shopping bag request before sending it[\s\S]*missing or out of date/;
   assert.equal(limitation.test(review), bag);
   await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   const run = await read('Allow one run');
   assert.equal(limitation.test(run), bag);
   assert.match(run, /block the same request[\s\S]*other menu items are missing/);
-  await press('View results without running');
-  await heading('Journey results');
+  await press('Back to saved journey');
+  await heading('Revision 1 saved');
   await press('Review export');
   await heading('Review your export');
   const download = await read('Download journey ZIP');

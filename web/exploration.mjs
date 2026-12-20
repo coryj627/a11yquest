@@ -213,7 +213,15 @@ export function exploration(root, { address, open, environment, simulateCart, in
           lastConfirmed: previous?.input === 'click' ? actionText(previous) : undefined,
           constraints: [route.stop, ...route.forbid.map(rule => 'Prohibited action — ' + rule)].filter(Boolean),
         }, intent.wording);
+        // Only distinct, routine links can combine selection and permission.
+        // resolve already requires enabled links and an exact same-origin URL.
+        const canFollow = !repeat && !revision?.listSource && scope.role === 'page' &&
+          choices.every(step => step.control.role === 'link' && step.input === 'click' && step.check === 'destination' &&
+            !unsafeGuestAction(step.control.name) && !unsafeGuestAction(new URL(step.url).pathname) &&
+            !unsafeGuestAction(step.within?.name ?? '')) &&
+          new Set(choices.map(step => actionText(step).toLowerCase())).size === choices.length;
         return offer({ status: 'question', question, page: decision.url, pageName, scope, wording: intent.wording,
+          ...(canFollow && { canFollow, soleHeading }),
           choices: choices.map(step => ({ choice: randomUUID(), step })) }, decision);
       }
       const previousItem = options[answer?.index ?? 0].sameListAs?.name;
@@ -221,7 +229,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
         ...(previousItem && { previousItem }) }, decision);
     }
 
-    async function handle(action, data, disconnect, mapping = trial) {
+    async function handle(action, data, disconnect, mapping = trial, followPermission) {
       if (action === 'explorestatus' && data.id === id && !busy) return view();
       // A response may still be in transit after the next token has been
       // issued. The session ID can stop work but never authorize an action.
@@ -233,8 +241,10 @@ export function exploration(root, { address, open, environment, simulateCart, in
       const { display, decision } = pending;
       const question = display.status === 'question';
       const sharing = display.status === 'filter';
-      if (action !== (sharing ? 'explorefilter' : question ? 'exploreanswer' : 'exploreallow') ||
-          Object.keys(data).length !== (question ? 2 : 1)) return stop('permission');
+      // A clarification from an older client or a model is never permission.
+      const follow = action === 'explorefollow' && question && display.canFollow === true;
+      const expected = sharing ? 'explorefilter' : question ? 'exploreanswer' : 'exploreallow';
+      if ((!follow && action !== expected) || Object.keys(data).length !== (question ? 2 : 1)) return stop('permission');
       const index = question ? display.choices.findIndex(c => c.choice === data.choice) : 0;
       if (index < 0) return stop('permission');
       if (route.problem) return stop(route.problem);
@@ -244,7 +254,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       const timeout = setTimeout(() => stop('timeout'), limits.browserMs - browserMs);
       const cancel = () => stop('cancelled');
       disconnect?.addEventListener('abort', cancel, { once: true });
-      const permission = randomUUID();
+      const permission = followPermission ?? randomUUID();
       if (interactive) authority ??= permission;
       const { step } = display;
       const intent = current();
@@ -287,7 +297,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           } else if (question) {
             const answer = { path: intent.path, line: intent.line, wording: intent.wording, step: display.choices[index].step };
             if (display.repeated) answer.repeated = true;
-            record(intent.path + '-answer', { answer, observation: before });
+            record(intent.path + '-answer', { answer, observation: before, ...(follow && { followPermission: permission }) });
             answers.push(answer);
             evidence = before;
           } else if (interactive && filterProvider && !mapping && !revision && intent.requireFilter &&
@@ -375,6 +385,12 @@ export function exploration(root, { address, open, environment, simulateCart, in
         return handle('exploreallow', { token: resumed.token }, disconnect, suggestion);
       }
       const result = next(question && !display.repeated ? { index } : undefined);
+      // Spend the explicit choice on this exact link only. Reuse the usual
+      // review checks and re-observe again immediately before dispatch.
+      if (follow && result.status === 'review') {
+        if (!isDeepStrictEqual(result.step, display.choices[index].step)) return stop('changed');
+        return handle('exploreallow', { token: result.token }, disconnect, mapping, permission);
+      }
       // Only the host sees these single-use command tokens. Each iteration
       // re-observes the next target and spends the same visit's time budget.
       if (interactive && result.status === 'review') return handle('exploreallow', { token: result.token }, disconnect);

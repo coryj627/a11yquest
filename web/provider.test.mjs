@@ -446,9 +446,8 @@ test('provider review during clarification keeps the choice through refusal, err
   await expect(page.locator('#work')).toContainText('text link');
   await press('Return to the question');
   await expect(image).toBeChecked();
-  await press('Apply choice');
-  await heading('Allow action 1?');
-  await expect(page.locator('.nextAction')).toContainText('image link');
+  await expect(image).toHaveAccessibleName(/image link.*\/article/);
+  await expect(page.getByRole('button', { name: 'Follow selected link once' })).toBeVisible();
   await press('Edit brief');
   await expect(page.getByLabel('Steps to follow')).toHaveValue('Open Read article\nOpen Another item\nStop when the page opens. Never submit.');
   assert.equal(api.requests.length, 2);
@@ -781,7 +780,7 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await press('Allow this action');
   await heading('Review your new plan');
   await press('Approve and save plan');
-  await press('View results without running');
+  await heading('Revision 1 saved');
   await press('Revise journey');
   const request = 'Take me to Events this time';
   const change = page.getByLabel('What should change?');
@@ -821,7 +820,7 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await heading('Review your new plan');
   await expect(page.locator('#work')).toContainText('Changes from revision 1 to revision 2');
   await press('Approve and save plan');
-  await press('View results without running');
+  await heading('Revision 2 saved');
   const reopened = workspace(root);
   const { saved } = await reopened('home');
   assert.equal(saved.length, 2);

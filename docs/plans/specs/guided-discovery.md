@@ -6,7 +6,7 @@
 
 The [interactive guest policy](guest-permissions.md#interactive-guest-journeys) is now the default for new public journeys. It uses one decision for the whole reviewed journey and stops on ambiguity or changed scope. The individual decisions below apply to restricted mode and controlled exercises.
 
-An author can describe a journey, review a starting visit, explore one interaction at a time and compare the resulting plan with the request. The [local app](../../../web/app.js) uses the existing editor and authenticated host. Four stages lead to review. The remaining stages cover run permission, results and [export of the selected revision](discovered-revisions.md). Prepared journeys keep their own five stages. The [one-page guest check](guest-permissions.md) remains independent. A typo, failed prepared action or unrecognized instruction never starts a visit.
+An author can describe a journey, review a starting visit, explore one interaction at a time and compare the resulting plan with the request. The [local app](../../../web/app.js) uses the existing editor and authenticated host. Four stages lead to review. Saving opens the selected revision. The author can finish, revise, [review an export](discovered-revisions.md) or review a separate run. Prepared journeys keep their own five stages. The [one-page guest check](guest-permissions.md) remains independent. A typo, failed prepared action or unrecognized instruction never starts a visit.
 
 The public workflow accepts simple English goals or numbered steps for document links under the [guest network policy](guest-permissions.md#network-boundary). The controlled test host can also exercise search and a dialog. The public URL field cannot enable the test host. A verified candidate offers a separate decision to [save, reopen and replay](discovered-replay.md).
 
@@ -25,6 +25,20 @@ The [plain-language descriptions](../../../web/guided.js) use text nodes for sit
 - Distinguish repeating an action from restating a result. For a matching observed heading or dialog transition, ask explicitly whether the line describes the preceding check. Recheck it on the live page before accepting. Keep the wording and decision with the original evidence. No extra command runs. A missing or different result stays unresolved.
 - Preserve applicable earlier choices as reminders when editing. A changed address or preceding instruction clears dependent reminders. A fresh visit always requires fresh evidence, choices and permission.
 - An unused preview can be replaced if its response was lost. An active visit must stop first. The session ID can cancel a pending request even after its next decision is in transit. It cannot authorize an action. Read the existing result after a lost response. Never repeat the browser command automatically.
+
+## One decision for a link
+
+[Issue #118](https://github.com/coryj627/a11yquest/issues/118) · [Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Permission boundaries](unfamiliar-site-authoring.md#permission-boundaries) · [Decision counts](../unfamiliar-site-sessions.md#routine-guest-decisions)
+
+In restricted mode and controlled exercises, a question can also authorize one link. Show the page, requested line, distinct controls, destinations and expected checks together. Start with no selection. Moving between radio options is local. **Follow selected link once** permits one immediate click. Show a linked error if nothing is selected. Keep **Edit brief** and **Stop exploring** available. Optional AI review cannot change a selection or approve a visit.
+
+The [host](../../../web/exploration.mjs) offers this only for distinguishable, enabled links on the current page with checked same-origin destinations. Exclude repeated actions, protected names or paths, mixed interactions and changes requiring proof of the same list. Keep the existing separate review for other eligible actions. Indistinguishable targets stop. The default interactive guest retains its one journey decision and stops at ambiguity.
+
+The [explicit link operation](observed-interactions.md#decisions) records the selected alternative and binds its one-use permission to the command receipt. Compare the alternatives before accepting the choice, then use normal review to verify the exact proposed action, compare live evidence again and check arrival. Never advance a second action under that permission. A lost response permits only reading status. Preserve the same session limits, cancellation, isolation and evidence checks through [independent replay](discovered-replay.md).
+
+After a guest plan is saved, focus the revision heading. Explain what the browser checked and whether any separate test has run. Keep revision and export available directly. Only show a run decision after **Review Playwright run**. Opening the library, returning to the revision and reviewing an export must leave the attempt count unchanged.
+
+Run `node --test web/browser.test.mjs web/exploration.test.mjs web/provider.test.mjs` for keyboard, Guidepup Virtual, scope, single use, consent and ZIP checks. Set `A11YQUEST_VERIFY_INSTALL=1` with cached packages for fresh ZIP installations.
 
 ## Reviewing an unavailable interaction
 
