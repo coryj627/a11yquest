@@ -326,6 +326,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* discovered */        act = prepared.act;
 /* discovered */        try {
 /* menu */        await menu.before(step, target);
+/* passive */        if (step.protectedAnchor) await guard.protectLink(prepared.element);
         await dispatch(step.input, act, async () => {
           await effect();
 /* filter */          if (step.filterList && verifiedFilter(await filterResult(target, step, baseline)) !== step.filterList) throw new Error();

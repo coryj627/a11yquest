@@ -20,7 +20,7 @@ New public journeys default to a fresh interactive Chromium browser. An operator
 
 | Request | Evidence required |
 |---|---|
-| Focus | Playwright focus and the active element on the scoped control. |
+| Focus | Playwright focus and the active element on the scoped control. For links, see [focus and hover on protected links](#focus-and-hover-on-protected-links). |
 | Hover | A trusted pointer move on that control and a hit test at the observed coordinates. Chromium can report a false hover selector even after a real move. |
 | Follow a link | The exact observed address, link presentation and an identifying destination heading. No direct visit to bypass the link. |
 | Expand a button | A native non-submit button changing from collapsed to expanded. A later requested control must be independently located. |
@@ -150,7 +150,7 @@ The [separate public reassessment](#author-selected-case) stopped before reachin
 **Decision.** Keep the shopping bag request off the network. A new guest journey beginning with the [requested menu pair](#verifying-a-menu-after-a-denied-xmlhttprequest) can continue provisionally after the browser confirms this local block. The rule covers a page loading its own background data. It grants no permission to interact with a shopping bag. Neither the address nor a successful menu check establishes the purpose of that request or the state of the bag.
 
 1. Derive XHR policy 3 from the author's first two instructions under the single guest decision. Revisions, single filters, unscoped links and later menus cannot enable the exception. Keep the main-frame, same-origin GET, query, exact address, credential, body, redirect, time, size and request limits. Check the public base address first. An ordinary Fetch request cannot use this exception.
-2. Only during setup, identify one whole shopping term (`bag`, `cart` or `basket`) in the normalized path. Ignore query words for classification. Removing that term for the check must leave no other protected action or second shopping term. Also stop on explicit change terms such as add, update and clear. Never rewrite or send the address. Keep the existing stop for protected control names and destinations. Reject a protected section or control ancestor when the bag request was withheld.
+2. Only during setup, identify one whole shopping term (`bag`, `cart` or `basket`) in the normalized path. Ignore query words for classification. Removing that term for the check must leave no other protected action or second shopping term. Also stop on explicit change terms such as add, update and clear. Never rewrite or send the address. Keep protected control names and visits to protected destinations blocked. Reject a protected section or control ancestor when the bag request was withheld.
 3. Use the [local denial checks](#blocked-background-reads). Confirm the exact browser failure before observation. Provide no response. The bag request uses the existing one-XHR allowance. A second XHR, a duplicate, a late or action-triggered request, or a script failure still stops the visit.
 4. Require a closed starting menu, the requested opening action, a newly exposed named section and unique link in the same navigation, unchanged controls at dispatch, exact address and identifying content heading. Verify all remaining steps. A failure cannot produce an approval. Show the limitation at the existing visit, plan, run and export decisions.
 5. Record one blocked bag request within the XHR and total counts. Keep the raw address, query and temporary storage out of the reader handoff and ZIP. Only an actual verified denial adds this rule to the standalone script. A separately authorized replay starts empty and must block the exact address set, match the XHR digest and shopping classification, and repeat the menu and arrival checks independently. Prior approvals keep their original scripts.
@@ -162,11 +162,34 @@ The [separate public reassessment](#author-selected-case) stopped before reachin
 | Working menu with an opener disabled until the browser reports a local failure | The original guard stopped during setup. With the new rule a fresh guest and a clean ZIP completed all five actions, sending only two documents. Storage persisted across the pages and started empty in each new guest. |
 | Ordinary and shopping bag ZIPs against fourteen changes each | Both stopped on missing or changed requests, swapped categories or request types, broken menus, incorrect arrival evidence, unexpected traffic and an ineffective final checkbox. |
 | Mixed protected paths, request on another origin, POST, authorization header, repeated XHR or cancellation | No protected request reached the host. No approval was available. |
-| Identical focus links differing only in destination | The ordinary link received focus and opened the menu. A purchase term in the destination stopped the guest before focus. |
+| Identical focus links differing only in destination | The ordinary link received focus and opened the menu. A purchase term in the destination stopped the guest before focus in #153. See the [subsequent evaluation](#focus-and-hover-on-protected-links). |
 | Keyboard and Guidepup Virtual | The automated checks found the warning at the existing decisions and verified the notice about missing or stale bag content. |
 | Prior approvals | Twenty-seven script variants retained identical bytes. A saved approval reopened with its original permissions. |
 
 The [public reassessment](#author-selected-case) reached the first observation. It did not verify menu opening or independent author completion.
+
+### Focus and hover on protected links
+
+[Issue #155](https://github.com/coryj627/a11yquest/issues/155) · [Authoring study #56](https://github.com/coryj627/a11yquest/issues/56) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Action checks](../../../skills/a11yquest-playwright/scripts/interactive-actions.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) · [Replay tests](../../../web/interactive.test.mjs)
+
+**Decision.** A neutral link may reveal a menu even when following its address would be a protected action. Under the existing guest decision, accept only an explicit focus or hover. Use the address to verify the link's identity. Never authorize the address as a destination, click the opener or substitute hover for focus.
+
+1. Require one enabled link in the requested scope. Check the control and ancestor names, author prohibitions, public address rules, landing origin, exact address and native link attributes. A private or cross-site address, query, download, ping or new window remains ineligible. A request to follow a protected address still stops before dispatch.
+2. Bind the guard to the same element handle used for the action. Playwright can move focus or the pointer, but a page handler can call `click()` even when navigation is canceled. Install capture listeners before site scripts. From the protected action through the rest of that document, cancel scripted click and auxiliary click events and clicks on protected elements. Stop the guest on these events. Independently block routed requests before dispatch until a separately requested, verified link arms its exact document navigation. Keep the original address, method, script, form and storage limits.
+3. Verify focus on the exact element or a trusted pointer movement and hit test. Check the link and unchanged page again. After a blocked setup XHR, still require [independent proof of the menu, scoped link and arrival](#verifying-a-menu-after-a-denied-xmlhttprequest). A successful movement alone cannot confirm the menu. No waiting period or fallback action was added in this evaluation.
+4. Reconstruct the action and protected address from the private observations. The review explains that the link stays unopened. Keep its address in the private replay binding and out of the reader handoff. The compiler rejects conflicting activation or destination data. A new grant and empty guest must repeat the checks in the standalone ZIP. Existing scripts keep their reviewed bytes.
+
+**Verification.** Run `node --test --test-name-pattern='protected destination|keyboard and Virtual explain the menu' web/interactive.test.mjs web/browser.test.mjs`. Use `A11YQUEST_VERIFY_INSTALL=1` with cached dependencies for clean offline ZIP installs.
+
+| Controlled comparison | Result |
+|---|---|
+| Focus and hover with a locally denied shopping bag XHR | Each guest and fresh ZIP completed five actions with two documents and zero model calls. Storage started empty and survived the permitted page change. |
+| Same two ZIPs against five changes each | Both stopped on a changed address, a window target added during the action, a scripted click with canceled navigation, premature navigation to the intended next page and a script request. Only the starting document was sent. |
+| Focus without a background denial | The guest and ZIP verified focus alone. A later request to follow that link stopped before activation. |
+| Keyboard and Guidepup Virtual | The visit limits explained the distinction. Plan review identified the unopened link without displaying its address. |
+| Compatibility | Twenty-eight earlier script variants matched byte for byte. Two saved approvals reopened with their original permissions. |
+
+See the [separate public checks](#author-selected-case) for the remaining menu question.
 
 ### Visible filter results
 
@@ -320,6 +343,12 @@ Each of these four visits sent 22 permitted requests, withheld one stylesheet an
 **Separate #153 reassessment.** The clarified journey reached the first observation after three confirmed local background denials, including one shopping bag XHR. The browser sent 29 permitted requests, withheld one stylesheet and accepted 18 responses with the legacy script type. A permission check stopped the journey before the first focus action. No control was confirmed.
 
 A separate fresh guest inspected only the starting page. The browser closed before the local decision check. One link matched the requested top navigation scope. Its destination contained a purchase term and triggered the existing protected-action rule. The label, named section and control ancestors did not match a restriction. No focus, activation, provider transfer, save or public replay occurred. The observation cannot establish whether the menu would open. [#56](https://github.com/coryj627/a11yquest/issues/56) remains open.
+
+**Separate #155 reassessment.** The browser verified keyboard focus on the requested top navigation link. The requested next link was absent from the observations before and after focus. The required menu check stopped the journey before any link activation. No complete step was credited.
+
+A separate fresh guest verified hover on the same control and stopped on the opening page. Neither the requested link nor the named section heading was visible in the navigation at the check. Each guest sent 29 permitted requests, withheld one stylesheet and three background requests including the shopping bag XHR, and accepted 18 legacy script responses. No protected destination was opened. Neither check used a model, saved a journey or ran a public replay. The hover comparison leaves the author's focus instruction unchanged.
+
+A separate synthetic comparison exposed a timing limitation. Both methods verified an immediate opening and stopped when the same panel appeared after 500 ms. The public evidence cannot establish whether timing, the limited rendering or another interaction explains the missing menu. Independent completion remains open under [#56](https://github.com/coryj627/a11yquest/issues/56).
 
 ## Restricted one-page check
 

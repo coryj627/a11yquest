@@ -331,8 +331,11 @@ export function resolve(intent, observation, route, environment, previous, conte
     if (scope.role !== 'page') return { reason: 'scope' };
     if (options.length !== 1) return { reason: 'indistinguishable' };
     const [item] = options;
-    if (unsafeGuestAction(item.name) || (item.destination && unsafeGuestAction(new URL(item.destination).pathname))) {
-      return { reason: 'permission' };
+    if (unsafeGuestAction(item.name)) return { reason: 'permission' };
+    if (item.destination && unsafeGuestAction(new URL(item.destination).pathname)) {
+      if (item.role !== 'link' || !['focus', 'hover'].includes(kind) ||
+          item.within.some(s => unsafeGuestAction(s.name))) return { reason: 'permission' };
+      decision.protectedAnchor = true;
     }
     if (item.role === 'checkbox' && item.checked !== (kind === 'uncheck')) return { reason: 'state' };
     if (item.role === 'button' && !['focus', 'hover'].includes(kind) && item.expanded !== false) {
@@ -377,7 +380,9 @@ export function resolve(intent, observation, route, environment, previous, conte
             field.control.role !== (kind === 'add' ? 'combobox' : 'textbox'))) return { reason: 'scope' };
     }
     if (environment === 'Public' && !decision.interactive && item.role !== 'link') return { reason: 'unsupported' };
-    const effect = [item.name, item.destination?.replace(/[-_]/g, ' '), value].filter(Boolean).join(' ');
+    // A passive link's address identifies the control. It is never a requested effect.
+    const destination = decision.protectedAnchor ? undefined : item.destination;
+    const effect = [item.name, destination?.replace(/[-_]/g, ' '), value].filter(Boolean).join(' ');
     if (consequential.some(pattern => pattern.test(effect)) ||
         forbidden(item, route.forbid) || forbidden(intent, route.forbid) ||
         /\b(?:apply|check ?out|sign in|log in|sign out|log out)\b/i.test(effect) ||
@@ -414,6 +419,7 @@ export function proposal(intent, decision, choice) {
     step.scopePath = item.within;
     if (['focus', 'hover', 'check', 'uncheck'].includes(intent.kind)) step.input = intent.kind;
     if (item.destination && step.input !== 'click') step.anchor = item.destination;
+    if (decision.protectedAnchor) step.protectedAnchor = true;
   }
   if (decision.effect) step.effect = decision.effect;
   if (within) step.within = within;

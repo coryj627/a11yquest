@@ -160,6 +160,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       check.scopePath = step.scopePath;
       if (step.menu) check.menu = step.menu;
       if (step.anchor) check.anchor = step.anchor;
+      if (step.protectedAnchor) check.protectedAnchor = true;
       if (step.filterList !== undefined) check.filterList = step.filterList;
       if (step.cardFilter) check.cardFilter = step.cardFilter;
     }

@@ -619,6 +619,8 @@ function explore(draft, interpretation) {
       work.append(el('h2', 'Visit limits'), list([
         state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
+        ...(state.remaining.some(item => ['focus', 'hover'].includes(item.kind))
+          ? ['Focus and hover can reveal a menu without following the link. Protected destinations stay blocked.'] : []),
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
         state.xhrPolicy === 3

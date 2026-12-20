@@ -34,6 +34,10 @@ export function checkText(step) {
     const { menu, ...opener } = step;
     return checkText(opener) + ' The “' + menu.section + '” section opens and shows the “' + menu.link + '” link.';
   }
+  if (step.protectedAnchor) {
+    const { protectedAnchor, ...link } = step;
+    return checkText(link) + ' The link stays unopened.';
+  }
   if (step.check === 'reveal') return 'The section opens with visible content under “' +
     (step.shows?.name ?? step.effect.subject) + '”.';
   if (step.check === 'home') return 'The form closes and the starting page “' + step.effect.heading + '” returns.';

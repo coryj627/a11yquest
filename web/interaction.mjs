@@ -77,6 +77,7 @@ export async function dispatch({ page, guard, menu }, step, previous, signal, re
     if (menu) await menu.before(step, target);
     signal.throwIfAborted();
     guard.confirm();
+    if (step.protectedAnchor) await guard.protectLink(action.element);
     if (step.url) guard.arm(step.url);
     record('dispatch');
     await action.act();
