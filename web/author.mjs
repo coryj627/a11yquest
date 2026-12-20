@@ -116,6 +116,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
     return { instruction, outcome, role: control.role, within: within?.name, url };
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),
+    ...(source?.menuDataPolicy && { menuReads: 1 }),
     ...(source?.storagePolicy && { storagePolicy: source.storagePolicy }),
     ...(xhrDigest && { withheldXHR: 1, xhrPolicy: source.xhrPolicy }),
     ...(withheldBag && { withheldBag }),

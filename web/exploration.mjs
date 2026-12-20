@@ -19,7 +19,7 @@ const limits = { commands: 64, repeats: 2, browserMs: 30000, sessionMs: 300000 }
 // The trusted host supplies the browser and environment. The public server
 // always supplies the pinned, offline guest browser. No caller supplies a
 // selector, result, permission scope or browser options.
-export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, stylesheetRules, onObservation, onComplete, cardTrial, filterProvider }) {
+export function exploration(root, { address, open, environment, simulateCart, interactive: enabled, stylesheetRules, menuRule, onObservation, onComplete, cardTrial, filterProvider }) {
   let session, last;
 
   async function handle(action, data, disconnect, revision, interpretation) {
@@ -70,6 +70,9 @@ export function exploration(root, { address, open, environment, simulateCart, in
     const menu = interactive && !revision && menuRequest(route.actions);
     if (menu) mode.xhrPolicy = 3;
     if (menu && ['focus', 'hover'].includes(only.kind)) mode.menuWait = 1;
+    const menuData = mode.menuWait && menuRule && [url, wwwStart(url)].includes(menuRule.page)
+      ? menuRule.pin : undefined;
+    if (menuData) mode.menuDataPolicy = 1;
     // Only an in-process evaluation fixture may supply a screened mapping.
     // No client request, model reply or stored journey can turn this on.
     const trial = interactive && !revision && route.tasks.length === 1 && route.actions.length === 1 &&
@@ -265,9 +268,9 @@ export function exploration(root, { address, open, environment, simulateCart, in
         signal.throwIfAborted();
         if (!browser) {
           mkdirSync(folder, { mode: 0o700 });
-          record('started', { permission, ...mode, environment, url, route, limits, until, edit, interpretation });
+          record('started', { permission, ...mode, menuData, environment, url, route, limits, until, edit, interpretation });
           commands++;
-          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy);
+          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy, menuData);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;
@@ -309,7 +312,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
             if (step.effect) pin = await pinEffect(browser.page, step, byRole);
             await observeEffect(browser.page, step, before, false, pin);
             record(step.path + '-before', { permission, authority, step, observation: before });
-            if (menu && !steps.length && openingMenu(menu, mode.menuWait, counts.withheldXHR, context.initial, step)) {
+            if (menu && !steps.length && openingMenu(menu, mode.menuWait, counts.withheldXHR || menuData, context.initial, step)) {
               browser.menu = menuEvidence(browser.page, byRole, observedContainers, menu);
             }
             const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent, mapping);

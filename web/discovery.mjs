@@ -4,6 +4,7 @@ import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
 import { protectGuest, publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
 import { protectInteractive, wwwStart, unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { menuDataAddress } from '../skills/a11yquest-playwright/scripts/menu-data.mjs';
 import { operatorStyle } from '../skills/a11yquest-playwright/scripts/operator-style.mjs';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
@@ -30,7 +31,23 @@ export function stylesheetInventory(rules = []) {
   return entries;
 }
 
-export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy) {
+// One independently reviewed, public static file for one exact opening
+// document. Snapshot at startup. Never derive a rule from guest traffic.
+export function reviewedMenu(rule) {
+  if (rule === undefined) return;
+  const url = menuDataAddress(rule?.url);
+  if (url && typeof rule.page === 'string' && Object.keys(rule).length === 3 &&
+      typeof rule.sha256 === 'string' && /^[a-f0-9]{64}$/.test(rule.sha256)) {
+    const page = publicAddress(rule.page);
+    if (page.href === rule.page && page.origin === url.origin && !unsafeGuestAction(page.pathname)) {
+      return { page: page.href, pin: { page: hash('sha256', page.href),
+        address: hash('sha256', url.href), sha256: rule.sha256 } };
+    }
+  }
+  throw new Error('Check the operator menu data rule.');
+}
+
+export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy, menuData) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -46,6 +63,10 @@ export async function openGuest(url, counts, signal, interactive = false, landin
     // Both outcome checks reuse the original one-denial guard.
     if (interactive && [1, 2, 3].includes(xhrPolicy)) guard.background.forOutcome();
     if (interactive && xhrPolicy === 3) guard.background.blockMenuBag();
+    if (menuData) {
+      if (!interactive || xhrPolicy !== 3) throw new Error();
+      guard.background.configureMenu(menuData);
+    }
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
     if (interactive) await guard.background.ready();
@@ -71,9 +92,9 @@ async function visit(id, url, counts, signal) {
 
 // Each workspace owns at most one pending or running visit. No browser,
 // account, path, request headers or execution steps come from the client.
-export function discovery(root, prepared, onObservation, onComplete, interactive, stylesheetRules, { cardTrial, filterProvider } = {}) {
+export function discovery(root, prepared, onObservation, onComplete, interactive, stylesheetRules, { cardTrial, filterProvider, menuRule } = {}) {
   const known = new Set(prepared.map(site => new URL(site.url).origin));
-  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', interactive, stylesheetRules, onObservation, onComplete, cardTrial, filterProvider });
+  const explorer = exploration(root, { address, open: openGuest, environment: 'Public', interactive, stylesheetRules, menuRule, onObservation, onComplete, cardTrial, filterProvider });
   let pending, active;
 
   function address(input) {

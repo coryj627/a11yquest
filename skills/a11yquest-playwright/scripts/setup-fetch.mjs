@@ -1,3 +1,4 @@
+import { menuDataCheck } from './menu-data.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
 import { hash } from 'node:crypto';
 import { publicAddress } from './public-guest.mjs';
@@ -7,6 +8,7 @@ import { publicAddress } from './public-guest.mjs';
 export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
   const denials = new Map();
   let closed = false;
+/* data */  let menu;
 /* xhr */  let filter, xhrDigest;
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
   return {
@@ -21,6 +23,11 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
 /* bag */      filter.menuBag = true;
 /* bag */    },
 /* xhr */    get xhrDigest() { return xhrDigest; },
+/* data */    configureMenu(pin) {
+/* data */      requireScope(!closed && !menu, 'menuData', 'fetch');
+/* data */      menu = menuDataCheck(pin, requireScope, counts, page);
+/* data */    },
+/* data */    get menu() { return menu; },
     get digests() { return [...denials.keys()].sort(); },
     withhold(route, url) {
       const request = route.request();
@@ -62,6 +69,10 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
       // checking the denials and never reopen it for an action or a later page.
       await frame();
       closed = true;
+/* data */      if (menu) {
+/* data */        await menu.finish();
+/* data */        await frame();
+/* data */      }
       if (expected) requireScope(expected.length === denials.size && expected.every(key => denials.has(key)),
         'fetchChanged', 'request');
 /* xhr */      if (expected) requireScope(xhrDigest === filter?.expectedDigest, 'fetchChanged', 'xhr');

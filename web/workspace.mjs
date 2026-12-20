@@ -7,7 +7,7 @@ import { compile } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { changes, describe, Problem, propose } from './author.mjs';
 import { bundle, payload, run, write } from './artifacts.mjs';
 import { sites } from './sites.mjs';
-import { discovery, stylesheetInventory } from './discovery.mjs';
+import { discovery, reviewedMenu, stylesheetInventory } from './discovery.mjs';
 import { exploration } from './exploration.mjs';
 import { compileDiscovered, discovered } from './discovered.mjs';
 import { revise } from './revision.mjs';
@@ -21,9 +21,10 @@ const fingerprint = revision => hash('sha256', payload(revision)['replay.json'])
 const expired = 'This choice expired. Reopen the saved journey or review your brief again.';
 const changed = 'The saved plan, evidence or runner could not be verified. Start a separate review. Your original files are unchanged.';
 
-export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false, fixture, guestMode = 'interactive', stylesheetRules } = {}) {
+export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false, fixture, guestMode = 'interactive', stylesheetRules, menuDataRule } = {}) {
   if (!['restricted', 'interactive'].includes(guestMode)) throw new Error('Unknown guest mode.');
   const inventory = stylesheetInventory(stylesheetRules);
+  const menuRule = reviewedMenu(menuDataRule);
   const interactive = !fixture?.open && guestMode === 'interactive';
   mkdirSync(root, { mode: 0o700, recursive: true });
   const stat = lstatSync(root);
@@ -57,7 +58,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   // Only an operator's in-process fixture can supply a Local browser. The
   // public mode comes from operator configuration, never the request.
   const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete, interactive, inventory,
-    { cardTrial: fixture?.cardTrial, filterProvider: provider && suggestions.handle });
+    { menuRule, cardTrial: fixture?.cardTrial, filterProvider: provider && suggestions.handle });
   function localVisits() {
     const local = exploration(root, { environment: 'Local', simulateCart: fixture.simulateCart, onObservation: suggestions.update || (() => {}), onComplete: complete,
       open: fixture.open, address(input) {

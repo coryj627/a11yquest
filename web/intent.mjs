@@ -176,11 +176,11 @@ export function menuRequest([opener, next]) {
   }
 }
 
-// A setup denial always needs proof of a closed menu. On ordinary pages
+// A setup denial or reviewed data read needs proof of a closed menu. On ordinary pages
 // an already exposed link in the requested section remains a direct link.
-export function openingMenu(request, policy, withheldXHR, initial, opener) {
+export function openingMenu(request, policy, requireClosed, initial, opener) {
   if (!request) return;
-  if (withheldXHR) return request;
+  if (requireClosed) return request;
   if (!policy) return;
   const exposed = initial.controls.some(item => item.name && menuPair(opener, {
     control: item, input: item.method, check: 'destination', url: item.destination, scopePath: item.within,

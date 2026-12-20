@@ -133,10 +133,15 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         return { redirect: target };
       }
       const types = {
+/* data */        fetch: /^application\/json(?:\s*;\s*charset=utf-8)?$/i,
         document: /^text\/html(?:\s*;\s*charset=["']?utf-8["']?)?$/i,
         script: /^(?:text|application)\/(?:javascript|ecmascript)(?:\s*;\s*charset=utf-8)?$/i,
         stylesheet: /^text\/css(?:\s*;\s*charset=utf-8)?$/i,
       };
+/* data */      if (kind === 'fetch') {
+/* data */        const fields = response.headersDistinct?.['content-type'];
+/* data */        requireScope(typeof type === 'string' && (!fields || fields.length === 1), 'response', kind);
+/* data */      }
 /* scripts */      if (kind === 'script') {
 /* scripts */        const fields = response.headersDistinct?.['content-type'];
 /* scripts */        requireScope(typeof type === 'string' && (!fields || fields.length === 1), 'response', kind);
@@ -149,6 +154,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         stopped.throwIfAborted();
         size += chunk.length;
         bytes += chunk.length;
+/* data */        if (kind === 'fetch') requireScope(size <= 65536, 'size', kind);
         requireScope(size <= 2 * 1024 * 1024 && bytes <= 12 * 1024 * 1024, 'size');
         parts.push(chunk);
       }
@@ -178,6 +184,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
 /* author */      if (kind === 'xhr' || kind === 'fetch') resource = kind;
+/* data */      if (background.menu?.matches(parsed)) return await background.menu.supply(route, parsed, expected, read);
 /* xhr */      if (kind === 'xhr' && parsed.search) {
 /* xhr */        requireScope(++attempts <= 64, 'limit', resource);
 /* xhr */        return await background.withhold(route, parsed);
