@@ -196,7 +196,8 @@ dialog { border: none; border-radius: 14px; padding: 2rem; width: min(92%, 34rem
 dialog::backdrop { background: rgb(20 15 47 / .45); }
 dialog form { margin-top: 1.5rem; }
 #versions button { display: block; width: 100%; }
-#versions small { display: block; font-weight: 450; }
+#versions small, #choiceHint + fieldset small { display: block; font-weight: 450; }
+#choiceHint + fieldset small { margin-top: .25rem; }
 @media (max-width: 53rem) {
   .layout { display: block; max-width: 42rem; margin-block: 1rem; }
   aside { padding: 0; }

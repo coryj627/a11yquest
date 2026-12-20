@@ -65,6 +65,12 @@ function radioGroup(question, choices, context) {
     radio.type = 'radio';
     radio.name = 'option';
     radio.value = i;
+    if (option.destination) {
+      const description = el('span', option.label);
+      description.append(el('small', 'Destination — ' + option.destination),
+        el('small', 'Expected result — ' + option.expected));
+      label.replaceChildren(description);
+    }
     label.prepend(radio);
     group.append(label);
   }
@@ -151,7 +157,7 @@ async function request(action, data, next, wait = '', fail = problem, signal) {
 }
 
 const preparedStages = [...$('progress').children].map(li => li.textContent);
-const guestStages = ['Describe', 'Review visit', 'Explore', 'Review plan', 'Allow run', 'Results', 'Export'];
+const guestStages = ['Describe', 'Review visit', 'Explore', 'Review plan', 'Saved journey'];
 
 function progress(step, stages) {
   $('position').textContent = 'Step ' + step + ' of ' + stages.length + ' · ' + stages[step - 1];
@@ -564,7 +570,8 @@ function explore(draft, interpretation) {
     work.append(el('p', 'Stopping prevents further actions. A request already sent cannot be recalled.' +
       (sharing ? ' The provider may still charge for it.' : '')));
     actions(stop);
-    await request(sharing ? 'explorefilter' : choice ? 'exploreanswer' : 'exploreallow', { token, choice },
+    const operation = choice ? (state.canFollow ? 'explorefollow' : 'exploreanswer') : 'exploreallow';
+    await request(sharing ? 'explorefilter' : operation, { token, choice },
       response => { result = response; }, sharing ? 'Waiting for the provider and browser…' : 'Waiting for the browser…',
       message => { error = message; }, controller.signal);
     if (stopping) result = await stopping ?? result;
@@ -678,6 +685,14 @@ function explore(draft, interpretation) {
     work.append(details('Your full request', original()));
   }
 
+  function expectedResult(state, step) {
+    const intent = state.remaining[0];
+    const heading = intent.matchLink ? step.control.name : intent.heading;
+    return heading ? 'The linked page opens with the main heading “' + heading + '”.' : checkText(step);
+  }
+
+  const headingLimit = 'If there is no level-one heading, the page must have just one heading in its content. It must match the link name exactly.';
+
   function question(state, selection) {
     display(3, state.question);
     const box = context(state);
@@ -687,9 +702,13 @@ function explore(draft, interpretation) {
       const last = state.confirmed.at(-1);
       box.append(el('p', 'Last action — ' + actionText(last)), el('p', 'Verified result — ' + checkText(last)),
         el('p', 'If you need a different check, keep your line and edit the brief.'));
+    } else if (state.canFollow) {
+      box.append(el('p', 'The page is open. Select a link to review it. Follow selected link once opens it immediately. The site may record the visit.'));
+      if (state.soleHeading) box.append(el('p', headingLimit));
     } else box.append(el('p', 'These labels came from the page. Your choice does not allow an action.'));
     const choices = state.choices.map(({ step }) => ({
       label: state.repeated ? 'Keep the last check and count this line as the same result' : actionText(step),
+      ...(state.canFollow && { destination: step.url, expected: expectedResult(state, step) }),
     }));
     const group = radioGroup(state.repeated ? 'How should we handle this line?' : 'Choose one action', choices, box);
     const radios = group.querySelectorAll('input');
@@ -706,7 +725,7 @@ function explore(draft, interpretation) {
     }
     history(state);
     actions(button('Edit brief', () => leave(state, true)), button('Stop exploring', () => leave(state)),
-      button('Apply choice', () => {
+      button(state.canFollow ? 'Follow selected link once' : 'Apply choice', () => {
         const index = selected();
         if (index === undefined) return problem('Select an option or edit your brief.', 'choice');
         advance(state, state.choices[index].choice);
@@ -724,11 +743,8 @@ function explore(draft, interpretation) {
         state.previousItem + '” to “' + step.within.name + '”.'));
     }
     if (step.url) action.append(el('p', step.url));
-    const intent = state.remaining[0];
-    const heading = intent.matchLink ? step.control.name : intent.heading;
-    const expected = heading ? 'The linked page opens with the main heading “' + heading + '”.' : checkText(step);
-    action.append(el('p', 'Expected result — ' + expected));
-    if (state.soleHeading) action.append(el('p', 'If there is no level-one heading, the page must have just one heading in its content. It must match the link name exactly.'));
+    action.append(el('p', 'Expected result — ' + expectedResult(state, step)));
+    if (state.soleHeading) action.append(el('p', headingLimit));
     work.append(action, el('p', 'Allow only this action once. The site may record it. Edit brief ends the visit.'));
     history(state);
     actions(button('Edit brief', () => leave(state, true)), button('Stop exploring', () => leave(state)),
@@ -861,7 +877,7 @@ function explore(draft, interpretation) {
     const choices = [button('Edit brief', () => leaveReview(() => edit(state))),
       button('Start a new journey', () => leaveReview(() => editor()))];
     if (state.approve) choices.push(button('Approve and save plan',
-      () => request('approve', { token: state.approve }, s => permit(s)), true));
+      () => request('approve', { token: state.approve }, results), true));
     actions(...choices);
   }
 
@@ -1034,7 +1050,8 @@ const exportButton = s => button('Review export', () => request('export', { key:
 
 function permit(s, reader = false) {
   const target = reader ? 'Guidepup Virtual' : 'Playwright';
-  show(s.discovered ? 5 : 3, 'Allow one ' + target + ' run?', version(s), false, s.discovered ? guestStages : preparedStages);
+  show(s.discovered ? 6 : 3, 'Allow one ' + target + ' run?', version(s), false,
+    s.discovered ? [...guestStages, 'Review run'] : preparedStages);
   work.append(el('p', 'Your plan is saved. This will open the site once on this computer and try only the steps below. The site may record the visit.', 'lead'));
   if (s.discovered) {
     work.append(el('p', 'This fresh guest run uses no AI. The browser has ' + s.limits.timeoutMs / 1000 +
@@ -1056,7 +1073,8 @@ function permit(s, reader = false) {
   work.append(el('p', 'Purchases, submissions and other consequential actions need separate approval. This app stops before them.'));
   const run = button('Allow one run', () => request('run', { token: reader ? s.virtual : s.run }, results,
     target + ' is running. You can reopen this attempt in Saved journeys.'), true);
-  actions(button('View results without running', () => results(s)), ...(s.discovered && !s.canRevise ? [] : [edit(s)]), run);
+  actions(button(s.discovered && !s.attempts.length ? 'Back to saved journey' : 'View results without running',
+    () => results(s)), ...(s.discovered && !s.canRevise ? [] : [edit(s)]), run);
 }
 
 const stopReasons = {
@@ -1071,12 +1089,27 @@ const stopReasons = {
 };
 
 function results(s) {
-  show(s.discovered ? 6 : 4, 'Journey results', version(s), false, s.discovered ? guestStages : preparedStages);
+  const saved = s.discovered && !s.blocked && !s.busy && !s.attempts.length;
+  if (saved) show(5, 'Revision ' + s.revision + ' saved', version(s), false, guestStages);
+  else show(s.discovered ? 6 : 4, 'Journey results', version(s), false,
+    s.discovered ? [...guestStages, 'Results'] : preparedStages);
   work.append(el('p', s.url, 'lead'));
+  if (saved) {
+    work.append(el('p', 'The browser checked the steps during exploration. No separate test has run.'),
+      el('p', 'This revision is saved on this computer. You can finish here' +
+        (s.canRevise ? ', revise it' : '') + ' or review the ZIP before downloading.'));
+    actions(...(s.canRevise ? [edit(s)] : []), exportButton(s));
+    const plan = details('Review the saved plan', el('div'));
+    work.append(plan);
+    route(s, plan.lastChild);
+    resourceNotice(s);
+    work.append(el('h2', 'Optional test'), el('p', 'A Playwright test visits the site again. You can review the steps before allowing a run.'),
+      button('Review Playwright run', () => permit(s)), button('Start a new journey', () => editor()));
+    return;
+  }
   resourceNotice(s);
   if (s.blocked) work.append(el('p', s.blocked));
-  else if (!s.attempts.length) work.append(el('p', s.discovered ? 'No attempts yet. Your plan is saved.' :
-    'No attempts yet. Your plan is saved and can be exported without running.'));
+  else if (!s.attempts.length) work.append(el('p', 'No attempts yet. Your plan is saved and can be exported without running.'));
   if (s.attempts.length) work.append(el('h2', 'Attempt history'));
   for (const [index, a] of s.attempts.entries()) {
     const complete = a.outcome === 'completed';
@@ -1119,7 +1152,8 @@ function results(s) {
 }
 
 function reviewExport(s, data) {
-  show(s.discovered ? 7 : 5, 'Review your export', version(s), false, s.discovered ? guestStages : preparedStages);
+  show(s.discovered ? 6 : 5, 'Review your export', version(s), false,
+    s.discovered ? [...guestStages, 'Export'] : preparedStages);
   work.append(el('p', 'Download one revision for your team. No files are sent to anyone.', 'lead'));
   const filename = el('strong', data.filename);
   filename.id = 'downloadName';
@@ -1148,7 +1182,7 @@ function reviewExport(s, data) {
       status.textContent = 'Download requested for ' + data.filename + '. Check your browser’s downloads.';
     }), true);
   download.setAttribute('aria-describedby', filename.id);
-  actions(button('Back to results', () => results(s)), download);
+  actions(button(s.discovered && !s.attempts.length ? 'Back to saved journey' : 'Back to results', () => results(s)), download);
 }
 
 function openSaved(key) {

@@ -20,6 +20,7 @@ The [exploration service](../../../web/exploration.mjs) uses the authenticated l
 | `explorepreview` | Starting URL and brief | Screen and show the proposed visit, original lines, interpreted requirements, prohibitions, endpoint and limits locally. No network access. |
 | `exploreallow` at the start | Current token only | Open the exact document as a fresh guest and observe it. No interaction. |
 | `exploreanswer` | Current question token and one displayed choice | Check every alternative against the live page. Keep the answer and present the selected action for review. No click, input or navigation. |
+| `explorefollow` | Current question token and the selected link’s opaque choice ID | Only when the host offered [one decision for a link](guided-discovery.md#one-decision-for-a-link). Verify the full choice set, then spend the permission on exactly the selected action through normal review. A change stops the visit. |
 | `exploreallow` during review | Current token only | Consume the choice, check the displayed action again, perform it once and verify the result before considering another requirement. |
 | `explorestop` | Current token or session ID | Refuse or cancel, close the browser and preserve any uncertainty. A request already sent cannot be recalled. |
 | `explorestatus` | Session ID | Read the pending decision when idle or the last finished result. No browser work or new permission. |

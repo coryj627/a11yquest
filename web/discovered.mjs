@@ -129,9 +129,12 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     const { path, line, wording } = intent;
     const previous = confirmed.at(-1);
     const answer = finish.answers[answers.length];
+    let followPermission;
     if (answer?.path === path) {
       const saved = receipt(path + '-answer');
       assert.deepEqual(saved.answer, answer);
+      followPermission = saved.followPermission;
+      if (followPermission !== undefined) assert(!interactive && !answer.repeated && answer.step.check === 'destination');
       if (answer.repeated) {
         const result = repeatedResult(intent, previous, evidence);
         assert(result);
@@ -147,6 +150,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     }
     const before = receipt(path + '-before');
     assert(before.permission && !permissions.has(before.permission));
+    if (followPermission !== undefined) assert.equal(before.permission, followPermission);
     if (interactive) assert.equal(before.authority, start.permission);
     permissions.add(before.permission);
     const decision = resolve(intent, before.observation, route, environment, previous, context);

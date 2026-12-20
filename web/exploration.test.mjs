@@ -6,7 +6,7 @@ import { chromium, expect } from '../references/ilts-04/node_modules/@playwright
 import { station } from '../references/evaluation/guest-v1/fixture.mjs';
 import { card } from '../references/evaluation/guest-v1/card.mjs';
 import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
-import { start, transport } from '../references/playwright/document-transport.mjs';
+import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { site } from '../references/playwright/site.mjs';
 import { extract, replayExtraction, temporary as folder } from '../references/playwright/zip.mjs';
 import { localGuest } from '../references/playwright/local-guest.mjs';
@@ -192,7 +192,7 @@ test('keyboard changes keep the request through correction, comparison, saving a
   await expect(page.locator('#brief')).toBeVisible();
   await press('Saved journeys');
   await page.getByRole('dialog').getByRole('button', { name: /Revision 1/ }).press('Enter');
-  await heading('Journey results');
+  await heading('Revision 1 saved');
   await press('Revise journey');
   await heading('Revise your journey');
   await page.keyboard.press('Tab');
@@ -225,9 +225,8 @@ test('keyboard changes keep the request through correction, comparison, saving a
   await expect(page.getByRole('heading', { name: 'Changes from revision 1 to revision 2' })).toBeVisible();
   await expect(page.getByText(/Step 4 was .*Gentle.*Brisk/)).toBeVisible();
   await press('Approve and save plan');
-  await heading('Allow one Playwright run?');
-  await press('View results without running');
-  await heading('Journey results');
+  await heading('Revision 2 saved');
+  await expect(button('Allow one run')).toHaveCount(0);
   await press('Review export');
   await heading('Review your export');
   await expect(page.locator('#downloadName')).toHaveText(/^journey-revision-2-[a-f0-9]{10}\.zip$/);
@@ -237,7 +236,7 @@ test('keyboard changes keep the request through correction, comparison, saving a
   await press('Download journey ZIP');
   const file = await download;
   assert.match(file.suggestedFilename(), /^journey-revision-2-/);
-  await heading('Journey results');
+  await heading('Revision 2 saved');
   assert.equal((await app('open', original)).canRevise, false);
   assert.deepEqual(requests, ['/', '/walks', '/', '/walks']);
   assert.equal((await workspace(root)('home')).saved.length, 2);
@@ -428,14 +427,12 @@ for (const [id, actions, checks, paths] of [
     assert.deepEqual(host.requests, paths);
     await press('Approve and save plan');
     const title = page.locator('#title');
-    await expect(title).toHaveText('Allow one Playwright run?');
+    await expect(title).toHaveText('Revision 1 saved');
     await expect(title).toBeFocused();
     await expect(page.locator('.route li')).toHaveCount(actions.length);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-    await press('View results without running');
-    await expect(title).toHaveText('Journey results');
-    await expect(title).toBeFocused();
-    await expect(page.getByText(/No attempts yet/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Allow one run' })).toHaveCount(0);
+    await expect(page.getByText(/No separate test has run/)).toBeVisible();
     await expect(page.getByRole('button', { name: /virtual reader/i })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Review export' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Revise journey' })).toBeVisible();
@@ -514,6 +511,109 @@ async function ambiguous(t) {
   assert.deepEqual(question.choices.map(c => c.step.presentation).sort(), ['image', 'text']);
   return { ...state, question, title: question.choices.find(c => c.step.presentation === 'text') };
 }
+
+const follow = (app, { token }, { choice }, signal) => app('explorefollow', { token, choice }, signal);
+
+test('explicit link choice follows just that link, records the choice and still requires independent ZIP permission', async t => {
+  const net = transport(t.mock);
+  const index = net.body + '<a href="/cover"><svg role="img" aria-label="Read article"></svg></a>';
+  net.body = index;
+  const root = folder(t);
+  const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
+  t.after(app.close);
+  const question = await allow(app, await app('explorepreview', draft));
+  assert.equal(question.canFollow, true);
+  const text = question.choices.find(item => item.step.presentation === 'text');
+  assert.deepEqual(net.requests, ['/']);
+  const result = await follow(app, question, text);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.deepEqual(result.answers.map(a => a.step), [text.step]);
+  assert.equal(result.commands, 2);
+  await assert.rejects(follow(app, question, text));
+  assert.equal((await app('explorestatus', { id: question.id })).status, 'complete');
+  const saved = await app('approve', { token: result.approve });
+  assert.deepEqual(saved.attempts, []);
+  const offline = workspace(root);
+  t.after(offline.close);
+  const reopened = await offline('open', saved);
+  assert.equal(reopened.steps[0].url, start + 'article');
+  assert.deepEqual(net.requests, ['/', '/article']);
+  for (const changed of [false, true]) {
+    const { cwd } = await extract(t, offline, await offline('export', saved));
+    simulateDocuments(cwd, changed ? index.replace('/article', '/other') : index, '<h1>Article</h1>');
+    if (changed) await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
+    else {
+      const log = await replayExtraction(cwd);
+      assert.equal(log.unassisted.outcome, 'completed');
+      assert.equal(log.commandCount, 2);
+      assert.equal(log.requests, 2);
+      assert.equal(log.modelCalls, 0);
+    }
+  }
+});
+
+test('choosing and following one local link cannot authorize the next action', async t => {
+  const host = await localHost(t, await site(t, path => path === '/'
+    ? '<a href="/first">First</a><a href="/image"><svg role="img" aria-label="First"></svg></a>'
+    : '<h1>First</h1><a href="/next">Next</a>'));
+  const { app, url, requests } = host;
+  const question = await allow(app, await app('explorepreview', { url, brief: 'Follow First\nFollow Next' }));
+  assert.equal(question.canFollow, true);
+  const title = question.choices.find(c => c.step.presentation === 'text');
+  const pending = follow(app, question, title);
+  await assert.rejects(follow(app, question, title));
+  const review = await pending;
+  assert.equal(review.status, 'review');
+  assert.equal(review.step.url, url + 'next');
+  assert.equal(review.confirmed.length, 1);
+  assert.equal((await app('explorestop', { id: question.id })).reason, 'cancelled');
+  await assert.rejects(allow(app, review));
+  assert.deepEqual(requests, ['/', '/first']);
+});
+
+for (const failure of ['changed', 'cancelled', 'expired', 'forged', 'extra', 'disconnect']) {
+  test('explicit link choice stops before dispatch on ' + failure, async t => {
+    const { app, question, title, requests, page } = await ambiguous(t);
+    assert.equal(question.canFollow, true);
+    if (failure === 'changed') await page.getByRole('link', { name: /Picture/ }).evaluate(el => el.href = '/other');
+    if (failure === 'expired') t.mock.method(Date, 'now', () => question.until);
+    const result = failure === 'cancelled' ? await app('explorestop', { id: question.id })
+      : failure === 'extra' ? await app('explorefollow', { token: question.token, choice: title.choice, url: title.step.url })
+      : await follow(app, question, failure === 'forged' ? { choice: question.token } : title,
+        failure === 'disconnect' ? AbortSignal.abort() : undefined);
+    const reason = ['extra', 'forged'].includes(failure) ? 'permission' : failure === 'disconnect' ? 'cancelled' : failure;
+    assert.equal(result.reason, reason);
+    assert.equal(result.approve, undefined);
+    await assert.rejects(follow(app, question, title));
+    assert.deepEqual(requests, ['/', '/results?q=crabs']);
+  });
+}
+
+test('link approval cannot bypass a protected alternative, indistinguishable targets or a repeated result', async t => {
+  const net = transport(t.mock);
+  const app = workspace(folder(t), { allowDiscovery: true, guestMode: 'restricted' });
+  t.after(app.close);
+  const home = net.body;
+  net.body = home + '<a href="/account"><svg role="img" aria-label="Read article"></svg></a>';
+  const question = await allow(app, await app('explorepreview', draft));
+  assert.equal(question.status, 'question');
+  assert.equal(question.canFollow, undefined);
+  assert.equal((await follow(app, question, question.choices[0])).reason, 'permission');
+  for (const [other, reason] of [['<a href="/second">Read article</a>', 'indistinguishable'],
+    ['<a href="/purchase"><svg role="img" aria-label="Read article"></svg></a>', 'permission']]) {
+    net.body = home + other;
+    const result = await allow(app, await app('explorepreview', draft));
+    assert.equal(result.reason, reason);
+    assert.equal(result.approve, undefined);
+  }
+  assert.deepEqual(net.requests, ['/', '/', '/']);
+  net.body = home;
+  const preview = await app('explorepreview', { ...draft, brief: draft.brief + '\nThe Article heading appears' });
+  const repeat = await allow(app, await allow(app, preview));
+  assert.equal(repeat.repeated, true);
+  assert.equal((await follow(app, repeat, repeat.choices[0])).reason, 'permission');
+  assert.deepEqual(net.requests.slice(3), ['/', '/article']);
+});
 
 test('an answer selects the title without dispatching it or granting a second use', async t => {
   const { app, question, title, requests, url } = await ambiguous(t);
