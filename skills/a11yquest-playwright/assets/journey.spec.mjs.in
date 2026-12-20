@@ -206,7 +206,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
 /* xhr */    guard.background.forOutcome(plan.xhrDigest);
 /* bag */    guard.background.blockMenuBag();
-/* data */    guard.background.configureMenu(plan.menuData);
+/* data */    await guard.background.configureMenu(plan.menuData);
 /* styles */    guard.styles.expect(plan.styles);
 /* scripts */    guard.scripts.expect(plan.scripts);
     stage = 'starting state';

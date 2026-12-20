@@ -65,7 +65,7 @@ export async function openGuest(url, counts, signal, interactive = false, landin
     if (interactive && xhrPolicy === 3) guard.background.blockMenuBag();
     if (menuData) {
       if (!interactive || xhrPolicy !== 3) throw new Error();
-      guard.background.configureMenu(menuData);
+      await guard.background.configureMenu(menuData);
     }
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });

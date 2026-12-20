@@ -26,6 +26,7 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
 /* data */    configureMenu(pin) {
 /* data */      requireScope(!closed && !menu, 'menuData', 'fetch');
 /* data */      menu = menuDataCheck(pin, requireScope, counts, page);
+/* data */      return menu.install();
 /* data */    },
 /* data */    get menu() { return menu; },
     get digests() { return [...denials.keys()].sort(); },
@@ -67,11 +68,13 @@ export function setupFetch(page, counts, requireScope, unsafeGuestAction) {
     async ready(expected) {
       // A route can arrive just after the load event. Close the window before
       // checking the denials and never reopen it for an action or a later page.
+/* data */      if (menu) await menu.turn();
+/* data */      else
       await frame();
       closed = true;
 /* data */      if (menu) {
 /* data */        await menu.finish();
-/* data */        await frame();
+/* data */        await menu.turn();
 /* data */      }
       if (expected) requireScope(expected.length === denials.size && expected.every(key => denials.has(key)),
         'fetchChanged', 'request');

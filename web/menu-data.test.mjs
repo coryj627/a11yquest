@@ -118,6 +118,16 @@ for (const input of ['focus', 'hover']) test('fresh menu data ZIP verifies ' + i
   assert.equal(log.withheldBag, input === 'focus' ? 1 : undefined);
   assert.equal(log.withheldFetches, input === 'focus' ? 2 : undefined);
   assert.doesNotMatch(JSON.stringify(log), /locale=en-US|private-marker/);
+  if (input === 'hover') {
+    const fresh = await extract(t, offline, await offline('export', saved));
+    const surprise = page.replace('<script>', '<script>fetch("/extra?view=guest").catch(() => {});');
+    simulateDocuments(fresh.cwd, surprise, article, false, {}, data());
+    await assert.rejects(replayExtraction(fresh.cwd), { code: 1, stdout: /^indeterminate / });
+    const runs = join(fresh.cwd, 'runs');
+    const failed = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(f => f.endsWith('.json')))));
+    assert.equal(failed.commandCount, 1);
+    assert.equal(failed.requests, 2);
+  }
 });
 
 test('operator setup rejects unknown fields, ambiguous addresses and unreviewed parameters', t => {
@@ -256,4 +266,49 @@ test('the file shares the request budget and cannot turn a direct link into a ve
   assert.equal(over.boundary, 'limit');
   assert.equal(over.menuReads, 1);
   assert.deepEqual(net.requests, ['/', path]);
+});
+
+test('an unrelated menu-shaped Fetch stays denied and the saved ZIP requires that denial', async t => {
+  const { app, net, explore } = setup(t);
+  const unrelated = "fetch('/static/navigation.json?view=compact').catch(() => {});";
+  net.body = home.replace(bag, unrelated);
+  const result = await explore();
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.withheldFetches, 1);
+  assert.deepEqual(net.requests, ['/', path, '/article']);
+  const saved = await app('approve', { token: result.approve });
+  const replay = async html => {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, html, article, false, {}, data());
+    return replayExtraction(cwd);
+  };
+  const log = await replay(net.body);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.requests, 3);
+  assert.equal(log.withheldFetches, 1);
+  await assert.rejects(replay(home.replace(bag, '')), { code: 1, stdout: /^indeterminate / });
+});
+
+test('a late first request stays blocked even if the page delays its own rendering callbacks', async t => {
+  const { app, net, explore } = setup(t);
+  const saved = await app('approve', { token: (await explore()).approve });
+  // The visit must already have closed the file slot before waiting for a
+  // rendering turn in the document. Keep unrelated setup denials unchanged.
+  const late = home.replace("fetch('" + path + "')", `
+    window.requestAnimationFrame = callback => setTimeout(callback, 200);
+    addEventListener('load', () => setTimeout(() => fetch('${path}')`)
+    .replace('}).catch(() => {});', '}).catch(() => {}), 40));');
+  net.body = late;
+  net.requests.length = 0;
+  const result = await explore();
+  assert.deepEqual(net.requests, ['/']);
+  assert.equal(result.reason, 'boundary');
+  assert.equal(result.approve, undefined);
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, late, article, false, {}, data());
+  await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
+  const runs = join(cwd, 'runs');
+  const failed = JSON.parse(readFileSync(join(runs, readdirSync(runs).find(f => f.endsWith('.json')))));
+  assert.equal(failed.requests, 1);
+  assert.equal(failed.commandCount, 1);
 });

@@ -184,7 +184,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       const parsed = URL.parse(request.url());
       requireScope(parsed?.origin === origin, 'origin', resource);
 /* author */      if (kind === 'xhr' || kind === 'fetch') resource = kind;
-/* data */      if (background.menu?.matches(parsed)) return await background.menu.supply(route, parsed, expected, read);
+/* data */      const menuRead = background.menu?.supply(route, parsed, expected, read);
+/* data */      if (menuRead) return await menuRead;
 /* xhr */      if (kind === 'xhr' && parsed.search) {
 /* xhr */        requireScope(++attempts <= 64, 'limit', resource);
 /* xhr */        return await background.withhold(route, parsed);

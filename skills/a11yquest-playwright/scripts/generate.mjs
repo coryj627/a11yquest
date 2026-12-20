@@ -254,7 +254,11 @@ export function render(plan) {
   if (mode === 'public') {
     validateGuest(plan);
     let guest = readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
-    if (!data) guest = guest.replace("url.search && url.pathname.endsWith('.json') ? 'application/json' : ", '');
+    if (!data) {
+      const menuAccept = "url.search && url.pathname.endsWith('.json') ? 'application/json' : ";
+      assert(guest.includes(menuAccept), 'Preserve the approved guest request headers.');
+      guest = guest.replace(menuAccept, '');
+    }
     if (!styles) guest = guest.replace('url.pathname + url.search', 'url.pathname')
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {

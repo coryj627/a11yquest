@@ -32,13 +32,26 @@ export function menuDataCheck(pin, requireScope, counts, page) {
   }
 
   return {
-    matches: url => menuPath.test(url.pathname),
+    // Capture the platform callback before page code can replace it. The
+    // host still decides when to request the single setup rendering turn.
+    install() {
+      return page.addInitScript(() => {
+        const next = window.requestAnimationFrame.bind(window);
+        const NativePromise = Promise;
+        Object.defineProperty(window, '__a11yQuestSetupTurn', {
+          value: () => new NativePromise(resolve => next(() => resolve())),
+        });
+      });
+    },
+    turn: () => page.evaluate(() => window.__a11yQuestSetupTurn()),
     supply(route, url, opening, read) {
+      // Other menu files still follow the ordinary local denial policy.
+      if (url.href.length > 2048 || hash('sha256', url.href) !== pin.address) return;
       const request = route.request();
       check(!closed && !pending && request.resourceType() === 'fetch' &&
         !request.isNavigationRequest() && !request.postDataBuffer() &&
         !Object.hasOwn(request.headers(), 'authorization') && menuDataAddress(request.url()) &&
-        hash('sha256', opening) === pin.page && hash('sha256', url.href) === pin.address);
+        hash('sha256', opening) === pin.page);
       // Reserve the one slot before another route can enter, even while DNS
       // or the response is pending. read() owns the shared visit budget.
       pending = deliver(route, url, read);
