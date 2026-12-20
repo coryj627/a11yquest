@@ -4,6 +4,7 @@ import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { restrictRequests } from '../skills/a11yquest-playwright/scripts/network.mjs';
 import { protectGuest, publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
 import { protectInteractive, wwwStart, unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { menuLinks } from '../skills/a11yquest-playwright/scripts/menu-links.mjs';
 import { menuDataAddress } from '../skills/a11yquest-playwright/scripts/menu-data.mjs';
 import { operatorStyle } from '../skills/a11yquest-playwright/scripts/operator-style.mjs';
 import { write } from './artifacts.mjs';
@@ -31,20 +32,34 @@ export function stylesheetInventory(rules = []) {
   return entries;
 }
 
-// One independently reviewed, public static file for one exact opening
-// document. Snapshot at startup. Never derive a rule from guest traffic.
+// Only the operator can attest to the exact public read and its contents.
+// Snapshot both at startup. A guest page cannot grant itself a new read.
 export function reviewedMenu(rule) {
   if (rule === undefined) return;
+  const invalid = () => new Error('Check the operator menu data rule.');
   const url = menuDataAddress(rule?.url);
-  if (url && typeof rule.page === 'string' && Object.keys(rule).length === 3 &&
-      typeof rule.sha256 === 'string' && /^[a-f0-9]{64}$/.test(rule.sha256)) {
-    const page = publicAddress(rule.page);
-    if (page.href === rule.page && page.origin === url.origin && !unsafeGuestAction(page.pathname)) {
-      return { page: page.href, pin: { page: hash('sha256', page.href),
-        address: hash('sha256', url.href), sha256: rule.sha256 } };
-    }
+  if (!url || typeof rule.page !== 'string' || Object.keys(rule).length !== 3 ||
+      !Object.hasOwn(rule, 'page') || !Object.hasOwn(rule, 'url')) throw invalid();
+  const page = publicAddress(rule.page);
+  if (page.href !== rule.page || page.origin !== url.origin || unsafeGuestAction(page.pathname)) throw invalid();
+  const pin = { page: hash('sha256', page.href), address: hash('sha256', url.href) };
+  if (Object.hasOwn(rule, 'sha256')) {
+    const { sha256 } = rule;
+    if (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) throw invalid();
+    return { page: page.href, select: () => ({ ...pin, sha256 }) };
   }
-  throw new Error('Check the operator menu data rule.');
+  if (!Object.hasOwn(rule, 'publicLinks')) throw invalid();
+  const links = menuLinks(rule.publicLinks, page.origin);
+  if (!links || rule.publicLinks.some(row => Object.values(row).some(unsafeGuestAction))) throw invalid();
+  screen(rule.publicLinks);
+  const publicLinks = links.map(row => row.digest).sort();
+  return {
+    page: page.href,
+    select({ section, link }) {
+      const chosen = links.find(row => row.section === section.toLowerCase() && row.label === link.toLowerCase());
+      if (chosen) return { ...pin, publicLinks, target: chosen.target };
+    },
+  };
 }
 
 export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy, menuData) {

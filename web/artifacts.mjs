@@ -128,7 +128,9 @@ export async function bundle(revision, attempts, exportLabel) {
       'Review the source and authorize the visit before replay. Use a fresh folder for each person.',
       'Start at ' + plan.start + ' in ' + plan.environment + '. ' + plan.conditions.join('. '),
       plan.guestPolicy === 2 && 'The first page must open at ' + plan.landing +
-        (plan.menuData ? '. Allow the reviewed guest actions, same-site scripts and styles, and one menu file. A missing or changed menu file stops the run.'
+        (plan.menuData?.publicLinks
+          ? '. Allow the reviewed guest actions, same-site scripts and styles, and one changing menu. Only reviewed public links can appear in the file. Verify the same section, link and destination on each run.'
+          : plan.menuData ? '. Allow the reviewed guest actions, same-site scripts and styles, and one menu file. A missing or changed menu file stops the run.'
           : '. Allow only the reviewed guest actions and same-site scripts and styles. Unexpected actions stop the run.'),
       plan.storagePolicy && 'The site can use temporary storage across pages. Each run starts empty and discards this storage when it ends. No browser storage is included in this ZIP.',
       plan.scripts?.some(Boolean) && 'Some pages used an older JavaScript media type. Replay checks the addresses, types and contents of the external scripts on those pages. Changes stop the run.',

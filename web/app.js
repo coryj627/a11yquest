@@ -621,7 +621,9 @@ function explore(draft, interpretation) {
         'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         ...(state.remaining.some(item => ['focus', 'hover'].includes(item.kind))
           ? ['Focus and hover can reveal a menu without following the link. Protected destinations stay blocked.'] : []),
-        state.menuDataPolicy
+        state.menuDataPolicy === 2
+          ? 'The site sees your network address and requests for pages, scripts, styles and one changing menu. Only reviewed public links can appear in that file. A missing or changed requested link stops the visit. Other sites, sign-in, submissions and purchases are blocked.'
+          : state.menuDataPolicy
           ? 'The site sees your network address and requests for pages, scripts, styles and one reviewed menu file. A missing or changed file stops the visit. Other sites, sign-in, submissions and purchases are blocked.'
           : 'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
@@ -960,7 +962,8 @@ function clarify(input, { task, index, options, previous }) {
 }
 
 function resourceNotice(data) {
-  if (data.menuReads) work.append(el('p', 'The browser loaded one checked menu file. Each run must load the same file and verify the menu again.'));
+  if (data.menuDataPolicy === 2) work.append(el('p', 'Other menu links can change within the reviewed list. Each run must find your link in the same section and verify the same destination.'));
+  else if (data.menuReads) work.append(el('p', 'The browser loaded one checked menu file. Each run must load the same file and verify the menu again.'));
   const count = data.withheldFetches;
   if (count) work.append(el('p', 'The browser blocked ' + count + (count === 1 ? ' background request' : ' background requests') +
     ' on the first page. Some content may be missing. A new run must block the same ' +

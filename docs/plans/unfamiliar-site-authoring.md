@@ -66,7 +66,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#157](https://github.com/coryj627/a11yquest/issues/157) | Evaluate [bounded waits for a delayed menu](specs/guest-permissions.md#bounded-menu-opening) after focus or hover, including independent ZIP replay. | #155 timing comparison |
 | [#159](https://github.com/coryj627/a11yquest/issues/159) | Compare [opening and rendered menu content](specs/guest-permissions.md#guest-menu-content) with locally denied requests in an isolated guest. | #157 findings |
 | [#160](https://github.com/coryj627/a11yquest/issues/160) | Verify [one operator-reviewed menu file](specs/guest-permissions.md#operator-reviewed-menu-file) under a single guest authorization and on independent ZIP replay. | #159 findings |
-| [#162](https://github.com/coryj627/a11yquest/issues/162) | Evaluate [evidence for changing menu data](specs/guest-permissions.md#operator-reviewed-menu-file) when an operator has no trusted copy in advance. | #160 limits |
+| [#162](https://github.com/coryj627/a11yquest/issues/162) | Evaluate [changing menu data](specs/guest-permissions.md#changing-menu-data) against independently reviewed public links without a copy of the exact file. | #160 limits |
 | [#124](https://github.com/coryj627/a11yquest/issues/124) | Keep an optional journey name visible during local review, revision and export selection. Keep it separate from instructions and shared data. | #56 findings |
 | [#67](https://github.com/coryj627/a11yquest/issues/67) | Pin Sonnet 5.5 medium for new AI work and document the requirements for an exception. | #50 |
 | [#68](https://github.com/coryj627/a11yquest/issues/68) | Ground suggestions in current observations, progress and constraints. | #67 |
@@ -115,7 +115,9 @@ For [#157](https://github.com/coryj627/a11yquest/issues/157), a [single bounded 
 
 The [opening and rendered menu comparison](specs/guest-permissions.md#guest-menu-content) found the requested opener in both stages. The named section and link were absent. The checked document identified a submenu data source, and the guest blocked a Fetch request to that path before sending it. The response and its effect on the journey remain unknown.
 
-For [#160](https://github.com/coryj627/a11yquest/issues/160), a [reviewed static menu file](specs/guest-permissions.md#operator-reviewed-menu-file) enabled the requested focus and hover journeys on synthetic pages. Each ZIP repeated the read and verified the opening, link and arrival in a fresh guest. Without an independent source for the exact address and file, the default block remains. [#162](https://github.com/coryj627/a11yquest/issues/162) tracks that limitation. The public route and independent author completion remain open under [#56](https://github.com/coryj627/a11yquest/issues/56).
+For [#160](https://github.com/coryj627/a11yquest/issues/160), a [reviewed static menu file](specs/guest-permissions.md#operator-reviewed-menu-file) enabled the requested focus and hover journeys on synthetic pages. Each ZIP repeated the read and verified the opening, link and arrival in a fresh guest. The static rule still requires the exact bytes in advance.
+
+For [#162](https://github.com/coryj627/a11yquest/issues/162), the [changing menu comparison](specs/guest-permissions.md#changing-menu-data) accepted changes in order and membership within an independently reviewed set of public links. Focus and hover both completed in fresh ZIPs. Thirteen changes stopped both exploration and replay. One authorization still covers the guest visit. The operator needs independent evidence for the exact public read and allowed links. The author-selected case lacks that evidence and stays blocked. The public route and independent author completion remain open under [#56](https://github.com/coryj627/a11yquest/issues/56).
 
 ### Earlier technical trials
 

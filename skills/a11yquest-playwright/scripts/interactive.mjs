@@ -2,6 +2,7 @@ import { destination, documentBytes, publicAddress } from './public-guest.mjs';
 import { stylesheetPolicy } from './static-styles.mjs';
 import { operatorStyle } from './operator-style.mjs';
 import { legacyScript, scriptChecks } from './script-media.mjs';
+import { publicMenuHeaders } from './menu-links.mjs';
 import { setupFetch } from './setup-fetch.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
 import { consequential } from './consequential.mjs';
@@ -139,6 +140,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         stylesheet: /^text\/css(?:\s*;\s*charset=utf-8)?$/i,
       };
 /* data */      if (kind === 'fetch') {
+/* inventory */        if (background.menu?.changing) requireScope(publicMenuHeaders(headers), 'response', kind);
 /* data */        const fields = response.headersDistinct?.['content-type'];
 /* data */        requireScope(typeof type === 'string' && (!fields || fields.length === 1), 'response', kind);
 /* data */      }
@@ -258,6 +260,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       stopped.throwIfAborted();
       const target = publicAddress(address);
       requireScope(!pending && page.url() === expected && target.origin === origin && target.href !== expected);
+/* inventory */      background.menu?.beforeNavigation(target.href);
       pending = expected = target.href;
     },
     confirm() {

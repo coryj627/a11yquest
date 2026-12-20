@@ -9,6 +9,7 @@ import { compile, compileGuest, compileInteractive } from '../skills/a11yquest-p
 import { definitionFor } from './author.mjs';
 import { actionText, checkText, decisionText } from './guided.js';
 import { capability, menuRequest, openingMenu, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
+import { menuTarget } from '../skills/a11yquest-playwright/scripts/menu-links.mjs';
 import { confirmedStep } from './interaction.mjs';
 import { revise } from './revision.mjs';
 
@@ -81,7 +82,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.equal(start.menuDataPolicy, source.menuDataPolicy);
   assert.equal(finish.menuDataPolicy, source.menuDataPolicy);
   if (source.menuDataPolicy !== undefined) {
-    assert(source.menuDataPolicy === 1 && source.menuWait && finish.menuReads === 1);
+    assert.equal(source.menuDataPolicy, start.menuData.publicLinks ? 2 : 1);
+    assert(source.menuWait && finish.menuReads === 1);
     assert.equal(start.menuData.page, hash('sha256', finish.landing));
     assert(!finish.fetchDigests?.includes(start.menuData.address));
   } else {
@@ -172,6 +174,9 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     assert.equal(after.observation.menuArrival, menu && confirmed.length === 1 ? true : undefined);
     const step = confirmedStep(before.observation, after.observation, before.step, intent, parent,
       permitsSoleHeading(route, environment));
+    if (confirmed.length === 1 && source.menuDataPolicy === 2) {
+      assert.equal(start.menuData.target, menuTarget(request.section, request.link, step.url));
+    }
     if (step.check === 'dialog') parent = before.observation.browserState.value;
     const check = { check: step.check };
     if (interactive) {
