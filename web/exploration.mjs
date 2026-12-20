@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { unsafeGuestAction, wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { navigationBase } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 import { menuEvidence } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
 import { observedContainers } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
@@ -59,6 +60,11 @@ export function exploration(root, { address, open, environment, simulateCart, in
     const mode = interactive ? { interactive: true, fetchPolicy: 1, storagePolicy: 1, scriptPolicy: 1, stylePolicy: styles?.size ? 2 : 1 } : {};
     if (interactive) {
       options.requested = route.actions.map(a => a.name).filter(Boolean);
+      for (const action of route.actions) {
+        if (!action.navigation?.section) continue;
+        const shorter = navigationBase(action.name);
+        if (shorter !== action.name) options.requested.push(shorter);
+      }
       if (route.actions.some(a => a.kind === 'check')) options.omitListTitles = true;
     }
     let authority;
@@ -82,7 +88,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       options.listEdit = { prior: revision.listSource, start: landing ?? start, name: only.name };
       if (interactive) options.requested.push(revision.listSource.control.name);
     }
-    if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link') {
+    if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link' && !only.navigation?.section) {
       options.linkName = only.name;
     }
     const counts = { requests: 0, blockedRequests: 0 };

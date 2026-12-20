@@ -2,11 +2,31 @@ import { prepareAction } from './discovered.mjs';
 
 const pointerPositions = new WeakMap();
 
+// The shorter name is a possible conflict, never a fallback target.
+export function navigationBase(label) {
+  return label.replace(/ (?:link|button|dialog|menu)$/i, '');
+}
+
 // A pinned path alone would miss a new match in another navigation
 // landmark. Use the same candidate set before deciding and before clicking.
 export function navigationCandidate({ role, name, within }, navigation, label) {
   const normalize = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
   const nav = within.findIndex(s => s.role === 'navigation');
+/* section */
+  if (navigation.section) {
+    const side = navigation.area === 'side';
+    const landmark = side ? 'complementary' : 'banner';
+    const excluded = side ? ['banner', 'contentinfo'] : ['main', 'complementary', 'contentinfo'];
+    if (nav < 1 || !within.slice(0, nav).some(s => s.role === landmark) ||
+        within.some(s => excluded.includes(s.role)) ||
+        !within.slice(nav + 1).some(s => ['region', 'group'].includes(s.role) &&
+          s.name && normalize(s.name) === normalize(navigation.section))) return false;
+    // An alternative control can veto the click but can never receive it.
+    return ['link', 'button', 'menuitem', 'tab', 'checkbox', 'radio', 'switch', 'combobox', 'listbox',
+      'textbox', 'searchbox', 'spinbutton', 'slider'].includes(role) &&
+      [normalize(label), navigationBase(normalize(label))].includes(normalize(name));
+  }
+/* end section */
   return navigation.area === 'header' && nav > 0 && within.slice(0, nav).some(s => s.role === 'banner') &&
     !within.some(s => ['main', 'complementary', 'contentinfo'].includes(s.role)) &&
     role === 'link' && normalize(name) === normalize(label);

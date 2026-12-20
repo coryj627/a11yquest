@@ -22,6 +22,8 @@ Use a public site you have permission to visit. The default browser can follow a
 
 For a link in the [header navigation](specs/guided-discovery.md#header-navigation), try “Go to Exhibits using the header navigation”. Check the name and location before allowing the visit. If the page does not identify that area or has several matching links there, the browser stops. Put the starting address in the address field. You can also repeat it at the start of your instructions.
 
+A [link name](specs/guided-discovery.md#literal-navigation-names) can end with a word like “Dialog”. If you mean a link, include its full name, section and navigation area. For example, “Activate Calendar Dialog under Widgets in the side navigation”. Review the whole name. The browser stops if it cannot verify that location or another control could match. If you need to open an actual dialog, keep that step. This guest browser cannot do it yet.
+
 A site can use [temporary browser storage](specs/guest-permissions.md#disposable-guest-storage) to remember a choice as you move between pages. Each new guest visit and test run starts empty. The browser discards that storage when you finish or stop, including after an error. It stays out of the ZIP. The site may still record your visit.
 
 While the first page opens, the browser may [block background requests](specs/guest-permissions.md#blocked-background-reads) for more data. For some requests it can still check your steps. Review the number blocked and keep in mind that some content may be missing. A new run must block the same requests and verify your steps again. A request for more data caused by your action stops the visit.

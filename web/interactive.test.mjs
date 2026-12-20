@@ -7,7 +7,7 @@ import test from 'node:test';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { run } from './artifacts.mjs';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
-import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
+import { compileInteractive, render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { stylesheetPolicy, versionedStyle } from '../skills/a11yquest-playwright/scripts/static-styles.mjs';
 import { workspace } from './workspace.mjs';
 
@@ -1608,4 +1608,96 @@ test('a header link needs unique landmark evidence in exploration and fresh ZIP 
     simulateDocuments(copy.cwd, body, net.article);
     await assert.rejects(replayExtraction(copy.cwd), { code: 1, stdout: /^indeterminate / });
   }
+});
+
+const sideLink = 'Activate Calendar Dialog under Widgets in the side navigation';
+const calendar = '<a href="/calendar">Calendar Dialog</a>';
+const trigger = '<button aria-haspopup="dialog" onclick="popup.showModal()">Calendar</button><dialog id="popup">Choose a date</dialog>';
+const sidebar = inner => '<aside><nav aria-label="Guide"><div role="group" aria-label="Widgets">' +
+  inner + '</div></nav></aside>';
+const details = { '/calendar': { body: '<h1>Calendar Dialog</h1>' } };
+
+test('a scoped literal link never grants a control action, scope fallback or modal permission', async t => {
+  const { net, preview, allow, explore } = setup(t);
+  for (const name of ['Calendar Button', 'Calendar Menu', 'Calendar Link']) {
+    const visit = await preview(sideLink.replace('Calendar Dialog', name));
+    assert.equal(visit.problem, undefined);
+    assert.equal(visit.remaining[0].kind, 'link');
+    assert.equal(visit.remaining[0].name, name);
+  }
+  for (const text of ['Open Calendar Dialog', 'Open “Calendar Dialog”', 'Follow “Calendar Dialog” link',
+    'Open the Calendar dialog', 'Open Calendar Dialog under Widgets',
+    'Open a dialog named Calendar under Widgets in the side navigation',
+    sideLink.replace('Activate', 'Expand'), sideLink.replace('Activate', 'Hover over'),
+    sideLink.replace('Widgets', 'Widgets or Examples'), sideLink.replace('Calendar Dialog', 'other.example.org'),
+    sideLink + '\nOpen the Calendar dialog']) {
+    const review = await preview(text);
+    assert.ok(review.problem, text);
+    assert.equal((await allow(review)).status, 'interrupted');
+  }
+  assert.deepEqual(net.lookups, []);
+  net.scripts = details;
+  for (const page of [sidebar(trigger), sidebar(calendar.replace('href', 'aria-haspopup="dialog" href')), sidebar(calendar + trigger), sidebar(calendar + '<button>Calendar Dialog</button>'),
+    sidebar(calendar + '<label><input type="checkbox">Calendar</label>'),
+    sidebar(calendar + '<a href="/another">Calendar</a>'),
+    sidebar(calendar).replaceAll('aside', 'header'), sidebar(calendar).replaceAll('aside', 'div'),
+    sidebar(calendar).replace('Widgets', 'Other'), sidebar(calendar).replaceAll('nav', 'div'),
+    '<aside aria-label="Widgets"><nav>' + calendar + '</nav></aside>',
+    sidebar(calendar.replace('Calendar Dialog', 'Calendar')), sidebar(calendar + calendar)]) {
+    net.body = page;
+    const before = net.requests.length;
+    const result = await explore(sideLink);
+    assert.equal(result.status, 'interrupted', page);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests.slice(before), ['/'], page);
+  }
+});
+
+test('scoped navigation preserves literal control names, section, subsequent steps and exact arrival on replay', async t => {
+  const { app, net, root, preview, allow } = setup(t);
+  net.body = exhibits;
+  const outside = '<footer><nav>' + calendar + trigger + '</nav></footer>';
+  net.article = '<h1>Exhibits</h1>' + sidebar(calendar) + outside;
+  net.scripts = details;
+  const stop = 'Stop when the main heading matches the link name';
+  const brief = [headerLink, sideLink, stop, 'Never submit'].join('\n');
+  const visit = await preview(brief);
+  assert.equal(visit.problem, undefined);
+  assert.deepEqual(visit.tasks, brief.split('\n'));
+  const second = visit.remaining[1];
+  assert.equal(second.kind, 'link');
+  assert.equal(second.name, 'Calendar Dialog');
+  assert.equal(second.wording, sideLink);
+  assert.deepEqual(second.navigation, { area: 'side', section: 'Widgets' });
+  assert.equal(visit.stop, stop);
+  assert.deepEqual(visit.forbid, ['Submit']);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(net.requests, ['/', '/article', '/calendar']);
+  assert.deepEqual(result.confirmed.map(s => s.input), ['click', 'click']);
+  assert.deepEqual(result.confirmed[1].scopePath.map(s => s.role), ['complementary', 'navigation', 'group']);
+  const saved = await app('approve', { token: result.approve });
+  const { reviewed, observations, checks, landing, key } = JSON.parse(
+    readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  for (const change of [undefined, { ...checks[1], navigation: { area: 'side', section: 'Other' } },
+    { ...checks[1], scopePath: [] }, { ...checks[1], input: 'focus' }]) {
+    assert.throws(() => compileInteractive(reviewed, { steps: observations, reviewKey: key }, {}, landing,
+      [checks[0], change]), /Identify the named dialog/);
+  }
+  const offline = workspace(root);
+  t.after(offline.close);
+  async function runCopy(article, pages = details) {
+    const { cwd } = await extract(t, offline, await offline('export', saved));
+    simulateDocuments(cwd, exhibits, article, false, {}, pages);
+    return replayExtraction(cwd);
+  }
+  const log = await runCopy(net.article);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.requests, 3);
+  assert.equal(log.modelCalls, 0);
+  const stopped = { code: 1, stdout: /^indeterminate / };
+  for (const change of [net.article.replace('Widgets', 'Other'), net.article.replace('Guide', 'Reference'),
+    net.article.replace(calendar, calendar + trigger), net.article.replaceAll('aside', 'header'),
+    net.article.replace(calendar, calendar.replace('href', 'aria-haspopup="dialog" href')), net.article.replace('/calendar', '/another')]) await assert.rejects(runCopy(change), stopped);
+  await assert.rejects(runCopy(net.article, { '/calendar': { body: '<h1>Calendar</h1>' } }), stopped);
 });

@@ -1527,3 +1527,29 @@ test('interactive AI proposals retain the complete requested header label and ca
   assert.deepEqual(visit.forbid, ['Submit']);
   assert.deepEqual(net.lookups, []);
 });
+
+test('optional interpretation keeps the literal label in its full navigation clause', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false, guestMode: 'interactive' });
+  const source = 'Activate Calendar Dialog under Widgets in the side navigation';
+  const proposal = { kind: 'link', source, target: 'Calendar Dialog', value: '' };
+  const input = { url: start, brief: source + '\nNever submit' };
+  const preview = await app('interpretpreview', input);
+  assert.match(preview.body, /control type/);
+  for (const part of [{ ...proposal, target: 'Calendar' }, { ...proposal, target: 'Widgets' },
+    { ...proposal, kind: 'dialog', target: 'Calendar' }, { ...proposal, source: 'Open Calendar Dialog' },
+    { ...proposal, source: source.replace('Activate', 'Hover over') }]) {
+    const review = interpret([part.source], { parts: [part] }, 'Public', undefined, false, start);
+    assert.equal(review.brief, undefined);
+  }
+  api.data = reply({ parts: [proposal, prohibition] });
+  const offer = await send(preview, input);
+  const visit = await app('interpretuse', { token: offer.accept });
+  assert.equal(visit.remaining[0].wording, source);
+  assert.equal(visit.remaining[0].name, proposal.target);
+  assert.deepEqual(visit.remaining[0].navigation, { area: 'side', section: 'Widgets' });
+  assert.deepEqual(net.lookups, []);
+  net.body = '<aside><nav><section aria-label="Other"><a href="/article">Calendar Dialog</a></section></nav></aside>';
+  const stopped = await app('exploreallow', { token: visit.token });
+  assert.equal(stopped.status, 'interrupted');
+  assert.deepEqual(net.requests, ['/']);
+});

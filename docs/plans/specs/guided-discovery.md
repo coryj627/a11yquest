@@ -50,6 +50,18 @@ Playwright can check a single path with role locators. That alone misses a secon
 
 Run `node --test --test-name-pattern='guest review separates|a header link needs|unclear destination|interactive AI proposals' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs`. Controlled pages exercise earlier and later actions, the keyboard and Guidepup Virtual review, a simulated provider and fresh ZIPs with changed evidence. The [participant check](https://github.com/coryj627/a11yquest/issues/118) stays separate.
 
+## Literal navigation names
+
+[Milestone 6](../unfamiliar-site-authoring.md#delivery-order) · [Issue #167](https://github.com/coryj627/a11yquest/issues/167) · [Original observation](../unfamiliar-site-sessions.md#author-selected-check)
+
+A trailing control word can be part of a link name. “Open Calendar Dialog” alone needs clarification. The interactive guest browser cannot open a modal. “Activate Calendar Dialog under Widgets in the side navigation” offers one conditional action in the existing guest decision. Show the full link name, section and area. Keep the source lines and remaining requirements. An optional AI interpretation must quote the whole instruction and give the complete label. Reject a shortened name, changed method, lost location or unsupported dialog action.
+
+For this reading require a named group or region inside navigation in a complementary landmark for the side, or a banner for the header. [Observe both names](../../../web/exploration.mjs) when the label ends in Dialog, Menu, Button or Link. Only a unique full-name link may be used. A shorter match or another matching control in the requested scope prevents the click. A coincident heading or a matching name in a different area cannot prove membership.
+
+The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) normally requires dialog context when a target mentions a dialog. Allow the literal suffix only for an exact link and the reconstructed interactive destination check with its verified scope. Retain the check for actual dialog controls. During exploration and independent replay, reject a link advertising a popup or disclosure. Recheck uniqueness, the full landmark path, method, presentation, same-site URL and identifying heading. No model output or guest approval supplies browser evidence.
+
+Run `node --test --test-name-pattern='scoped literal|scoped navigation preserves|literal navigation label|optional interpretation keeps' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs`. Set `A11YQUEST_VERIFY_INSTALL=1` with packages cached to install dependencies offline in each extracted ZIP. Controlled cases include a real dialog trigger, simultaneous alternatives, incorrect regions, changes on replay, malformed evidence and [keyboard and Guidepup Virtual review](../../../web/browser.test.mjs). Keep the original participant observation separate from technical retests.
+
 ## Reviewing an unavailable interaction
 
 In the [author-selected follow-up](independent-authoring.md#follow-up-after-the-directed-exercises), a multi-action sentence produced a compound control name. [#121](https://github.com/coryj627/a11yquest/issues/121) covers the local review of explicit focus, hover and checkbox instructions.

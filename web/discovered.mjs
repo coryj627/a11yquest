@@ -262,7 +262,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
-  const plan = source.interactive ? compileInteractive(reviewed, mapping, limits, landing)
+  const plan = source.interactive ? compileInteractive(reviewed, mapping, limits, landing, checks)
     : reviewed.draft.environment === 'Public'
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
