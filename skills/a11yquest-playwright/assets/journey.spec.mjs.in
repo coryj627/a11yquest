@@ -329,6 +329,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* passive */        if (step.protectedAnchor) await guard.protectLink(prepared.element);
         await dispatch(step.input, act, async () => {
           await effect();
+/* wait */          if (step.menu) await menu.wait(run);
 /* filter */          if (step.filterList && verifiedFilter(await filterResult(target, step, baseline)) !== step.filterList) throw new Error();
 /* outcomes */          if (step.effect) await replayEffect(page, step, byRole, true, pin);
 /* outcomes */          else await verifyDiscovered(page, target, step, byRole, expect);

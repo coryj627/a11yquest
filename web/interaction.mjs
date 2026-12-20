@@ -86,7 +86,7 @@ export async function dispatch({ page, guard, menu }, step, previous, signal, re
   } finally { await action.dispose(); }
 }
 
-export async function verifyTransition({ page, guard }, step, options, pin, transition, soleHeading, baseline) {
+export async function verifyTransition({ page, guard, menu }, step, options, pin, transition, soleHeading, baseline) {
   if (step.url) {
     transition.stage = 'url';
     await page.waitForURL(url => url.href === step.url, { timeout });
@@ -94,6 +94,11 @@ export async function verifyTransition({ page, guard }, step, options, pin, tran
   transition.stage = 'effect';
   if (step.scopePath && !step.url) {
     await verifyInteractive(page, step, byRole, observedContainers);
+    if (menu && ['focus', 'hover'].includes(step.input)) {
+      transition.stage = 'menu';
+      guard.confirm();
+      await menu.wait(transition);
+    }
   } else if (step.check === 'reveal') {
     await locate(page, step).and(page.locator('[aria-expanded=true]')).waitFor({ state: 'visible', timeout });
   } else if (step.check === 'review') {

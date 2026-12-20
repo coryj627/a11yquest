@@ -919,6 +919,7 @@ for (const bag of [false, true]) test('keyboard and Virtual explain the menu che
   const limits = await read('Allow guest journey');
   assert.match(limits, /including one for a shopping bag[\s\S]*menu opens, the requested link appears/);
   assert.match(limits, /Focus and hover[\s\S]*Protected destinations stay blocked/);
+  assert.match(limits, /up to three seconds for the menu[\s\S]*repeat the action/);
   assert.deepEqual(net.lookups, []);
   await press('Allow guest journey');
   await heading('Review your new plan');

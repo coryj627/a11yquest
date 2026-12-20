@@ -623,6 +623,7 @@ function explore(draft, interpretation) {
           ? ['Focus and hover can reveal a menu without following the link. Protected destinations stay blocked.'] : []),
         'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
+        ...(state.menuWait ? ['After focus or hover the browser can wait up to three seconds for the menu. It won’t repeat the action.'] : []),
         state.xhrPolicy === 3
           ? 'The browser may block background requests, including one for a shopping bag, while the first page opens. It must verify that the menu opens, the requested link appears in its section and the right page opens. Other content may be missing.'
           : state.xhrPolicy === 1

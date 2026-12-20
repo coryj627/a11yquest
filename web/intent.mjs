@@ -1,6 +1,7 @@
 import { briefSteps, Problem } from './author.mjs';
 import { text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { consequential, destinationOnly } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
+import { menuPair } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
 import { unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { startingAddress } from './guided.js';
 
@@ -173,6 +174,18 @@ export function menuRequest([opener, next]) {
       next?.section && ['open', 'link'].includes(next.kind) && next.name) {
     return { section: next.section, link: next.name };
   }
+}
+
+// A setup denial always needs proof of a closed menu. On ordinary pages
+// an already exposed link in the requested section remains a direct link.
+export function openingMenu(request, policy, withheldXHR, initial, opener) {
+  if (!request) return;
+  if (withheldXHR) return request;
+  if (!policy) return;
+  const exposed = initial.controls.some(item => item.name && menuPair(opener, {
+    control: item, input: item.method, check: 'destination', url: item.destination, scopePath: item.within,
+  }, request));
+  if (!exposed) return request;
 }
 
 export function requirements(brief, interactiveStart) {

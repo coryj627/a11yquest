@@ -134,6 +134,7 @@ export async function bundle(revision, attempts, exportLabel) {
       plan.fetchDigests && 'The browser blocked background traffic while the first page opened. Content may differ. Replay must block exactly the same background requests and verify every step again.',
       plan.steps.some(s => s.protectedAnchor) && 'Focus or hover only on the marked link. Its address is included to check its identity. Never follow it.',
       plan.withheldBag && 'The blocked request matched a shopping bag address. Each run must block it again. The bag may be missing or out of date.',
+      plan.menuWait && 'Replay waits up to three seconds for the requested menu section and link. It checks the same control and never repeats the opening action.',
       plan.xhrDigest && (plan.steps[0].menu
         ? 'One blocked request was an XMLHttpRequest. Replay must block it again and verify the menu opening, link and destination. Other menu items may be missing.'
         : 'One blocked request was an XMLHttpRequest. Verify the same denial and which visible items remain. The starting list may be incomplete.'),
