@@ -40,6 +40,16 @@ After a guest plan is saved, focus the revision heading. Explain what the browse
 
 Run `node --test web/browser.test.mjs web/exploration.test.mjs web/provider.test.mjs` for keyboard, Guidepup Virtual, scope, single use, consent and ZIP checks. Set `A11YQUEST_VERIFY_INSTALL=1` with cached packages for fresh ZIP installations.
 
+## Header navigation
+
+[Milestone 6](../unfamiliar-site-authoring.md#delivery-order) · [Issue #165](https://github.com/coryj627/a11yquest/issues/165) · [Original observation](../unfamiliar-site-sessions.md#routine-guest-decisions)
+
+In interactive guest mode the author can repeat the approved start before the first action. “Go to Exhibits using the header navigation” requests a link with that name. A different address or unclear “Go to” request stops before lookup. Keep the original lines, later actions, prohibitions and stop. The optional [AI review](../../../web/interpret.mjs) can propose the label from a conversational request. The host checks the exact quote, method and location before offering the normal guest decision.
+
+Playwright can check a single path with role locators. That alone misses a second matching link in another navigation landmark. [Exploration and replay](../../../skills/a11yquest-playwright/scripts/interactive-actions.mjs) also count full names in the rendered accessibility tree. Require one link inside navigation within a banner, outside main, complementary and footer landmarks. Keep the full ancestor path, presentation, same-site destination and requested arrival check. A missing landmark, ambiguous match or changed evidence stops the journey.
+
+Run `node --test --test-name-pattern='guest review separates|a header link needs|unclear destination|interactive AI proposals' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs`. Controlled pages exercise earlier and later actions, the keyboard and Guidepup Virtual review, a simulated provider and fresh ZIPs with changed evidence. The [participant check](https://github.com/coryj627/a11yquest/issues/118) stays separate.
+
 ## Reviewing an unavailable interaction
 
 In the [author-selected follow-up](independent-authoring.md#follow-up-after-the-directed-exercises), a multi-action sentence produced a compound control name. [#121](https://github.com/coryj627/a11yquest/issues/121) covers the local review of explicit focus, hover and checkbox instructions.

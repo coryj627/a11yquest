@@ -3,6 +3,7 @@ import { text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { consequential, destinationOnly } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 import { menuPair } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
 import { unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { navigationCandidate } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 import { startingAddress } from './guided.js';
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
@@ -150,6 +151,17 @@ function clauses(positive) {
 
 const unquote = name => name.replace(/^(?:"([^"]+)"|“([^”]+)”)$/, (_, a, b) => a ?? b);
 
+// A navigation label never supplies a URL. Keep uncertain wording out of
+// the ordinary open/button grammar until the author can clarify it.
+export function navigationRequest(part) {
+  const match = /^(?:please )?(?:go to|open|follow|activate|click) (.+?) (?:using|in|via) (?:the )?header nav(?:igation)?$/i.exec(part);
+  if (!match) return;
+  const name = unquote(match[1]);
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ’'&-]*$/u.test(name) ||
+      /\b(?:or|then|and|also|instead|never|not|without|unless|using|via|under|from|in|by|stop|focus|hover|press|activate|click|open|follow|select|button|dialog|menu|link)\b/i.test(name)) return;
+  return { kind: 'link', name, navigation: { area: 'header' } };
+}
+
 function interactiveClause(part) {
   const words = part.replace(/^please /i, '');
   const top = / in (?:the )?top nav(?:igation)?$/i.test(words);
@@ -203,10 +215,14 @@ export function requirements(brief, interactiveStart) {
       const never = /(?:^|,\s*(?:(?:and|but) )?|\s+(?:and|then|but)\s+)(?:never|do not|don['’]t)\s+(.+)$/i.exec(phrase);
       const positive = never ? phrase.slice(0, never.index) : phrase;
       for (const part of interactiveStart ? positive.split(reviewSeparator) : clauses(positive)) {
-        if (interactiveStart && !actions.length && /^go to /i.test(part)) {
-          const address = startingAddress(part.slice(6));
-          if (address === interactiveStart || address + '/' === interactiveStart) continue;
-          issue ??= { problem: 'destination', problemLine: line + 1 };
+        const link = interactiveStart && navigationRequest(part);
+        if (interactiveStart && !link && /^(?:please )?go to /i.test(part)) {
+          const address = startingAddress(part.replace(/^(?:please )?go to /i, ''));
+          if (!actions.length && (address === interactiveStart || address + '/' === interactiveStart)) continue;
+          issue ??= { problem: 'navigation', problemLine: line + 1 };
+        }
+        if (interactiveStart && !link && /\bheader nav(?:igation)?\b/i.test(part)) {
+          issue ??= { problem: 'navigation', problemLine: line + 1 };
         }
         if (!part) continue;
         if (/\b(?:never|do not|don['’]t)\b/i.test(part)) issue ??= { problem: 'permission', problemLine: line + 1 };
@@ -218,7 +234,7 @@ export function requirements(brief, interactiveStart) {
         }
         if (arrivalLine) issue ??= { problem: 'arrival', problemLine: line + 1 };
         if (stop) issue ??= { problem: 'stop', problemLine: line + 1 };
-        for (const intent of interactiveStart ? interactiveClause(part) : clause(part)) {
+        for (const intent of link ? [link] : interactiveStart ? interactiveClause(part) : clause(part)) {
           actions.push({ ...intent, path: 'step-' + (actions.length + 1), line: line + 1, wording: part });
         }
       }
@@ -329,6 +345,7 @@ export function resolve(intent, observation, route, environment, previous, conte
     query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
     open: ['button', 'link'], link: ['link'], button: ['button'], expand: ['button'], dialog: ['button'], cancel: ['button'] };
   const matches = controls.filter(item => item.name && roles[kind].includes(item.role) &&
+    (!intent.navigation || navigationCandidate(item, intent.navigation, name)) &&
     (kind === 'query' || matchesName(item.name, name, item.role === 'link' && item.presentation === 'image')) &&
     (!presentation || presentation === item.presentation) &&
     (!intent.top || (item.within.some(s => s.role === 'navigation') &&
@@ -430,6 +447,7 @@ export function proposal(intent, decision, choice) {
   const step = { path: intent.path, line: intent.line, control, input };
   if (decision.interactive) {
     step.scopePath = item.within;
+    if (intent.navigation) step.navigation = intent.navigation;
     if (['focus', 'hover', 'check', 'uncheck'].includes(intent.kind)) step.input = intent.kind;
     if (item.destination && step.input !== 'click') step.anchor = item.destination;
     if (decision.protectedAnchor) step.protectedAnchor = true;

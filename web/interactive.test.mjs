@@ -1554,3 +1554,58 @@ test('an initially exposed link in another navigation cannot bypass the delayed 
   assert(!result.approve);
   assert.deepEqual(net.requests, ['/']);
 });
+
+const headerLink = 'Go to Exhibits using the header navigation';
+const exhibits = '<header><nav aria-label="Primary"><a href="/article">Exhibits</a></nav></header>';
+
+test('guest review separates a header link from the start, including later lines and restrictions', async t => {
+  const { net, preview, allow } = setup(t);
+  const review = await preview('Go to ' + start + '\n' + headerLink + '\nFollow Fossils. Stop when its main heading appears. Never submit');
+  assert.equal(review.problem, undefined);
+  assert.deepEqual(review.remaining.map(a => [a.line, a.kind, a.name]), [[2, 'link', 'Exhibits'], [3, 'link', 'Fossils']]);
+  assert.equal(review.remaining[0].navigation.area, 'header');
+  assert.equal(review.remaining[1].endpoint, 'heading');
+  assert.deepEqual(review.forbid, ['Submit']);
+  for (const text of ['Go to Exhibits', 'Go to another.example.org', 'Go to /article', 'Go to Exhibits in navigation',
+    'Follow Fossils\nGo to another.example.org', 'Go to Exhibits in the footer navigation',
+    ...['another.example.org', 'https://other.example.org/', '//example.org', 'Exhibits or Maps', 'Exhibits button',
+      'Exhibits by hovering', 'Account', 'Exhibits?next=1'].map(name => headerLink.replace('Exhibits', name)),
+    headerLink + '. Never open Exhibits', headerLink + '\nActivate Submit']) {
+    const stopped = await preview(text);
+    assert.ok(stopped.problem, text);
+    assert.equal((await allow(stopped)).status, 'interrupted');
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('a header link needs unique landmark evidence in exploration and fresh ZIP replay', async t => {
+  const { app, net, root, explore } = setup(t);
+  net.article = '<h1>Exhibits</h1>';
+  const outside = '<main><nav><a href="/wrong">Exhibits</a></nav></main>';
+  const duplicate = exhibits.replace('</header>', '<nav aria-label="Other"><a href="/wrong">EXHIBITS</a></nav></header>');
+  for (const body of [outside, exhibits.replaceAll('nav', 'div'), duplicate, exhibits.replace('Exhibits', 'Exhibits cover'),
+    exhibits.replace('/article', '/checkout'), exhibits.replace('/article', 'https://elsewhere.example.org/')]) {
+    net.body = body;
+    assert.equal((await explore(headerLink)).status, 'interrupted', body);
+    assert.equal(net.requests.at(-1), '/');
+  }
+  assert.deepEqual(net.requests, Array(6).fill('/'));
+  net.body = exhibits + outside;
+  const result = await explore(headerLink + '. Stop when the main heading matches the link name');
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(result.confirmed[0].scopePath.map(s => s.role), ['banner', 'navigation']);
+  const saved = await app('approve', { token: result.approve });
+  const offline = workspace(root);
+  t.after(offline.close);
+  const { cwd } = await extract(t, offline, await offline('export', saved));
+  simulateDocuments(cwd, net.body, net.article);
+  const log = await replayExtraction(cwd);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.requests, 2);
+  assert.equal(log.modelCalls, 0);
+  for (const body of [outside, duplicate, exhibits.replace('/article', '/wrong')]) {
+    const copy = await extract(t, offline, await offline('export', saved));
+    simulateDocuments(copy.cwd, body, net.article);
+    await assert.rejects(replayExtraction(copy.cwd), { code: 1, stdout: /^indeterminate / });
+  }
+});

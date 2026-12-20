@@ -39,7 +39,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root), (data, adapter) => {
     const parent = 'key' in data ? editable(data.key) : undefined;
     visits.address(parent ? parent.plan.start : data.url);
-    return interpretation(data, adapter, fixture?.open ? 'Local' : 'Public', parent, fixture?.simulateCart);
+    return interpretation(data, adapter, fixture?.open ? 'Local' : 'Public', parent, fixture?.simulateCart, interactive && !parent ? data.url : undefined);
   });
   const successor = key => join(root, 'next-' + key);
   function rebuild(source, collect) {

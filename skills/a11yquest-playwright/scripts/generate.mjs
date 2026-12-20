@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
-import { interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
+import { navigationCandidate, interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
 import { menuTarget } from './menu-links.mjs';
 import { menuEvidence, menuPair, waitForMenu } from './menu-evidence.mjs';
 import { cardSample, cardInventory, cardBinding, cardBaseline, cardResult } from './card-filter.mjs';
@@ -155,6 +155,10 @@ function validateGuest(plan) {
       if (plan.withheldBag || step.protectedAnchor) assert(!scopePath.some(scope => unsafeGuestAction(scope.name)));
       if (Object.hasOwn(step, 'protectedAnchor')) assert(step.protectedAnchor === true && control.role === 'link');
       assert.deepEqual(step.within, scopePath.findLast(part => part.name));
+      if (step.navigation) {
+        assert(control.role === 'link' && input === 'click' &&
+          navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
+      }
       if (control.role === 'link') {
         const target = publicAddress(url ?? anchor);
         assert(target.origin === landing.origin);
@@ -291,7 +295,10 @@ export function render(plan) {
           .replace(' || listed(input)', '').replace(' || styles.listed(parsed.href)', ''));
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
       network += 'const pointerPositions = new WeakMap();\n';
-      network += withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'));
+      const actions = withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'));
+      network += plan.steps.some(step => step.navigation)
+        ? navigationCandidate + '\n' + actions.replace(/^\/\* navigation \*\//gm, '')
+        : actions.replace(/^\/\* navigation \*\/.*\n/gm, '');
       if (menu) network += '\n' + [menuPair, withWait(menuEvidence.toString())].join('\n');
       if (wait) network += '\n' + waitForMenu;
     } else {

@@ -2,6 +2,16 @@ import { prepareAction } from './discovered.mjs';
 
 const pointerPositions = new WeakMap();
 
+// A pinned path alone would miss a new match in another navigation
+// landmark. Use the same candidate set before deciding and before clicking.
+export function navigationCandidate({ role, name, within }, navigation, label) {
+  const normalize = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
+  const nav = within.findIndex(s => s.role === 'navigation');
+  return navigation.area === 'header' && nav > 0 && within.slice(0, nav).some(s => s.role === 'banner') &&
+    !within.some(s => ['main', 'complementary', 'contentinfo'].includes(s.role)) &&
+    role === 'link' && normalize(name) === normalize(label);
+}
+
 // Shared by the authoring browser and the standalone test. Scope by the
 // rendered ancestor chain, including unnamed landmarks, on every read.
 export async function interactiveTarget(page, step, byRole, containers) {
@@ -12,15 +22,18 @@ export async function interactiveTarget(page, step, byRole, containers) {
   const target = byRole(scope, step.control).filter({ visible: true });
   if (await target.count() !== 1) throw new Error();
   const paths = [];
+/* navigation */  let candidates = 0;
   function collect(nodes, within) {
     for (const node of nodes) {
       if (typeof node === 'string') continue;
       const { role, name = '' } = node;
+/* navigation */      if (step.navigation && navigationCandidate({ role, name, within }, step.navigation, step.control.name)) candidates++;
       if (role === step.control.role && name === step.control.name) paths.push(within);
       if (node.children) collect(node.children, containers.includes(role) ? [...within, { role, name }] : within);
     }
   }
   collect(await page.ariaSnapshotJSON({ timeout: 3000 }), []);
+/* navigation */  if (step.navigation && candidates !== 1) throw new Error();
   if (paths.filter(path => JSON.stringify(path) === JSON.stringify(step.scopePath)).length !== 1) throw new Error();
   return target;
 }

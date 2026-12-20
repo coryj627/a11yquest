@@ -18,6 +18,7 @@ import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
 import { site } from '../references/playwright/site.mjs';
 import { serve } from './server.mjs';
 import { workspace } from './workspace.mjs';
+import { interpret } from './interpret.mjs';
 import { run } from './artifacts.mjs';
 
 const secret = 'synthetic-key-for-tests';
@@ -1502,4 +1503,27 @@ test('a blocked setup XHR does not authorize AI or weaken verification of a sugg
   assert(!rejected.approve);
   assert.deepEqual(api.requests.map(req => req.body), [offer.review.body, offer.review.body]);
   assert.deepEqual(net.requests, ['/', '/', '/']);
+});
+
+test('interactive AI proposals retain the complete requested header label and cannot authorize a visit', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false, guestMode: 'interactive' });
+  const source = 'Please take me to City parks using the header navigation';
+  const input = { url: start, brief: source + '. Never submit' };
+  const proposal = { kind: 'link', target: 'City parks', value: '', source };
+  for (const part of [{ ...proposal, target: 'City' }, { ...proposal, target: 'header navigation' },
+    { ...proposal, kind: 'textLink' }, { ...proposal, source: 'Go to City parks' },
+    { ...proposal, source: 'Go to City parks in the footer navigation' }]) {
+    const review = interpret([part.source], { parts: [part] }, 'Public', undefined, false, start);
+    assert.equal(review.brief, undefined);
+  }
+  const preview = await app('interpretpreview', input);
+  assert.match(preview.body, /Leave the location in source/);
+  assert.ok(!preview.body.includes(start));
+  api.data = reply({ parts: [proposal, prohibition] });
+  const offer = await send(preview, input);
+  const visit = await app('interpretuse', { token: offer.accept });
+  assert.deepEqual(visit.remaining[0].navigation, { area: 'header' });
+  assert.equal(visit.remaining[0].name, proposal.target);
+  assert.deepEqual(visit.forbid, ['Submit']);
+  assert.deepEqual(net.lookups, []);
 });
