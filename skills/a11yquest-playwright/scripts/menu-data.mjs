@@ -1,3 +1,4 @@
+import { menuDestination } from './menu-links.mjs';
 import { hash } from 'node:crypto';
 import { publicAddress } from './public-guest.mjs';
 
@@ -16,14 +17,20 @@ export function menuDataAddress(input) {
 
 export function menuDataCheck(pin, requireScope, counts, page) {
   let pending, closed = false;
+/* inventory */  let destination, first = true;
   const check = ok => requireScope(ok, 'menuData', 'fetch');
 
   async function deliver(route, url, read) {
     const response = await read(url, 'fetch');
     const { body } = response;
+/* inventory */    if (!pin.publicLinks)
     check(hash('sha256', body) === pin.sha256);
     const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
     check(value !== null && typeof value === 'object');
+/* inventory */    if (pin.publicLinks) {
+/* inventory */      destination = menuDestination(pin, url.origin, body, value);
+/* inventory */      check(destination);
+/* inventory */    }
     await Promise.all([
       page.waitForEvent('requestfinished', { predicate: request => request === route.request(), timeout: 5000 }),
       route.fulfill({ status: 200, ...response }),
@@ -32,6 +39,13 @@ export function menuDataCheck(pin, requireScope, counts, page) {
   }
 
   return {
+/* inventory */    changing: Boolean(pin.publicLinks),
+/* inventory */    beforeNavigation(address) {
+/* inventory */      if (pin.publicLinks && first) {
+/* inventory */        check(destination === address);
+/* inventory */        first = false;
+/* inventory */      }
+/* inventory */    },
     // Capture the platform callback before page code can replace it. The
     // host still decides when to request the single setup rendering turn.
     install() {

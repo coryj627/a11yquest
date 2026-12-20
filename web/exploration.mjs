@@ -71,8 +71,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
     if (menu) mode.xhrPolicy = 3;
     if (menu && ['focus', 'hover'].includes(only.kind)) mode.menuWait = 1;
     const menuData = mode.menuWait && menuRule && [url, wwwStart(url)].includes(menuRule.page)
-      ? menuRule.pin : undefined;
-    if (menuData) mode.menuDataPolicy = 1;
+      ? menuRule.select(menu) : undefined;
+    if (menuData) mode.menuDataPolicy = menuData.publicLinks ? 2 : 1;
     // Only an in-process evaluation fixture may supply a screened mapping.
     // No client request, model reply or stored journey can turn this on.
     const trial = interactive && !revision && route.tasks.length === 1 && route.actions.length === 1 &&

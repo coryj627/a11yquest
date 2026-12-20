@@ -442,15 +442,19 @@ test('keyboard and Virtual review the default interactive visit before a single 
   assert.deepEqual(net.requests, ['/']);
 });
 
-test('keyboard and Virtual explain the reviewed menu file within the one guest decision', async t => {
-  const data = '{"name":"Pears"}';
+for (const changing of [false, true]) test('keyboard and Virtual explain the ' +
+  (changing ? 'changing menu' : 'reviewed menu file') + ' within the one guest decision', async t => {
+  const publicLinks = [{ section: 'Fruit', label: 'Pears', href: '/article' }];
+  const data = changing ? JSON.stringify(publicLinks) : '{"name":"Pears"}';
   const path = '/menu.json?locale=en';
-  const host = { menuDataRule: { page: start, url: new URL(path, start).href, sha256: hash('sha256', data) } };
+  const host = { menuDataRule: { page: start, url: new URL(path, start).href,
+    ...(changing ? { publicLinks } : { sha256: hash('sha256', data) }) } };
   const { net, page, brief, input, press, heading, button } = await guestEditor(t, 1, host);
   const read = await reader(page);
   net.body = '<nav aria-label="Main"><button type="button" onfocus="panel.hidden=false">Guide</button>' +
     '<section hidden id="panel" aria-label="Fruit"><a href="/article"></a></section></nav>' +
-    '<script>fetch("' + path + '").then(r=>r.json()).then(item=>document.querySelector("a").textContent=item.name)</script>';
+    '<script>fetch("' + path + '").then(r=>r.json()).then(item=>document.querySelector("a").textContent=' +
+    (changing ? 'item[0].label' : 'item.name') + ')</script>';
   net.scripts = { [path]: { body: data, headers: { 'content-type': 'application/json' } } };
   net.article = '<h1>Pears</h1>';
   await input.fill(start);
@@ -458,7 +462,8 @@ test('keyboard and Virtual explain the reviewed menu file within the one guest d
   await press('Review new site');
   await heading('Allow this guest journey?');
   const review = await read('Allow guest journey');
-  assert.match(review, /Visit limits[\s\S]*one reviewed menu file[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  if (changing) assert.match(review, /Visit limits[\s\S]*one changing menu[\s\S]*Only reviewed public links[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  else assert.match(review, /Visit limits[\s\S]*one reviewed menu file[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
   assert.doesNotMatch(review, /locale=en|menu\.json/);
   assert.deepEqual(net.lookups, []);
   await press('Allow guest journey');
@@ -467,7 +472,7 @@ test('keyboard and Virtual explain the reviewed menu file within the one guest d
   assert.deepEqual(net.requests, ['/', path, '/article']);
   await press('Approve and save plan');
   await heading('Allow one Playwright run?');
-  await expect(page.getByText(/Each run must load the same file/)).toBeVisible();
+  await expect(page.getByText(changing ? /Other menu links can change/ : /Each run must load the same file/)).toBeVisible();
 });
 
 test('keyboard and Virtual disclose operator styles in the same guest decision without revealing the address', async t => {

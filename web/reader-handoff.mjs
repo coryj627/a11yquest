@@ -53,6 +53,7 @@ export function readerHandoff(record, evidence, supplied) {
     ...(plan.xhrDigest && { withheldXHR: 1 }),
     ...(plan.withheldBag && { withheldBag: plan.withheldBag }),
     ...(plan.menuData && { menuReads: 1 }),
+    ...(plan.menuData?.publicLinks && { menuDataPolicy: 2 }),
     ...(plan.fetchDigests?.length && { withheldFetches: plan.fetchDigests.length }),
     ...(plan.withheldStyles && { withheldStyles: plan.withheldStyles }),
     assumptions: reviewed.draft.assumptions, readerOutput: 'unmeasured', readerPosition: 'unmeasured',

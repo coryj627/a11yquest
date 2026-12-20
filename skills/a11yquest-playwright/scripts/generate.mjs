@@ -7,6 +7,7 @@ import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
+import { menuTarget } from './menu-links.mjs';
 import { menuEvidence, menuPair, waitForMenu } from './menu-evidence.mjs';
 import { cardSample, cardInventory, cardBinding, cardBaseline, cardResult } from './card-filter.mjs';
 import { filterSample, filterBaseline, filterResult, verifiedFilter } from './filter-evidence.mjs';
@@ -191,6 +192,7 @@ export function render(plan) {
     plan.withheldStyles > 0 && plan.withheldStyles <= 64);
   const digest = /^[a-f0-9]{64}$/;
   const data = Object.hasOwn(plan, 'menuData');
+  const inventory = data && Object.hasOwn(plan.menuData, 'publicLinks');
   const background = Object.hasOwn(plan, 'fetchDigests');
   if (background) assert(storage && Array.isArray(plan.fetchDigests) && (data || plan.fetchDigests.length > 0) &&
     plan.fetchDigests.length + (plan.withheldStyles ?? 0) < 64 &&
@@ -205,9 +207,15 @@ export function render(plan) {
     ['focus', 'hover'].includes(plan.steps[0].input));
   if (data) {
     const pin = plan.menuData;
-    fields(pin, ['page', 'address', 'sha256']);
+    fields(pin, inventory ? ['page', 'address', 'publicLinks', 'target'] : ['page', 'address', 'sha256']);
+    if (inventory) {
+      assert(Array.isArray(pin.publicLinks) && pin.publicLinks.length > 0 && pin.publicLinks.length <= 32 &&
+        new Set(pin.publicLinks).size === pin.publicLinks.length &&
+        pin.target === menuTarget(menu.section, menu.link, plan.steps[1].url));
+    }
+    const keys = inventory ? pin.publicLinks : [pin.sha256];
     assert(wait && background && pin.page === hash('sha256', plan.landing) &&
-      [pin.address, pin.sha256].every(key => typeof key === 'string' && digest.test(key)) &&
+      [pin.address, ...keys].every(key => typeof key === 'string' && digest.test(key)) &&
       !plan.fetchDigests.includes(pin.address), 'Check the reviewed menu data.');
   }
   if (menu !== undefined) {
@@ -263,6 +271,7 @@ export function render(plan) {
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
       const embed = file => withData(readFileSync(new URL(file, import.meta.url), 'utf8'))
+        .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))));
@@ -273,6 +282,7 @@ export function render(plan) {
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
       const resources = ((styles ? embed('static-styles.mjs') : '') + (scripts ? embed('script-media.mjs') : '') +
+        (inventory ? embed('menu-links.mjs') : '') +
         (data ? embed('menu-data.mjs') : '') + (background ? withXHR(embed('setup-fetch.mjs')) : '') + withScripts(withStyles(guard)))
         .replace(/^\/\* omit \*\/\n([\s\S]*?)^\/\* end omit \*\/\n/gm, (_, block) => omissions ? block : '');
       network += '\n' + guest + (rules || omissions ? embed('operator-style.mjs') : '') + (rules
