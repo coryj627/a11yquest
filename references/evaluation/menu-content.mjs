@@ -17,11 +17,16 @@ export async function menuContent({ page, guard }, opener, menu) {
 
   // Only count denials confirmed by this guard. A quoted path can also be
   // unrelated data. It says nothing about the unseen response or permission.
-  const denials = new Set(guard.background.digests);
-  const blocked = requests.filter(r => denials.has(hash('sha256', r.url())));
-  if (blocked.length !== denials.size) throw new Error('Incomplete setup history');
-  const fetches = blocked.filter(r => r.resourceType() === 'fetch');
-  const quoted = fetches.filter(r => html.includes(JSON.stringify(new URL(r.url()).pathname)));
+  const missing = new Set(guard.background.digests);
+  const fetches = [];
+  for (const request of requests) {
+    const kind = request.resourceType();
+    if (kind !== 'fetch' && kind !== 'xhr') continue;
+    if (!missing.delete(hash('sha256', request.url()))) continue;
+    if (kind === 'fetch') fetches.push(new URL(request.url()).pathname);
+  }
+  if (missing.size) throw new Error('Incomplete setup history');
+  const quoted = fetches.filter(path => html.includes(JSON.stringify(path)));
 
   // Parse copied text only in a detached document. Never mount it, load its
   // resources, run its scripts again or give the guest access to the copy.

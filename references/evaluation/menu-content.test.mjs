@@ -134,10 +134,13 @@ test('a denied path quoted in the opening document is a clue even when a local f
 
 test('a guarded stop or missing navigation never produces substitute evidence', async t => {
   const net = transport(t.mock);
-  net.body = home(section);
+  net.body = home(section, '<script>fetch("/data?mode=sensitive").catch(() => {})</script>');
   const guest = await openGuest(start, { requests: 0, blockedRequests: 0 }, AbortSignal.timeout(15000), true);
   try {
     await assert.rejects(menuContent(guest, { ...opener, scopePath: [] }, menu), /Unique navigation/);
+    const history = await guest.page.requests();
+    t.mock.method(guest.page, 'requests', async () => history.filter(r => r.resourceType() !== 'fetch'));
+    await assert.rejects(menuContent(guest, opener, menu), /Incomplete setup history/);
     t.mock.method(guest.page, 'requests', async () => []);
     await assert.rejects(menuContent(guest, opener, menu), /Opening document unavailable/);
     guest.guard.stop();
@@ -146,4 +149,14 @@ test('a guarded stop or missing navigation never produces substitute evidence', 
   } finally {
     await guest.close();
   }
+});
+
+test('a withheld stylesheet sharing the same URL cannot count as the background denial', async t => {
+  const net = transport(t.mock);
+  const address = '/assets/palette?mode=sensitive';
+  const style = `<link rel="stylesheet" href="${address}">`;
+  const script = `<script>fetch("${address}").catch(() => {})</script>`;
+  const { fetches } = await inspect(net, style + home('', script));
+  assert.deepEqual(fetches, { withheld: 1, quotedPaths: 0 });
+  assert.deepEqual(net.requests, ['/']);
 });
