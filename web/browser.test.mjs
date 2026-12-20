@@ -1021,3 +1021,25 @@ test('keyboard and Virtual explain a protected shopping address without claiming
   assert.doesNotMatch(message, /private-marker|hidden-marker|basket|XMLHttpRequest|shoppingBag|work without it/);
   assert.deepEqual(net.requests, ['/']);
 });
+
+test('keyboard and Virtual distinguish an unclear destination from a header link before visiting', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  net.body = '<header><nav><a href="/article">Exhibits</a></nav></header>';
+  net.article = '<h1>Exhibits</h1>';
+  await input.fill(start);
+  await brief.fill('Go to Exhibits');
+  await press('Review new site');
+  await heading('Check your instructions');
+  assert.match(await read('Edit brief'), /Line 1[\s\S]*link name[\s\S]*No page was requested[\s\S]*Go to Exhibits/);
+  await press('Edit brief');
+  await brief.fill('Go to Exhibits using the header navigation');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Follow the link “Exhibits” in the header navigation/);
+  assert.deepEqual(net.requests, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /Exhibits[\s\S]*header navigation/);
+  assert.deepEqual(net.requests, ['/', '/article']);
+});

@@ -20,6 +20,8 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 Use a public site you have permission to visit. The default browser can follow a link, focus or hover over a link or button, expand a button and change a checkbox. You can save a verified plan and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
+For a link in the [header navigation](specs/guided-discovery.md#header-navigation), try “Go to Exhibits using the header navigation”. Check the name and location before allowing the visit. If the page does not identify that area or has several matching links there, the browser stops. Put the starting address in the address field. You can also repeat it at the start of your instructions.
+
 A site can use [temporary browser storage](specs/guest-permissions.md#disposable-guest-storage) to remember a choice as you move between pages. Each new guest visit and test run starts empty. The browser discards that storage when you finish or stop, including after an error. It stays out of the ZIP. The site may still record your visit.
 
 While the first page opens, the browser may [block background requests](specs/guest-permissions.md#blocked-background-reads) for more data. For some requests it can still check your steps. Review the number blocked and keep in mind that some content may be missing. A new run must block the same requests and verify your steps again. A request for more data caused by your action stops the visit.

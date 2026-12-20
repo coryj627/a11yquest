@@ -7,6 +7,10 @@ export function startingAddress(input) {
 
 // Keep page-supplied names and values separate from the host's instructions.
 // The editor renders all of these strings as text, including addresses.
+function navigationArea({ area }) {
+  return ' in the ' + area + ' navigation';
+}
+
 export function actionText(step) {
   const { control, input, presentation, within, value } = step;
   const target = '“' + control.name + '”' + (within ? ' in ' + within.role + ' “' + within.name + '”' : '');
@@ -18,7 +22,7 @@ export function actionText(step) {
   if (input === 'selectOption') return 'Select “' + value + '” in ' + target;
   if (control.role === 'link') {
     const kind = { text: 'text link', image: 'image link', mixed: 'image and text link' }[presentation] ?? 'link';
-    return 'Follow the ' + kind + ' ' + target;
+    return 'Follow the ' + kind + ' ' + target + (step.navigation ? navigationArea(step.navigation) : '');
   }
   return 'Activate the button ' + target;
 }
@@ -78,7 +82,10 @@ export function requirement(intent) {
     case 'query': text = 'Enter “' + intent.value + '” in the search field'; break;
     case 'search': text = 'Activate the “' + intent.name + '” button'; break;
     case 'expand': text = 'Expand “' + intent.name + '”'; break;
-    case 'link': if (intent.menu) text = 'Follow “' + intent.name + '” in “' + intent.menu + '”'; break;
+    case 'link':
+      if (intent.menu) text = 'Follow “' + intent.name + '” in “' + intent.menu + '”';
+      if (intent.navigation) text = 'Follow the link “' + intent.name + '”' + navigationArea(intent.navigation);
+      break;
   }
   return 'Line ' + intent.line + ' — ' + text;
 }
@@ -112,6 +119,7 @@ export const explanation = {
   missing: 'We could not find a matching control on this page. Check its name and the steps leading here.',
   indistinguishable: 'Several controls match and we cannot tell them apart.',
   unsupported: 'This control is unavailable within the rules for this visit.',
+  navigation: 'Is this the starting address or a link name? Use the same address as above, or name the link and its location, such as “Go to News using the header navigation”. Keep any other steps and checks.',
   destination: 'The destination is outside this visit or would leave you on the same page.',
   value: 'The field does not have the starting value needed for this change.',
   scope: 'The requested page or dialog is missing.',

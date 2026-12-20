@@ -186,6 +186,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     if (interactive) {
       check.input = step.input;
       check.scopePath = step.scopePath;
+      if (step.navigation) check.navigation = step.navigation;
       if (step.menu) check.menu = step.menu;
       if (step.anchor) check.anchor = step.anchor;
       if (step.protectedAnchor) check.protectedAnchor = true;

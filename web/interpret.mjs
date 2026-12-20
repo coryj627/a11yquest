@@ -4,7 +4,7 @@ import { modelContext } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { consequential } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 import { briefSteps, Problem } from './author.mjs';
 import { actionText } from './guided.js';
-import { capability, forbidden, linkEndpoint, pageReference, requirements, unavailableInteraction } from './intent.mjs';
+import { capability, forbidden, linkEndpoint, navigationRequest, pageReference, requirements, unavailableInteraction } from './intent.mjs';
 import { SchemaMismatch, SourceMismatch } from './proposals.mjs';
 import { revise } from './revision.mjs';
 
@@ -140,7 +140,7 @@ function editContext(parent, request) {
 
 // Interpretation precedes clause parsing. Neither an address, a review key,
 // previous provider text nor the saved browser state belongs in this packet.
-export function interpretation(data, adapter, environment, parent, simulateCart) {
+export function interpretation(data, adapter, environment, parent, simulateCart, interactiveStart) {
   fields(data, parent ? ['key', 'request'] : ['url', 'brief', 'answers']);
   let tasks;
   try { tasks = briefSteps(parent ? data.request : data.brief); }
@@ -154,6 +154,9 @@ export function interpretation(data, adapter, environment, parent, simulateCart)
   const constraints = [capabilities, 'Fresh guest. No submission, checkout or other consequential actions.',
     environment === 'Local' && simulateCart === true ? 'Isolated cart simulation only. Change a quantity and add once to an empty cart.' : 'No cart changes.',
     'Keep each requested result even when verification is unavailable.',
+    ...(interactiveStart && tasks.some(task => /\bnav(?:igation)?\b/i.test(task)) ? [
+      'Keep a header navigation request together in one source. Use link with the exact label only as target. Leave the location in source. Ask if unclear.',
+    ] : []),
     ...(prior.constraints ?? [])];
   const { provider, model } = adapter.recipient;
   const context = modelContext({ purpose: 'interview', goal: parent ? 'Revise the approved journey' : 'Describe a new journey',
@@ -161,7 +164,7 @@ export function interpretation(data, adapter, environment, parent, simulateCart)
   const { system, schema } = format(environment, parent);
   const body = adapter.encode(system, context, schema);
   return { purpose: context.purpose, body,
-    check: proposal => interpret(tasks, proposal, environment, parent, simulateCart) };
+    check: proposal => interpret(tasks, proposal, environment, parent, simulateCart, interactiveStart) };
 }
 
 function checkedParts(proposal, schema) {
@@ -330,7 +333,7 @@ function supportsLinkStop({ kind, source, target }, last) {
 
 // The model can interpret a new expression, but cannot overturn a method,
 // assignment or restriction we can already identify in the source.
-function checkPart(part, parent, environment, simulateCart) {
+function checkPart(part, parent, environment, simulateCart, interactiveStart) {
   const editing = Boolean(parent);
   const { kind, source, target, value } = part;
   if (Object.hasOwn(questions, kind)) return;
@@ -365,6 +368,15 @@ function checkPart(part, parent, environment, simulateCart) {
   if (exclusion && kind !== (same(exclusion[1], 'title') ? 'imageLink' : 'textLink')) return conflict;
   const positive = exclusion ? source.slice(0, exclusion.index) : source;
   if (/\bnot\b/i.test(positive)) return conflict;
+  if (interactiveStart && /\bnav(?:igation)?\b|^(?:please )?go to /i.test(source)) {
+    // A model may recognize a conversational verb. Only the host can bind
+    // the whole label and requested area, and neither can choose an address.
+    const candidate = source.replace(/^(?:please )?(?:take|bring) me to /i, 'Go to ');
+    const link = navigationRequest(candidate);
+    if (kind !== 'link' || !link || link.name !== target) return conflict;
+    part.wording = candidate;
+    return;
+  }
   if (/\b(?:title|text link)\b/i.test(positive) && kind !== 'textLink' ||
       /\b(?:cover|picture|image link)\b/i.test(positive) && kind !== 'imageLink' ||
       /\bbutton\b/i.test(positive) && !['button', 'search', 'cancel'].includes(kind) ||
@@ -541,7 +553,7 @@ function reviewEdit(result, parent, environment, simulateCart) {
   return result;
 }
 
-export function interpret(tasks, proposal, environment, parent, simulateCart) {
+export function interpret(tasks, proposal, environment, parent, simulateCart, interactiveStart) {
   const checked = checkedParts(proposal, format(environment, parent).schema);
   let parts;
   try { parts = ground(tasks, checked); }
@@ -552,7 +564,7 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
   const result = { kind: 'interpretation', tasks, parts };
   for (const part of parts) {
     part.wording = wording(part);
-    const reason = checkPart(part, parent, environment, simulateCart);
+    const reason = checkPart(part, parent, environment, simulateCart, interactiveStart);
     if (reason) part.reason = reason;
     if (Object.hasOwn(questions, part.kind)) {
       result.question ??= { line: part.line, offset: part.offset, source: part.source, text: questions[part.kind] };
@@ -569,7 +581,7 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
   if (result.question) return result;
 
   const brief = parts.map(p => p.wording).join('\n');
-  const route = requirements(brief);
+  const route = requirements(brief, interactiveStart);
   // A literal that the host would reinterpret as syntax must never give
   // the visit a different name, method or value from the displayed part.
   for (const [i, part] of parts.entries()) {
@@ -609,7 +621,7 @@ export function interpret(tasks, proposal, environment, parent, simulateCart) {
     return result;
   }
   if (route.problem) parts[route.problemLine - 1].reason ??= route.problem === 'stop' ? endpoint : permission;
-  const unavailable = capability(route, environment, simulateCart);
+  const unavailable = capability(route, environment, simulateCart, Boolean(interactiveStart));
   if (unavailable) parts[unavailable.problemLine - 1].reason ??= unsupported;
   for (const action of route.actions) {
     const part = parts[action.line - 1];
