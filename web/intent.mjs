@@ -3,7 +3,7 @@ import { text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { consequential, destinationOnly } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 import { menuPair } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
 import { unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
-import { navigationCandidate } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
+import { navigationBase, navigationCandidate } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 import { startingAddress } from './guided.js';
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
@@ -154,12 +154,22 @@ const unquote = name => name.replace(/^(?:"([^"]+)"|“([^”]+)”)$/, (_, a, b
 // A navigation label never supplies a URL. Keep uncertain wording out of
 // the ordinary open/button grammar until the author can clarify it.
 export function navigationRequest(part) {
-  const match = /^(?:please )?(?:go to|open|follow|activate|click) (.+?) (?:using|in|via) (?:the )?header nav(?:igation)?$/i.exec(part);
+  const match = /^(?:please )?(?:go to|open|follow|activate|click) (.+?) (?:using|in|via) (?:the )?(header|side) nav(?:igation)?$/i.exec(part);
   if (!match) return;
-  const name = unquote(match[1]);
-  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ’'&-]*$/u.test(name) ||
-      /\b(?:or|then|and|also|instead|never|not|without|unless|using|via|under|from|in|by|stop|focus|hover|press|activate|click|open|follow|select|button|dialog|menu|link)\b/i.test(name)) return;
-  return { kind: 'link', name, navigation: { area: 'header' } };
+  const area = lower(match[2]);
+  const [label, group, extra] = match[1].split(/ under /i);
+  const name = unquote(label);
+  const section = group && unquote(group);
+  if (extra !== undefined || (area === 'side' && !section)) return;
+  // A control word can be part of a destination's name. Only a fully
+  // scoped request can offer this reading without an explicit link cue.
+  const base = section ? navigationBase(name) : name;
+  if (base !== name && /^(?:a|an|the) /i.test(name)) return;
+  for (const word of section ? [base, section] : [base]) {
+    if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ’'&-]*$/u.test(word) ||
+        /\b(?:or|then|and|also|instead|never|not|without|unless|using|via|under|from|in|by|stop|focus|hover|press|activate|click|open|follow|select|button|dialog|menu|link)\b/i.test(word)) return;
+  }
+  return { kind: 'link', name, navigation: { area, ...(section && { section }) } };
 }
 
 function interactiveClause(part) {
@@ -221,7 +231,7 @@ export function requirements(brief, interactiveStart) {
           if (!actions.length && (address === interactiveStart || address + '/' === interactiveStart)) continue;
           issue ??= { problem: 'navigation', problemLine: line + 1 };
         }
-        if (interactiveStart && !link && /\bheader nav(?:igation)?\b/i.test(part)) {
+        if (interactiveStart && !link && /\b(?:header|side) nav(?:igation)?\b/i.test(part)) {
           issue ??= { problem: 'navigation', problemLine: line + 1 };
         }
         if (!part) continue;
@@ -304,6 +314,9 @@ export function permitsSoleHeading(route, environment) {
 export function capability(route, environment, simulateCart, interactive) {
   if (interactive) {
     for (const item of route.actions) {
+      if (item.kind === 'dialog' || (!item.navigation && ['link', 'open'].includes(item.kind) && / dialog$/i.test(item.name))) {
+        return { problem: 'controlType', problemLine: item.line };
+      }
       if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand'].includes(item.kind) ||
           item.results || !item.name) return { problem: 'wording', problemLine: item.line };
       if (unsafeGuestAction(item.name) || forbidden(item, route.forbid)) {
@@ -344,8 +357,13 @@ export function resolve(intent, observation, route, environment, previous, conte
     quantity: ['combobox'], next: ['button'], add: ['button'],
     query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
     open: ['button', 'link'], link: ['link'], button: ['button'], expand: ['button'], dialog: ['button'], cancel: ['button'] };
-  const matches = controls.filter(item => item.name && roles[kind].includes(item.role) &&
-    (!intent.navigation || navigationCandidate(item, intent.navigation, name)) &&
+  const candidates = intent.navigation
+    ? controls.filter(item => item.name && navigationCandidate(item, intent.navigation, name))
+    : controls;
+  if (intent.navigation && candidates.some(item => item.role !== 'link' || lower(item.name) !== lower(name))) {
+    return { reason: 'competingControl' };
+  }
+  const matches = candidates.filter(item => item.name && roles[kind].includes(item.role) &&
     (kind === 'query' || matchesName(item.name, name, item.role === 'link' && item.presentation === 'image')) &&
     (!presentation || presentation === item.presentation) &&
     (!intent.top || (item.within.some(s => s.role === 'navigation') &&

@@ -1043,3 +1043,36 @@ test('keyboard and Virtual distinguish an unclear destination from a header link
   assert.match(await read('Approve and save plan'), /Exhibits[\s\S]*header navigation/);
   assert.deepEqual(net.requests, ['/', '/article']);
 });
+
+test('keyboard and Virtual explain a literal navigation label, a possible dialog and a competing button', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  const text = 'Activate Calendar Dialog under Widgets in the side navigation';
+  const link = '<a href="/article">Calendar Dialog</a>';
+  const button = '<button aria-haspopup="dialog">Calendar</button>';
+  net.body = '<aside><nav><section aria-label="Widgets">' + link + button + '</section></nav></aside>';
+  net.article = '<h1>Calendar Dialog</h1>';
+  await input.fill(start);
+  await brief.fill('Open Calendar Dialog');
+  await press('Review new site');
+  await heading('Check your instructions');
+  assert.match(await read('Edit brief'), /link name[\s\S]*open a dialog[\s\S]*No page was requested[\s\S]*Open Calendar Dialog/);
+  await press('Edit brief');
+  await brief.fill(text);
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Follow the link “Calendar Dialog” under “Widgets” in the side navigation[\s\S]*only a link/);
+  assert.deepEqual(net.requests, []);
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  assert.match(await read('Start a new journey'), /another control[\s\S]*Calendar Dialog/);
+  assert.deepEqual(net.requests, ['/']);
+  await press('Edit brief');
+  assert.equal(await brief.inputValue(), text);
+  net.body = net.body.replace(button, '');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /Calendar Dialog[\s\S]*Widgets[\s\S]*side navigation/);
+  assert.deepEqual(net.requests, ['/', '/', '/article']);
+});

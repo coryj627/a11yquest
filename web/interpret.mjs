@@ -155,7 +155,8 @@ export function interpretation(data, adapter, environment, parent, simulateCart,
     environment === 'Local' && simulateCart === true ? 'Isolated cart simulation only. Change a quantity and add once to an empty cart.' : 'No cart changes.',
     'Keep each requested result even when verification is unavailable.',
     ...(interactiveStart && tasks.some(task => /\bnav(?:igation)?\b/i.test(task)) ? [
-      'Keep a header navigation request together in one source. Use link with the exact label only as target. Leave the location in source. Ask if unclear.',
+      'Keep a header or side navigation request together in one source. Use link with the exact label only as target. Leave the location in source. ' +
+      'Include the full name even if it ends in a control type. Keep the section and navigation area in source. For an actual dialog request use dialog. Ask if unclear.',
     ] : []),
     ...(prior.constraints ?? [])];
   const { provider, model } = adapter.recipient;

@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
-import { navigationCandidate, interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
+import { navigationBase, navigationCandidate, interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
 import { menuTarget } from './menu-links.mjs';
 import { menuEvidence, menuPair, waitForMenu } from './menu-evidence.mjs';
 import { cardSample, cardInventory, cardBinding, cardBaseline, cardResult } from './card-filter.mjs';
@@ -73,7 +73,7 @@ function operation(step, { role, name }) {
   return 'click';
 }
 
-function bind(step, observation, journey, linkScopes, landing) {
+function bind(step, observation, journey, linkScopes, landing, proof) {
   fields(observation, ['path', 'control', 'within', 'shows', 'hides', 'url']);
   assert(step.path === observation.path, 'Missing, reordered or substituted step.');
   const control = identity(observation.control, landing ? [...controls, 'checkbox'] : controls);
@@ -84,7 +84,12 @@ function bind(step, observation, journey, linkScopes, landing) {
     'The control conflicts with a prohibition.');
   const scopes = landing || control.role === 'link' ? linkScopes : containers;
   const within = observation.within === undefined ? undefined : identity(observation.within, scopes);
-  if (words(step.target).includes(' dialog ')) {
+  // An exact navigation label is distinct from a control inside a dialog.
+  // Only the host supplies the independently reconstructed guest evidence.
+  const literal = landing && proof?.navigation?.section && proof.check === 'destination' && proof.input === 'click' &&
+    control.role === 'link' && step.target === control.name && / dialog$/i.test(control.name) &&
+    navigationCandidate({ ...control, within: proof.scopePath }, proof.navigation, control.name);
+  if (!literal && words(step.target).includes(' dialog ')) {
     assert(within?.role === 'dialog', 'Identify the named dialog containing this control.');
   }
   const interaction = landing && ['Focus', 'Hover', 'Check', 'Uncheck'].includes(step.action);
@@ -156,6 +161,8 @@ function validateGuest(plan) {
       if (Object.hasOwn(step, 'protectedAnchor')) assert(step.protectedAnchor === true && control.role === 'link');
       assert.deepEqual(step.within, scopePath.findLast(part => part.name));
       if (step.navigation) {
+        assert(['side', 'header'].includes(step.navigation.area));
+        if (Object.hasOwn(step.navigation, 'section')) assert(typeof step.navigation.section === 'string' && step.navigation.section.trim());
         assert(control.role === 'link' && input === 'click' &&
           navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
       }
@@ -251,6 +258,9 @@ export function render(plan) {
   const withData = source => source.replace(/^\/\* data \*\/([^\n]*\n)/gm, (_, line) => data ? line : '');
   const withWait = source => source.replace(/^\/\* wait \*\/([^\n]*\n)/gm, (_, line) => wait ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
+  const sections = interactive && plan.steps.some(step => step.navigation?.section);
+  const withSections = source => source.replace(/^\/\* section \*\/\n([\s\S]*?)^\/\* end section \*\/\n/gm,
+    (_, block) => sections ? block : '');
   const withPassive = source => source.replace(/^\/\* passive \*\/([^\n]*\n)/gm, (_, line) => passive ? line : '');
   const withXHR = source => source.replace(/^\/\* bag \*\/([^\n]*\n)/gm, (_, line) => bag ? line : '')
     .replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => {
@@ -296,8 +306,10 @@ export function render(plan) {
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
       network += 'const pointerPositions = new WeakMap();\n';
       const actions = withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'));
+      if (sections) network += navigationBase + '\n';
+      const candidate = withSections(navigationCandidate.toString());
       network += plan.steps.some(step => step.navigation)
-        ? navigationCandidate + '\n' + actions.replace(/^\/\* navigation \*\//gm, '')
+        ? candidate + '\n' + actions.replace(/^\/\* navigation \*\//gm, '')
         : actions.replace(/^\/\* navigation \*\/.*\n/gm, '');
       if (menu) network += '\n' + [menuPair, withWait(menuEvidence.toString())].join('\n');
       if (wait) network += '\n' + waitForMenu;
@@ -353,7 +365,7 @@ export function render(plan) {
         last.url && last.shows?.role === 'heading' && last.shows.name, 'Verify the final link and stop on arrival.');
     }
     assert(mode === 'public' || (plan.environment === 'Local' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(plan.start)));
-    network += '\n' + [discoveredTarget, prepareAction, verifyDiscovered].join('\n');
+    network += '\n' + withSections([discoveredTarget, prepareAction, verifyDiscovered].join('\n'));
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
   return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(template))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
@@ -405,7 +417,7 @@ export function compile(reviewed, observed, previous, limits = {}, catalog) {
   return compilePlan(reviewed, observed, { previous, limits, catalog });
 }
 
-function compilePlan(reviewed, observed, { previous, limits, catalog, linkScopes = containers, landing }) {
+function compilePlan(reviewed, observed, { previous, limits, catalog, linkScopes = containers, landing, checks }) {
   verify(reviewed);
   const selection = selectProject(reviewed.draft, catalog);
   const { definition, environment } = reviewed.draft;
@@ -429,7 +441,7 @@ function compilePlan(reviewed, observed, { previous, limits, catalog, linkScopes
   let dialog;
   const steps = actions.map((step, i) => {
     try {
-      const bound = bind(step, observed.steps[i], journey, linkScopes, landing);
+      const bound = bind(step, observed.steps[i], journey, linkScopes, landing, checks?.[i]);
       if (dialog) assert(bound.within?.role === 'dialog' && bound.within.name === dialog,
         'Keep the interaction inside the dialog just opened.');
       if (bound.shows?.role === 'dialog') dialog = bound.shows.name;
@@ -455,9 +467,9 @@ export function compileGuest(reviewed, observed, limits = {}) {
   return plan;
 }
 
-export function compileInteractive(reviewed, observed, limits, landing) {
+export function compileInteractive(reviewed, observed, limits, landing, checks) {
   assert(observed && !reviewed.draft.project && !reviewed.draft.account && landing);
-  return { ...compilePlan(reviewed, observed, { limits, linkScopes: publicLinkScopes, landing }), guestPolicy: 2, landing };
+  return { ...compilePlan(reviewed, observed, { limits, linkScopes: publicLinkScopes, landing, checks }), guestPolicy: 2, landing };
 }
 
 function main() {

@@ -34,6 +34,10 @@ export async function prepareAction(page, target, step) {
         (action.initial === undefined || el.selectedOptions[0]?.label === action.initial);
       if (action.control.role === 'button') return el.type === 'button' &&
         (action.check !== 'expanded' || el.ariaExpanded === 'false');
+/* section */
+      if (action.navigation?.section && (el.hasAttribute('aria-expanded') ||
+          ![null, 'false'].includes(el.getAttribute('aria-haspopup')))) return false;
+/* end section */
       const image = el.querySelector('img, svg, [role=img]');
       const text = el.innerText?.trim();
       const presentation = image ? (text ? 'mixed' : 'image') : (text ? 'text' : 'other');
