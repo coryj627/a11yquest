@@ -2084,7 +2084,7 @@ test('guest response diagnostics report only the first failed rule and resource 
     ['script', 'redirectStatus', { location: start + secret }, 307],
     ['script', 'typeFields', { 'content-type': secret }, 404, [secret, secret]],
     ['script', 'mediaType', { 'content-type': 'text/javascript; charset=' + secret }],
-    ['script', 'inlineDisposition', { 'content-disposition': 'Inline; filename=' + secret }],
+    ['script', 'inlineParameters', { 'content-disposition': 'Inline; filename=' + secret }],
     ['stylesheet', 'dispositionFields', { 'content-type': 'text/css', 'content-disposition': 'inline' }],
     ['stylesheet', 'disposition', { 'content-disposition': 'inline-marker' }],
     ['stylesheet', 'attachmentDisposition', { 'content-disposition': 'attachment; filename=' + secret }],
@@ -2213,15 +2213,15 @@ test('inline stylesheet needs a declared address, unique fields and the existing
   assert.equal((await explore(checkMap)).reason, 'missing');
 });
 
-test('inline stylesheet permission cannot transfer to a document or script', async t => {
+test('inline stylesheet permission cannot transfer to a document or supply a script filename', async t => {
   const { net, explore } = setup(t);
   net.scripts = { '/': inlineFile('inline', map, 'text/html') };
   const denied = await explore(checkMap);
   assert.equal(denied.responseRule, 'inlineDisposition');
   assert.deepEqual(net.requests.splice(0), ['/']);
   net.body = map + '<script src="/layout.js"></script>';
-  net.scripts = { '/layout.js': inlineFile('inline', 'void 0;', 'application/javascript') };
-  assert.equal((await explore(checkMap)).responseRule, 'inlineDisposition');
+  net.scripts = { '/layout.js': inlineFile('inline; filename="layout.css"', 'void 0;', 'application/javascript') };
+  assert.equal((await explore(checkMap)).responseRule, 'inlineNameMismatch');
   assert.deepEqual(net.requests, ['/', '/layout.js']);
 });
 
@@ -2412,4 +2412,38 @@ test('stylesheet filename verifies fresh controls and pins the response without 
     net.article.replace('Campsites', 'Something else')]) {
     await assert.rejects(replay(net.scripts[plainStyle], page), { code: 1, stdout: /^indeterminate / });
   }
+});
+
+test('inline script on the first page cannot enable scripts on a later native dialog page', async t => {
+  const { net, app, explore } = setup(t);
+  const source = '<script defer src="/setup.js"></script>';
+  net.body = exhibits + source;
+  net.article = '<h1>Exhibits</h1>' + sidebar(calendar);
+  const file = { headers: { 'content-type': 'text/javascript', 'content-disposition': 'inline' },
+    fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] },
+    body: 'if (location.pathname !== "/") document.body.remove();' };
+  const page = '<h1>Calendar Dialog</h1>' + density(radio) + nativeModal;
+  const request = [headerLink, sideLink, choose, closeBrief].join('\n');
+  net.scripts = { '/setup.js': file, '/calendar': { body: page + source } };
+  const denied = await explore(request);
+  assert.equal(denied.boundary, 'scriptError');
+  assert.equal(denied.approve, undefined);
+  assert.deepEqual(net.requests.splice(0), ['/', '/setup.js', '/article', '/calendar']);
+  net.scripts['/calendar'].body = page;
+  const result = await explore(request);
+  assert.equal(result.status, 'complete', result.boundary);
+  assert.equal(result.inlineScripts, 1);
+  assert.deepEqual(net.requests, ['/', '/setup.js', '/article', '/calendar']);
+  assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'destination', 'selected', 'dialog', 'dismiss']);
+  const saved = await app('approve', { token: result.approve });
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, net.body, net.article, false, {}, net.scripts);
+  const log = await replayExtraction(cwd);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.inlineScripts, 1);
+  assert.equal(log.requests, 4);
+  const changed = await extract(t, app, await app('export', saved));
+  net.scripts['/calendar'].body = page + source;
+  simulateDocuments(changed.cwd, net.body, net.article, false, {}, net.scripts);
+  await assert.rejects(replayExtraction(changed.cwd), { code: 1, stdout: /^indeterminate / });
 });

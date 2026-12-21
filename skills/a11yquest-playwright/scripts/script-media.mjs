@@ -26,19 +26,24 @@ export function scriptChecks(requireScope, counts) {
       const key = hash('sha256', url.href);
       const duplicate = Object.hasOwn(doc.files, key);
       if (doc.reviewed) check(Object.hasOwn(doc.reviewed, key));
-      if (doc.reviewed || doc.legacy) check(!doc.sealed && !duplicate);
+      if (doc.reviewed || doc.pinned) check(!doc.sealed && !duplicate);
       doc.duplicate ||= duplicate;
       doc.files[key] = null;
       doc.pending++;
       return response => {
         const type = response.headers['content-type'].toLowerCase();
         const legacy = legacyScript.test(type);
-        if (legacy) {
+        if (legacy || response.scriptDigest) {
           check(doc === current && !doc.sealed && !doc.duplicate && (!expected || doc.reviewed));
-          doc.legacy = true;
+          doc.pinned = true;
         }
-        const value = hash('sha256', type + '\n' + hash('sha256', response.body));
+        let value = hash('sha256', type + '\n' + hash('sha256', response.body));
+/* scriptFile */        if (response.scriptDigest) {
+/* scriptFile */          value = 'inline:' + hash('sha256', value + '\n' + response.scriptDigest);
+/* scriptFile */          delete response.scriptDigest;
+/* scriptFile */        }
         if (doc.reviewed) check(doc.reviewed[key] === value);
+/* scriptFile */        if (value.startsWith('inline:')) counts.inlineScripts = (counts.inlineScripts ?? 0) + 1;
         if (legacy) counts.legacyScripts = (counts.legacyScripts ?? 0) + 1;
         doc.files[key] = value;
         doc.pending--;
@@ -48,8 +53,8 @@ export function scriptChecks(requireScope, counts) {
       const doc = current;
       check(doc);
       if (doc.sealed) return;
-      if (doc.reviewed) check(doc.legacy && Object.keys(doc.files).length === Object.keys(doc.reviewed).length);
-      if (doc.legacy) {
+      if (doc.reviewed) check(doc.pinned && Object.keys(doc.files).length === Object.keys(doc.reviewed).length);
+      if (doc.pinned) {
         check(!doc.pending && !doc.duplicate);
         pins[doc.index] = Object.fromEntries(Object.entries(doc.files).sort());
       }

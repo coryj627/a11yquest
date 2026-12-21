@@ -123,3 +123,11 @@ With [#181](https://github.com/coryj627/a11yquest/issues/181), an automated Chro
 One fresh guest visit counted 20 requests and one blocked response in 706 ms of browser work. Three inline stylesheet responses passed verification. Initial loading stopped on a script response in the [inline disposition category](specs/guest-permissions.md#guest-response-diagnostics). That category does not establish whether the field was unique, bare or parameterized. No requested action was verified. [#183](https://github.com/coryj627/a11yquest/issues/183) tracks the script restriction.
 
 The [controlled stylesheet checks](specs/guest-permissions.md#matching-stylesheet-filenames) are separate from this public result. There was no AI transfer, retry, save or replay of the public task. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the full human check.
+
+### External script retest
+
+With [#183](https://github.com/coryj627/a11yquest/issues/183), automated review in Chrome 159 at 320 CSS pixels with forced colors preserved the five original lines and their order. Focus reached “Allow this guest journey?” Guidepup Virtual read all five names and the limit on the last action. Review made no site requests.
+
+One fresh guest visit counted 40 requests and one block in 947 ms of browser work. Three stylesheet responses and 34 external script responses passed the inline disposition checks. The guest could not confirm the source of another script during initial loading and stopped before delivering it. None of the five actions was verified.
+
+The source check alone cannot tell whether the original markup lacked an eligible declaration, the page added a script later or the timing of the check mattered. [#185](https://github.com/coryj627/a11yquest/issues/185) tracks that distinction. The [controlled script and replay checks](specs/guest-permissions.md#inline-disposition-on-external-scripts) establish no public completion. There was no retry, model transfer, save or replay of the public task. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the full human check.

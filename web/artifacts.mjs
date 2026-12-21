@@ -133,7 +133,8 @@ export async function bundle(revision, attempts, exportLabel) {
           : plan.menuData ? '. Allow the reviewed guest actions, same-site scripts and styles, and one menu file. A missing or changed menu file stops the run.'
           : '. Allow only the reviewed guest actions and same-site scripts and styles. Unexpected actions stop the run.'),
       plan.storagePolicy && 'The site can use temporary storage across pages. Each run starts empty and discards this storage when it ends. No browser storage is included in this ZIP.',
-      plan.scripts?.some(Boolean) && 'Some pages used an older JavaScript media type. Replay checks the addresses, types and contents of the external scripts on those pages. Changes stop the run.',
+      plan.inlineScripts && 'The site marked a script for use within the page. Replay checks its declaration and the addresses, types and contents of all external scripts on that page. Changed file handling instructions stop the run.',
+      (plan.usesLegacyScripts ?? plan.scripts?.some(Boolean)) && 'Some pages used an older JavaScript media type. Replay checks the addresses, types and contents of the external scripts on those pages. Changes stop the run.',
       plan.fetchDigests?.length && 'The browser blocked background traffic while the first page opened. Content may differ. Replay must block exactly the same background requests and verify every step again.',
       plan.steps.some(s => s.protectedAnchor) && 'Focus or hover only on the marked link. Its address is included to check its identity. Never follow it.',
       plan.withheldBag && 'The blocked request matched a shopping bag address. Each run must block it again. The bag may be missing or out of date.',

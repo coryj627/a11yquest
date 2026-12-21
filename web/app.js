@@ -807,6 +807,7 @@ function explore(draft, interpretation) {
           fetchLate: 'The site tried to get more data after the starting page opened.',
           fetchChanged: 'The background requests changed when the starting page opened.',
           scriptChanged: 'The browser could not verify the scripts for this page.',
+          scriptSource: 'The browser could not confirm that the original page listed this script. It stopped before using the file.',
           scriptError: 'The page reported a script error. The browser stopped before continuing.',
           stylePath: 'This stylesheet address is outside the visit limits.',
           styleSource: 'The page did not declare this stylesheet when it opened.',
@@ -818,7 +819,7 @@ function explore(draft, interpretation) {
           refresh: 'The response asked the browser to reload or open another page.',
           inlineDisposition: 'The site asked the browser to display the file inline, as part of the page. This file cannot use that instruction.',
           inlineParameters: 'The site asked the browser to display the file inline with extra instructions this visit cannot verify.',
-          inlineNameMismatch: 'The browser could not match the suggested filename to the requested stylesheet.',
+          inlineNameMismatch: 'The browser could not match the suggested filename to the requested file.',
           dispositionFields: 'The browser could not verify a single instruction for handling this file.',
           attachmentDisposition: 'The site marked the file as a download. Downloads are blocked during a guest visit.',
           disposition: 'The site sent a file handling instruction that this visit blocks.',
@@ -1018,6 +1019,7 @@ function resourceNotice(data) {
   if (data.withheldXHR && [2, 3].includes(data.xhrPolicy)) work.append(el('p', 'The menu check covers the requested section, link and destination. It cannot tell whether other menu items are missing.'));
   else if (data.withheldXHR) work.append(el('p', 'This filter check covers only the items visible before selection. ' +
     'It cannot tell whether the blocked request would have added more items.'));
+  if (data.inlineScripts) work.append(el('p', 'The site marked a script for use within the page. The browser checked that the page listed the file and ignored the display instruction. Replay must verify the same external scripts on that page.'));
   if (data.inlineStyles) work.append(el('p', 'The site marked a stylesheet for use within the page. The browser checked the file and ignored the display instruction. Replay must verify the same stylesheets on that page.'));
   if (!data.withheldStyles) return;
   const number = data.withheldStyles;
