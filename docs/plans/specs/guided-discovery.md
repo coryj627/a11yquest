@@ -98,6 +98,15 @@ One separately authorized synthetic interpretation with Sonnet 5.5 medium preser
 
 Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='dialog launcher|launcher interpretation' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs` with cached dependencies. Verify keyboard and Guidepup Virtual review, native and ARIA examples, conflicts, changes during activation, wrong scope, missing focus, stale names and fresh ZIP replay. Keep the [unchanged review](../unfamiliar-site-sessions.md#dialog-launcher-retest) separate from controlled findings.
 
+**Synthetic interpretation trials.** Each request was authorized separately for Sonnet 5.5 medium. The first proposal failed the exact source check. Rejected output was discarded, so the specific mismatch is unknown. After adding a complete quotation example, a different task asked for a navigation link and a later button with similar labels. The model retained both roles in the instructions, both labels, the location, the stop and the prohibition. The host checked the original words and cancelled the visit preview. The two tasks differ, so the comparison cannot isolate the effect of changing the prompt.
+
+| Trial | Result | Time | Input / output tokens | Estimated cost |
+|---|---|---:|---:|---:|
+| One button | Rejected at source check | 3.309 s | 1,701 / 110 | US$0.004502 |
+| Link and button | Accepted for local review | 2.295 s | 1,911 / 154 | US$0.005362 |
+
+The local reserve was US$0.05 per request. The provider determines billing. No retry, fallback, tool, participant text or site visit was involved. The second interpretation matched the simulated provider test that independently checked both controls on a controlled page.
+
 ## Reviewing an unavailable interaction
 
 In the [author-selected follow-up](independent-authoring.md#follow-up-after-the-directed-exercises), a multi-action sentence produced a compound control name. [#121](https://github.com/coryj627/a11yquest/issues/121) covers the local review of explicit focus, hover and checkbox instructions.
