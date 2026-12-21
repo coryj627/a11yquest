@@ -2162,6 +2162,7 @@ test('guest response diagnostics stay in the failed visit and out of the next gu
   }
 });
 
+const namedStyle = 'inline; filename="layout.css"';
 const plainStyle = '/assets/layout.css';
 const plainLink = '<link rel="stylesheet" href="' + plainStyle + '">';
 function inlineFile(disposition = 'inline', body = showMap, type = 'text/css') {
@@ -2265,7 +2266,7 @@ test('inline stylesheet verifies the visible control, fresh isolation and indepe
   assert.equal(log.requests, 4);
   assert.equal(log.modelCalls, 0);
   assert.equal(log.inlineStyles, 1);
-  for (const file of [inlineFile('attachment'), inlineFile('inline; filename=changed'),
+  for (const file of [inlineFile('attachment'), inlineFile('inline; filename=changed'), inlineFile(namedStyle),
     { ...inlineFile(), fields: { 'content-type': ['text/css'], 'content-disposition': ['inline', 'inline'] } },
     { ...ordinary, body: showMap }, inlineFile('inline', showMap + '/*changed*/'),
     inlineFile('inline', showMap, 'text/css; charset=utf-8')]) {
@@ -2279,26 +2280,28 @@ test('inline stylesheet verifies the visible control, fresh isolation and indepe
   await assert.rejects(replay(net.scripts, net.article, net.body + plainLink), { code: 1, stdout: /^indeterminate / });
 });
 
-test('inline stylesheet reaches Chromium without disposition or cookies', async t => {
-  const net = transport(t.mock);
-  net.body = map + plainLink;
-  net.scripts = { [plainStyle]: inlineFile() };
-  net.scripts[plainStyle].headers['set-cookie'] = 'sample=value';
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
-  const guard = await protectInteractive(page, start, { blockedRequests: 0 });
-  const response = page.waitForResponse(r => r.request().resourceType() === 'stylesheet');
-  await page.goto(await guard.begin());
-  guard.confirm();
-  const headers = await (await response).allHeaders();
-  assert.equal(headers['content-type'], 'text/css');
-  assert.equal(headers['x-content-type-options'], 'nosniff');
-  assert.equal(headers['content-disposition'], undefined);
-  assert.equal(headers['set-cookie'], undefined);
-  assert.deepEqual(await page.context().cookies(), []);
-  assert.equal(await page.getByRole('checkbox', { name: 'Campsites' }).isVisible(), true);
-});
+for (const [kind, disposition] of [['bare', 'inline'], ['named', namedStyle]]) {
+  test('inline stylesheet reaches Chromium without disposition or cookies, ' + kind, async t => {
+    const net = transport(t.mock);
+    net.body = map + plainLink;
+    net.scripts = { [plainStyle]: inlineFile(disposition) };
+    net.scripts[plainStyle].headers['set-cookie'] = 'sample=value';
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const guard = await protectInteractive(page, start, { blockedRequests: 0 });
+    const response = page.waitForResponse(r => r.request().resourceType() === 'stylesheet');
+    await page.goto(await guard.begin());
+    guard.confirm();
+    const headers = await (await response).allHeaders();
+    assert.equal(headers['content-type'], 'text/css');
+    assert.equal(headers['x-content-type-options'], 'nosniff');
+    assert.equal(headers['content-disposition'], undefined);
+    assert.equal(headers['set-cookie'], undefined);
+    assert.deepEqual(await page.context().cookies(), []);
+    assert.equal(await page.getByRole('checkbox', { name: 'Campsites' }).isVisible(), true);
+  });
+}
 
 for (const operator of [false, true]) {
   test('inline stylesheet retains ' + (operator ? 'operator' : 'version') + ' checks in the app and ZIP', async t => {
@@ -2319,3 +2322,94 @@ for (const operator of [false, true]) {
     }
   });
 }
+
+test('stylesheet filename must match the requested CSS file and be the only parameter', async t => {
+  const { net, explore } = setup(t);
+  net.body = map + plainLink;
+  const valid = inlineFile(namedStyle);
+  const wrong = 'inline; filename=private-marker.css';
+  const rejected = ['inline;', 'inline; filename', 'inline; filename=', 'inline; filename=""',
+    'inline; name=layout.css', 'inline; filename="layout.css', 'inline; filename=layout.css"',
+    'inline; filename=layout.css;', 'inline; filename=layout.css; filename=layout.css',
+    'inline; filename=layout.css; FILENAME=other.css', 'inline; filename=layout.css; size=5',
+    "inline; filename*=UTF-8''layout.css", 'inline; filename*0=layout.css',
+    namedStyle + "; filename*=UTF-8''layout.css", namedStyle + ', attachment', 'attachment; filename=layout.css',
+    'inline; filename="/layout.css"', 'inline; filename="../layout.css"', 'inline; filename="a\\layout.css"',
+    'inline; filename=lay%6fut.css', 'inline; filename="layout.css.exe"', 'inline; filename="layöut.css"',
+    'inline; filename=LAYOUT.css', wrong];
+  const cases = rejected.map(v => inlineFile(v));
+  for (const fields of [undefined, {}, { ...valid.fields, 'content-disposition': [namedStyle, namedStyle] },
+    { ...valid.fields, 'content-disposition': [namedStyle, 'attachment'] },
+    { ...valid.fields, 'content-type': ['text/css', 'text/css'] }]) cases.push({ ...valid, fields });
+  cases.push(inlineFile(namedStyle, showMap, 'text/html'), { ...valid, status: 403 },
+    ...[{ location: start }, { refresh: '0' }, { 'content-encoding': 'gzip' }]
+      .map(headers => ({ ...valid, headers: { ...valid.headers, ...headers } })));
+  for (const file of cases) {
+    net.scripts = { [plainStyle]: file };
+    const result = await explore(checkMap);
+    assert.equal(result.reason, 'boundary');
+    assert.equal(result.resource, 'stylesheet');
+    if (file.headers['content-disposition'] === wrong) assert.equal(result.responseRule, 'inlineNameMismatch');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.deepEqual(net.requests.splice(0), ['/', plainStyle]);
+    assert.doesNotMatch(JSON.stringify(result), /private-marker|layout\.css|filename=/);
+  }
+  net.scripts = { [plainStyle]: valid };
+  net.body = map + '<script>document.head.insertAdjacentHTML("beforeend", ' + JSON.stringify(plainLink) + ')</script>';
+  assert.equal((await explore(checkMap)).boundary, 'styleSource');
+});
+
+test('stylesheet filename verifies fresh controls and pins the response without retaining the name', async t => {
+  const { net, preview, allow, app, root } = setup(t);
+  const marker = /layout\.css|trail-map\.css|inline\s*;\s*filename\s*=/i;
+  net.body = '<a href="/article">Valley</a><script>if(localStorage.length||sessionStorage.length||document.cookie)' +
+    'document.querySelector("a").remove();localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes"</script>';
+  net.article = '<h1>Valley</h1>' + map + stylesheet + plainLink;
+  net.scripts = { [cssPath]: inlineFile('Inline\t; FILENAME = trail-map.css', 'a{color:navy}'), [plainStyle]: inlineFile(namedStyle) };
+  const request = 'Follow Valley, then check the Campsites checkbox';
+  const visit = await preview(request);
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', result.responseRule);
+  assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'checked']);
+  assert.equal(result.inlineStyles, 2);
+  assert.equal(result.commands, 3);
+  assert.equal(result.requests, 4);
+  await assert.rejects(allow(visit));
+  const saved = await app('approve', { token: result.approve });
+  assert.equal((await allow(await preview(request))).status, 'complete');
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  const reopened = await fresh('open', saved);
+  assert.equal(reopened.inlineStyles, 2);
+  assert.doesNotMatch(JSON.stringify([result, reopened, fresh.handoff(saved.key)]), marker);
+  const record = readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-'))), 'utf8');
+  assert.doesNotMatch(record, marker);
+  const { plan } = JSON.parse(record);
+  const invalid = structuredClone(plan);
+  const files = invalid.styleResponses[1];
+  files[Object.keys(files)[0]] = 'inline:named:layout.css';
+  assert.throws(() => render(invalid));
+  async function replay(file, page = net.article) {
+    const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));
+    assert.doesNotMatch(contents.toString(), marker);
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), marker);
+    simulateDocuments(cwd, net.body, page, false, {}, { ...net.scripts, [plainStyle]: file });
+    return replayExtraction(cwd);
+  }
+  const log = await replay(net.scripts[plainStyle]);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.modelCalls, 0);
+  assert.equal(log.inlineStyles, 2);
+  assert.doesNotMatch(JSON.stringify(log), marker);
+  for (const file of [inlineFile(), inlineFile('inline; filename=layout.css'), inlineFile('inline; filename="other.css"'),
+    inlineFile(namedStyle + '; filename=layout.css'), inlineFile('attachment; filename=layout.css'),
+    inlineFile(namedStyle, showMap + '/* changed */'), inlineFile(namedStyle, showMap, 'text/css; charset=utf-8')]) {
+    await assert.rejects(replay(file), { code: 1, stdout: /^indeterminate / });
+  }
+  for (const page of [net.article.replace(plainLink, '<style>' + showMap + '</style>'),
+    net.article.replace('Campsites', 'Something else')]) {
+    await assert.rejects(replay(net.scripts[plainStyle], page), { code: 1, stdout: /^indeterminate / });
+  }
+});
