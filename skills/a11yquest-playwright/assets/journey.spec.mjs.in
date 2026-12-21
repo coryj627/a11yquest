@@ -209,6 +209,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* bag */    guard.background.blockMenuBag();
 /* data */    await guard.background.configureMenu(plan.menuData);
 /* styles */    guard.styles.expect(plan.styles);
+/* inline */    guard.css.expect(plan.styleResponses);
 /* scripts */    guard.scripts.expect(plan.scripts);
     stage = 'starting state';
     const context = page.context();

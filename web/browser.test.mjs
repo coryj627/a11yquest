@@ -1175,4 +1175,13 @@ test('keyboard and Virtual explain a blocked guest response without exposing res
   assert.match(message, /First unconfirmed instruction[\s\S]*Read article/);
   assert.doesNotMatch(message, /hidden-marker|private-marker|inlineDisposition|before sending it/);
   assert.deepEqual(net.requests, ['/', '/hidden-marker.css']);
+  net.scripts['/hidden-marker.css'] = { body: 'a{color:navy}',
+    headers: { 'content-type': 'text/css', 'content-disposition': 'inline' },
+    fields: { 'content-type': ['text/css'], 'content-disposition': ['inline'] } };
+  net.article = '<h1>Read article</h1>';
+  await press('Edit brief');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /ignored the display instruction[\s\S]*verify the same stylesheets/);
 });

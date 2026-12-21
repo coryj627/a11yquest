@@ -816,7 +816,9 @@ function explore(draft, interpretation) {
         };
         const responseReason = {
           refresh: 'The response asked the browser to reload or open another page.',
-          inlineDisposition: 'The site asked the browser to display the file inline, as part of the page. This visit blocks files with that instruction.',
+          inlineDisposition: 'The site asked the browser to display the file inline, as part of the page. This file cannot use that instruction.',
+          inlineParameters: 'The site asked the browser to display the file inline with extra instructions. This visit blocks those instructions.',
+          dispositionFields: 'The browser could not verify a single instruction for handling this file.',
           attachmentDisposition: 'The site marked the file as a download. Downloads are blocked during a guest visit.',
           disposition: 'The site sent a file handling instruction that this visit blocks.',
           encoding: 'The site sent an encoded response. This visit requires an unencoded response.',
@@ -1015,6 +1017,7 @@ function resourceNotice(data) {
   if (data.withheldXHR && [2, 3].includes(data.xhrPolicy)) work.append(el('p', 'The menu check covers the requested section, link and destination. It cannot tell whether other menu items are missing.'));
   else if (data.withheldXHR) work.append(el('p', 'This filter check covers only the items visible before selection. ' +
     'It cannot tell whether the blocked request would have added more items.'));
+  if (data.inlineStyles) work.append(el('p', 'The site marked a stylesheet for use within the page. The browser checked the file and ignored the display instruction. Replay must verify the same stylesheets on that page.'));
   if (!data.withheldStyles) return;
   const number = data.withheldStyles;
   work.append(el('p', 'The browser blocked ' + number + (number === 1 ? ' stylesheet.' : ' stylesheets.') +

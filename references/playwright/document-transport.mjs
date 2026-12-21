@@ -42,6 +42,7 @@ export function transport(mock) {
       res.statusCode = script?.status ?? state.status;
       res.headers = { 'content-type': css === undefined ? 'text/html' : 'text/css', ...state.headers, ...script?.headers };
       if (script?.distinct) res.headersDistinct = { 'content-type': script.distinct };
+      if (script?.fields) res.headersDistinct = script.fields;
       respond(res);
     };
     queueMicrotask(() => {

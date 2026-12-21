@@ -57,6 +57,7 @@ export function readerHandoff(record, evidence, supplied) {
     ...(plan.menuData?.publicLinks && { menuDataPolicy: 2 }),
     ...(plan.fetchDigests?.length && { withheldFetches: plan.fetchDigests.length }),
     ...(plan.withheldStyles && { withheldStyles: plan.withheldStyles }),
+    ...(plan.inlineStyles && { inlineStyles: plan.inlineStyles }),
     assumptions: reviewed.draft.assumptions, readerOutput: 'unmeasured', readerPosition: 'unmeasured',
     readerScript: 'unavailable' };
   screen(body);
