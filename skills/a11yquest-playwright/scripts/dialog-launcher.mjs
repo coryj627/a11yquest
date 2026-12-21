@@ -3,6 +3,7 @@ import { unsafeGuestAction } from './interactive.mjs';
 // The dialog is the final effect. Keep node identity in this page's
 // execution context until the guest closes, never in a receipt or ZIP.
 const modalPins = new WeakMap();
+/* dismiss */export { modalPins };
 
 export async function prepareLauncher(page, target, element) {
   const timeout = 3000;

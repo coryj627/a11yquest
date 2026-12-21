@@ -86,13 +86,13 @@ One separately authorized synthetic interpretation with Sonnet 5.5 medium preser
 
 “Activate Preview Dialog” can name a button. Keep both words. “Open the Preview dialog” describes a desired dialog and needs clarification. A [named navigation link](#literal-navigation-names) retains its own location and link method. Never shorten a label, guess a title or turn a missing control into another action.
 
-**Review.** One guest decision may include earlier steps and end by opening a dialog. Accept an explicit “Stop when the dialog opens”. Keep all prohibitions. If another action follows the opening, explain the limit on that line before visiting. Retain the whole brief. Opening grants no authority to continue, confirm or dismiss. [Issue #174](https://github.com/coryj627/a11yquest/issues/174) tracks the separate question of evidence for a later action.
+**Review.** One guest decision may include earlier steps and end by opening a dialog. Accept an explicit “Stop when the dialog opens”. Keep all prohibitions. Retain the whole brief. An opening alone grants no authority to act inside the dialog. A separate final request needs the [dismissal checks](#dialog-dismissal). Explain unsupported actions before visiting.
 
 **Interpretation.** Optional AI sharing remains a separate decision. A new interactive proposal can identify the possible button and the opening check. Require complete source quotes, the exact label including “Dialog” and the requested order and stop. Reject split, shortened or conflicting proposals. No model can supply a role, locator or proof of a visit.
 
 **Before activation.** Use Playwright’s accessibility snapshot and exact role locators to check the full ancestor path and find one enabled native button of type `button`. A competing control with the full or shortened name stops the visit. The button must be outside forms, pass the guest safety checks and declare `aria-haspopup="dialog"`. Its `aria-controls` must identify one existing, hidden dialog or alert dialog. A matching name alone cannot establish that relationship. A target created only after activation is outside this initial scope.
 
-**After activation.** The [browser check](../../../skills/a11yquest-playwright/scripts/dialog-launcher.mjs) keeps the original nodes in the current page. It requires one newly visible, named modal, the original relationship, a matching role and focus on a visible descendant. Use native modal state for a dialog element and `aria-modal="true"` for an ARIA modal. Check expansion when supplied. Stop on an unexpected navigation, changed relationship, replacement element, missing focus or an unverified result. Do not interact inside the dialog.
+**After activation.** The [browser check](../../../skills/a11yquest-playwright/scripts/dialog-launcher.mjs) keeps the original nodes in the current page. It requires one newly visible, named modal, the original relationship, a matching role and focus on a visible descendant. Use native modal state for a dialog element and `aria-modal="true"` for an ARIA modal. Check expansion when supplied. Stop on an unexpected navigation, changed relationship, replacement element, missing focus or an unverified result. End an opening-only journey here.
 
 **Independent replay.** Record the observed role and accessible name separately from the button label. The reader handoff retains the observed scope and opening check. Each guest and standalone Playwright ZIP re-establishes the exact button path, unique relationship, role, name and focus. Node references and DOM IDs stay out of the plan. Earlier scripts keep their bytes.
 
@@ -106,6 +106,24 @@ Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='dialog launcher
 | Link and button | Accepted for local review | 2.295 s | 1,911 / 154 | US$0.005362 |
 
 The local reserve was US$0.05 per request. The provider determines billing. No retry, fallback, tool, participant text or site visit was involved. The second interpretation matched the simulated provider test that independently checked both controls on a controlled page.
+
+## Dialog dismissal
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Issue #174](https://github.com/coryj627/a11yquest/issues/174) · [Guest policy](guest-permissions.md#interactive-guest-journeys)
+
+**Author intent.** A final “Activate Proceed” after “Activate Preview Dialog” asks for that exact button inside the newly opened dialog. The guest review explains that it can act only if the button just closes the dialog. Keep the earlier steps, the original lines, any “Stop when the dialog closes” and all restrictions. An opening-only request still ends at opening. Stop on a conflicting result, a prohibition or any additional action.
+
+**AI proposal.** Separate release permits the interpreter to quote a launcher, the requested button and the closure condition. The host checks the complete sources, order and literal targets and parses the proposed steps again. The model cannot grant a visit or identify a safe effect. A simulated proposal with a valid request still stopped on a scripted button.
+
+**Before opening.** The [guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) adds a restrictive content policy before delivering the dialog document. It blocks site scripts and connections. Count the explicit preceding links, starting at zero for the first document. An ambiguous earlier step can bring this restriction forward. Earlier documents retain their usual guest limits. Once verification of the opener begins, any new request stops the visit.
+
+**Before dismissal.** The [browser](../../../skills/a11yquest-playwright/scripts/dialog-action.mjs) must establish both native commands. The opener has to target a unique, hidden HTML dialog with `show-modal`. Verify the same named dialog is modal with visible focus inside. Search that dialog alone for one enabled, unambiguous, non-submit button. Check its visible label, accessible name and native `close` command targeting the same node. Reject form controls, links, return values, conflicting actions, scripts, handlers and signs of consent or another consequential operation. A familiar label or a page describing itself as a demo cannot establish the effect. Script-driven dialogs and alert dialogs are outside this path.
+
+**Outcome and replay.** Verify closure, an empty return value, unchanged address, absence of another dialog and visible focus on the original opener. Record the closing transition for handoff. Repeat the complete path in a fresh guest with no model, including in the ZIP. No stored node, selector or prior result substitutes for the checks.
+
+**Controlled evidence.** A five-action journey with two scoped links, a radio choice, opening and dismissal completed under one visit decision. A same-name button outside the dialog stayed untouched. The exported ZIP completed in six commands including the initial document, with three requests and zero model calls. Nine changed versions stopped on replay, including a warning immediately adjacent to the button. Keyboard and Guidepup Virtual checks covered the limits, an unverified close, editing and the saved plan. The [unchanged task](../unfamiliar-site-sessions.md#dialog-action-retest) has a separate result.
+
+Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='dialog action|dialog dismissal|dialog launcher|launcher interpretation' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs` with cached dependencies.
 
 ## Reviewing an unavailable interaction
 

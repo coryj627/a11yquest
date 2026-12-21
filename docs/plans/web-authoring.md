@@ -18,13 +18,15 @@ Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow key
 
 ## Explore a new site
 
-Use a public site you have permission to visit. The default browser can follow a link, focus or hover over a link or button, expand a button, change a checkbox, select a choice under a heading and open a dialog from a named button. You can save a verified plan and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
+Use a public site you have permission to visit. The default browser can follow a link, focus or hover over a link or button, expand a button, change a checkbox, select a choice under a heading and open a dialog from a named button. It can also check a simple dismissal. You can save a verified plan and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
 For a link in the [header navigation](specs/guided-discovery.md#header-navigation), try “Go to Exhibits using the header navigation”. Check the name and location before allowing the visit. If the page does not identify that area or has several matching links there, the browser stops. Put the starting address in the address field. You can also repeat it at the start of your instructions.
 
 A [link name](specs/guided-discovery.md#literal-navigation-names) can end with a word like “Dialog”. If you mean a link, include its full name, section and navigation area. For example, “Activate Calendar Dialog under Widgets in the side navigation”. Review the whole name. The browser stops if it cannot verify that location or another control could match. If you need a dialog to open, keep that requirement.
 
-For a button labelled “Preview Dialog”, try “Activate Preview Dialog”. If that is where you want to finish, you can add “Stop when the dialog opens”. The browser checks that the [button opens its own dialog](specs/guided-discovery.md#dialog-launchers) and that keyboard focus moves inside. It stops there. If your task needs another action, keep it in your instructions. Review will explain the limit before visiting.
+For a button labelled “Preview Dialog”, try “Activate Preview Dialog”. If that is where you want to finish, you can add “Stop when the dialog opens”. The browser checks that the [button opens its own dialog](specs/guided-discovery.md#dialog-launchers) and that keyboard focus moves inside. It stops there unless you ask for another action.
+
+If the next step is “Activate Proceed”, keep that line. You can add “Stop when the dialog closes”. The browser will press the named button only if it can verify that the button [just closes the dialog](specs/guided-discovery.md#dialog-dismissal). It checks that focus returns to the opening button. The browser blocks site scripts on that page, so some dialogs will be unavailable. It stops before an uncertain action, consent, form submission or confirmation. Keep your original task if that happens.
 
 For a [choice under a heading](specs/guided-discovery.md#choices-under-headings), try “Pick Compact under the Layout heading”. If that’s where you want to finish, you can add “Stop when Compact is selected”. Check both names in the review. The browser looks for one matching tab, radio button or checkbox in the section labelled by that heading. It stops if it can’t tell which section the choice belongs to or verify that the selection changed.
 

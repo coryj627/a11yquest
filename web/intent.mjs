@@ -198,6 +198,14 @@ export function dialogLauncher(source) {
   }
 }
 
+// These are possible requests, never proof of the button's effect.
+export function dialogAction(source) {
+  const match = /^(?:please )?(?:activate|click) (?:the )?(.+)$/i.exec(source);
+  if (!match) return;
+  const name = unquote(match[1]);
+  if (/^(?:close|dismiss|done|cancel|ok|continue|proceed)$/i.test(name)) return { kind: 'dialogAction', name };
+}
+
 function interactiveClause(part) {
   const launcher = dialogLauncher(part);
   if (launcher) return [launcher];
@@ -297,6 +305,16 @@ export function requirements(brief, interactiveStart) {
     }
   }
   let last = actions.at(-1);
+  const opener = actions.at(-2);
+  if (interactiveStart && opener?.kind === 'launcher') {
+    const request = dialogAction(last.wording);
+    if (request) {
+      Object.assign(last, request);
+      // Seal the document before loading it. Ambiguous earlier steps can
+      // only move the script restriction earlier, never later.
+      opener.nativeFrom = actions.filter(action => action.kind === 'link').length;
+    }
+  }
   if ((stop || arrivalLine) && last?.kind === 'unknown' && (pageResult.test(last.wording) || /^the dialog closes$/i.test(last.wording))) {
     last = actions.at(-2);
   }
@@ -310,6 +328,8 @@ export function requirements(brief, interactiveStart) {
       issue ??= { problem: 'stop', problemLine: stopLine };
     } else if (last.kind === 'launcher' && /^stop when (?:the )?dialog opens$/i.test(stop)) {
       last.endpoint = 'modal';
+    } else if (last.kind === 'dialogAction' && /^stop when (?:the )?dialog closes$/i.test(stop)) {
+      last.endpoint = 'dismiss';
     } else if (last.kind === 'choice' && lower(stop) === 'stop when ' + lower(last.name) + ' is selected') {
       last.endpoint = 'selected';
     } else if (last.kind === 'expand' && reveal) {
@@ -350,12 +370,12 @@ export function capability(route, environment, simulateCart, interactive) {
   if (interactive) {
     let launched = false;
     for (const item of route.actions) {
-      if (launched) return { problem: 'afterDialog', problemLine: item.line };
+      if (launched && item.kind !== 'dialogAction') return { problem: 'afterDialog', problemLine: item.line };
       launched = item.kind === 'launcher';
       if (item.kind === 'dialog' || (!item.navigation && ['link', 'open'].includes(item.kind) && / dialog$/i.test(item.name))) {
         return { problem: 'controlType', problemLine: item.line };
       }
-      if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand', 'choice', 'launcher'].includes(item.kind) ||
+      if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand', 'choice', 'launcher', 'dialogAction'].includes(item.kind) ||
           item.results || !item.name) return { problem: 'wording', problemLine: item.line };
       if (unsafeGuestAction(item.name) || (item.choiceHeading && unsafeGuestAction(item.choiceHeading)) || forbidden(item, route.forbid)) {
         return { problem: 'permission', problemLine: item.line };
@@ -391,6 +411,17 @@ export function resolve(intent, observation, route, environment, previous, conte
   const { kind, name, value, presentation } = intent;
   if (kind === 'unknown') return { reason: 'wording' };
   if (intent.results && previous?.check !== 'results') return { reason: 'scope' };
+  if (kind === 'dialogAction') {
+    if (!context?.interactive || previous?.check !== 'dialog' || previous.nativeFrom === undefined ||
+        scope.role !== 'dialog' || previous.shows?.name !== scope.name || previous.shows.role !== scope.role) {
+      return { reason: 'scope' };
+    }
+    const matches = controls.filter(c => c.name && lower(c.name) === lower(name));
+    if (matches.length !== 1) return { reason: matches.length ? 'competingControl' : 'missing' };
+    const [{ ref, ...item }] = matches;
+    if (item.role !== 'button' || item.disabled || item.method !== 'click' || item.within.length) return { reason: 'dismiss' };
+    return { scope, url, headings: [], options: [item], interactive: true };
+  }
   const selection = kind === 'choice' && context?.interactive ? locateChoice(intent, headings, controls) : undefined;
   if (kind === 'choice' && !selection) return { reason: 'unsupported' };
   if (selection?.reason) return selection;
@@ -528,6 +559,10 @@ export function proposal(intent, decision, choice) {
   if (item.presentation) step.presentation = item.presentation;
   if (intent.kind === 'launcher') {
     step.check = 'dialog';
+    if (intent.nativeFrom !== undefined) step.nativeFrom = intent.nativeFrom;
+  } else if (intent.kind === 'dialogAction') {
+    step.check = 'dismiss';
+    step.hides = scope;
   } else if (step.choice) {
     step.check = 'selected';
   } else if (decision.interactive && step.input !== 'click') {

@@ -92,10 +92,19 @@ function bind(step, observation, journey, linkScopes, landing, proof) {
   const literal = landing && proof?.navigation?.section && proof.check === 'destination' && proof.input === 'click' &&
     control.role === 'link' && step.target === control.name && / dialog$/i.test(control.name) &&
     navigationCandidate({ ...control, within: proof.scopePath }, proof.navigation, control.name);
+  if (landing && proof?.check === 'dismiss') {
+    assert(step.target === control.name && control.role === 'button' && step.action === 'Activate' &&
+      !step.variable && !step.methods.length && proof.input === 'click' && journey.stop.after === step.path &&
+      !('shows' in observation || 'url' in observation));
+    const hides = identity(observation.hides, ['dialog']);
+    assert.deepEqual(within, hides);
+    return { path: step.path, instruction: step.instruction, methods: step.methods, outcome: step.outcome,
+      control, within, input: 'click', hides };
+  }
   if (landing && proof?.check === 'dialog') {
     assert(step.target === control.name && / dialog$/i.test(control.name) && control.role === 'button' &&
       step.action === 'Activate' && !step.variable && !step.methods.length && proof.input === 'click' &&
-      journey.stop.after === step.path && !('hides' in observation || 'url' in observation));
+      (journey.stop.after === step.path || Number.isInteger(proof.nativeFrom)) && !('hides' in observation || 'url' in observation));
     const shows = identity(observation.shows, ['dialog', 'alertdialog']);
     return { path: step.path, instruction: step.instruction, methods: step.methods, outcome: step.outcome,
       control, within, input: 'click', shows };
@@ -173,10 +182,24 @@ function validateGuest(plan) {
     assert(landing.href === plan.landing && (plan.landing === plan.start || plan.landing === wwwStart(plan.start)));
     for (const step of plan.steps) {
       const { input, control, check, url, anchor, scopePath } = step;
-      assert(!unsafeGuestAction(control.name) && !step.effect && !step.hides && step.value === undefined);
+      assert(!unsafeGuestAction(control.name) && !step.effect && (!step.hides || check === 'dismiss') && step.value === undefined);
       assert(Array.isArray(scopePath) && scopePath.every(s => observedContainers.includes(s.role) && typeof s.name === 'string'));
       if (plan.withheldBag || step.protectedAnchor) assert(!scopePath.some(scope => unsafeGuestAction(scope.name)));
       if (Object.hasOwn(step, 'protectedAnchor')) assert(step.protectedAnchor === true && control.role === 'link');
+      if (step.nativeFrom !== undefined) {
+        assert(check === 'dialog' && step === plan.steps.at(-2) && plan.steps.at(-1).check === 'dismiss' &&
+          step.shows?.role === 'dialog' && Number.isInteger(step.nativeFrom) && step.nativeFrom >= 0 &&
+          step.nativeFrom <= plan.steps.filter(s => s.check === 'destination').length);
+      }
+      if (check === 'dismiss') {
+        const opener = plan.steps.at(-2);
+        assert(step === plan.steps.at(-1) && opener?.check === 'dialog' && opener.nativeFrom !== undefined &&
+          control.role === 'button' && input === 'click' && !scopePath.length && !step.choice && !step.navigation &&
+          !anchor && !url && !step.menu && !step.shows);
+        assert.deepEqual(step.within, opener.shows);
+        assert.deepEqual(step.hides, opener.shows);
+        continue;
+      }
       assert.deepEqual(step.within, scopePath.findLast(part => part.name));
       if (step.navigation) {
         assert(['side', 'header'].includes(step.navigation.area));
@@ -185,7 +208,7 @@ function validateGuest(plan) {
           navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
       }
       if (check === 'dialog') {
-        assert(step === plan.steps.at(-1) && control.role === 'button' && / dialog$/i.test(control.name) &&
+        assert((step === plan.steps.at(-1) || step.nativeFrom !== undefined) && control.role === 'button' && / dialog$/i.test(control.name) &&
           input === 'click' && !step.choice && !step.navigation && !anchor && !url && !step.menu &&
           !scopePath.some(s => unsafeGuestAction(s.name)));
         const shows = identity(step.shows, ['dialog', 'alertdialog']);
@@ -291,6 +314,8 @@ export function render(plan) {
   // policies present when the journey was reviewed.
   const withData = source => source.replace(/^\/\* data \*\/([^\n]*\n)/gm, (_, line) => data ? line : '');
   const withWait = source => source.replace(/^\/\* wait \*\/([^\n]*\n)/gm, (_, line) => wait ? line : '');
+  const dismiss = interactive && plan.steps.at(-1)?.check === 'dismiss';
+  const withDismiss = source => source.replace(/^\/\* dismiss \*\/([^\n]*\n)/gm, (_, line) => dismiss ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
   const sections = interactive && plan.steps.some(step => step.navigation?.section);
   const withSections = source => source.replace(/^\/\* section \*\/\n([\s\S]*?)^\/\* end section \*\/\n/gm,
@@ -318,7 +343,7 @@ export function render(plan) {
     if (!styles) guest = guest.replace('url.pathname + url.search', 'url.pathname')
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
-      const embed = file => withData(readFileSync(new URL(file, import.meta.url), 'utf8'))
+      const embed = file => withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8')))
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
@@ -346,7 +371,8 @@ export function render(plan) {
         if (!choices) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
         network += embed('dialog-launcher.mjs');
       }
-      const actions = withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'))
+      if (dismiss) network += embed('dialog-action.mjs');
+      const actions = withDismiss(withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n')))
         .replace(/^\/\* modal \*\/([^\n]*\n)/gm, (_, line) => modal ? line : '')
         .replace(/^\/\* choice \*\/([^\n]*\n)/gm, (_, line) => choices ? line : '');
       if (sections || modal) network += navigationBase + '\n';
@@ -411,7 +437,7 @@ export function render(plan) {
     network += '\n' + withSections([discoveredTarget, prepareAction, verifyDiscovered].join('\n'));
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(template))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(withDismiss(template)))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* menu \*\/([^\n]*\n)/gm, (_, line) => menu ? line : '')
     .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')

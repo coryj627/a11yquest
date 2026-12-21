@@ -625,7 +625,9 @@ function explore(draft, interpretation) {
       if (state.previousItem) work.append(el('p', 'A replacement must be in the same list as “' + state.previousItem + '”.'));
       work.append(el('h2', 'Visit limits'), list([
         state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
-        state.remaining.some(item => item.kind === 'launcher')
+        state.remaining.some(item => item.kind === 'dialogAction')
+          ? 'The browser blocks site scripts on the dialog page. It stops before pressing a button if it cannot verify that the button only closes the dialog. It cannot give consent, submit a form or confirm a change.'
+          : state.remaining.some(item => item.kind === 'launcher')
           ? 'The browser stops after opening the dialog and checking focus. It cannot press any button inside the dialog. An unclear or unexpected action stops the visit.'
           : state.remaining.some(item => item.kind === 'choice')
           ? 'A choice under a heading can select a radio button, checkbox or tab on this site. The browser stops if it cannot verify the section, finds more than one match or encounters an unexpected action.'

@@ -62,7 +62,7 @@ export function reviewedMenu(rule) {
   };
 }
 
-export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy, menuData) {
+export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy, menuData, nativeFrom) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -74,6 +74,7 @@ export async function openGuest(url, counts, signal, interactive = false, landin
       javaScriptEnabled: interactive, offline: true, storageState: { cookies: [], origins: [] } });
     const guard = interactive ? await protectInteractive(page, url, counts, signal, landing)
       : await protectGuest(page, url, counts, restrictRequests, signal);
+    if (nativeFrom !== undefined) guard.forDialog(nativeFrom);
     if (interactive && styles) guard.styles.configure(styles);
     // Both outcome checks reuse the original one-denial guard.
     if (interactive && [1, 2, 3].includes(xhrPolicy)) guard.background.forOutcome();

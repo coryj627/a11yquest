@@ -185,6 +185,12 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
     return { ...step, url: state.url, shows: identity(headings[0]) };
   }
   requireEvidence(state.url === start.url);
+  if (step.scopePath && step.check === 'dismiss') {
+    requireEvidence(intent.kind === 'dialogAction' && isDeepStrictEqual(start.scope, step.hides) &&
+      state.scope.role === 'page' && after.verified === 'click' && after.domFocus.value.ref &&
+      state.controls.some(c => c.role === 'button' && c.ref === after.domFocus.value.ref));
+    return step;
+  }
   if (step.scopePath && step.check === 'dialog') {
     requireEvidence(intent.kind === 'launcher' && start.scope.role === 'page' && after.verified === 'click' &&
       ['dialog', 'alertdialog'].includes(state.scope.role) && state.scope.name && isDeepStrictEqual(after.modal, state.scope));
