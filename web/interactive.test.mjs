@@ -1881,6 +1881,8 @@ test('dialog launcher verifies the named modal and focus again in a fresh ZIP', 
   const fresh = workspace(root);
   assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
   assert.deepEqual(fresh.handoff(saved.key).steps.at(-1).transition.shows, last.shows);
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.doesNotMatch(render(plan), /forDialog|nativeDialogs|nativeFrom/);
   const runCopy = async html => {
     const { cwd } = await extract(t, fresh, await fresh('export', saved));
     simulateDocuments(cwd, exhibits, html);
@@ -1996,6 +1998,13 @@ test('dialog dismissal rechecks a five-action guest route and its focus return i
   t.after(fresh.close);
   assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
   assert.deepEqual(fresh.handoff(saved.key).steps.at(-1).transition.hides, result.confirmed[3].shows);
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.match(render(plan), /guard\.forDialog\(/);
+  for (const from of [undefined, null, true, -1, 1.5, 3]) {
+    const copy = structuredClone(plan);
+    copy.steps.at(-2).nativeFrom = from;
+    assert.throws(() => render(copy));
+  }
   async function runCopy(body) {
     const { cwd } = await extract(t, fresh, await fresh('export', saved));
     simulateDocuments(cwd, exhibits, net.article, false, {}, { '/calendar': { body } });

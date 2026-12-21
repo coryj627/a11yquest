@@ -314,6 +314,8 @@ export function render(plan) {
   // policies present when the journey was reviewed.
   const withData = source => source.replace(/^\/\* data \*\/([^\n]*\n)/gm, (_, line) => data ? line : '');
   const withWait = source => source.replace(/^\/\* wait \*\/([^\n]*\n)/gm, (_, line) => wait ? line : '');
+  // Omit the entire setup for ordinary guests. A dismissal must have a
+  // validated opener and document index or validateGuest rejects the plan.
   const dismiss = interactive && plan.steps.at(-1)?.check === 'dismiss';
   const withDismiss = source => source.replace(/^\/\* dismiss \*\/([^\n]*\n)/gm, (_, line) => dismiss ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
