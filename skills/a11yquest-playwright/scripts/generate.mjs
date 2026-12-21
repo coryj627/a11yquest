@@ -76,7 +76,9 @@ function operation(step, { role, name }) {
 function bind(step, observation, journey, linkScopes, landing, proof) {
   fields(observation, ['path', 'control', 'within', 'shows', 'hides', 'url']);
   assert(step.path === observation.path, 'Missing, reordered or substituted step.');
-  const control = identity(observation.control, landing ? [...controls, 'checkbox'] : controls);
+  const selection = landing && proof?.choice;
+  const control = identity(observation.control, selection ? ['radio', 'tab', 'checkbox']
+    : landing ? [...controls, 'checkbox'] : controls);
   const name = words(control.name);
   assert(name.trim() && matchesTarget(step.target, control), 'Check the accessible name against the approved target.');
   const arrival = journey.stop.after === step.path && control.role === 'link' && observation.shows?.role === 'heading';
@@ -91,6 +93,13 @@ function bind(step, observation, journey, linkScopes, landing, proof) {
     navigationCandidate({ ...control, within: proof.scopePath }, proof.navigation, control.name);
   if (!literal && words(step.target).includes(' dialog ')) {
     assert(within?.role === 'dialog', 'Identify the named dialog containing this control.');
+  }
+  if (selection) {
+    const input = control.role === 'tab' ? 'click' : 'check';
+    assert(step.target === control.name && step.action === (input === 'click' ? 'Activate' : 'Check') &&
+      !step.variable && !step.methods.length && proof.input === input && proof.check === 'selected');
+    assert(!('shows' in observation || 'hides' in observation || 'url' in observation));
+    return { path: step.path, instruction: step.instruction, methods: step.methods, outcome: step.outcome, control, within, input };
   }
   const interaction = landing && ['Focus', 'Hover', 'Check', 'Uncheck'].includes(step.action);
   const input = interaction ? step.action.toLowerCase() : operation(step, control);
@@ -166,7 +175,17 @@ function validateGuest(plan) {
         assert(control.role === 'link' && input === 'click' &&
           navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
       }
-      if (control.role === 'link') {
+      if (step.choice) {
+        const { heading, level, depth } = step.choice;
+        fields(step.choice, ['heading', 'level', 'depth']);
+        assert(text(heading) && Number.isInteger(level) && level >= 1 && level <= 6 &&
+          Number.isInteger(depth) && depth > 0 && depth <= scopePath.length);
+        const section = scopePath[depth - 1];
+        assert(['region', 'group', 'main'].includes(section.role) && section.name === heading &&
+          !scopePath.some(s => unsafeGuestAction(s.name)));
+        assert(!step.navigation && !anchor && !url && !step.shows && check === 'selected' &&
+          ['radio', 'checkbox', 'tab'].includes(control.role) && input === (control.role === 'tab' ? 'click' : 'check'));
+      } else if (control.role === 'link') {
         const target = publicAddress(url ?? anchor);
         assert(target.origin === landing.origin);
         if (unsafeGuestAction(target.pathname)) assert(step.protectedAnchor && anchor && url === undefined);
@@ -305,7 +324,10 @@ export function render(plan) {
           .replace(' || listed(input)', '').replace(' || styles.listed(parsed.href)', ''));
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
       network += 'const pointerPositions = new WeakMap();\n';
-      const actions = withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'));
+      const choices = plan.steps.some(step => step.choice);
+      if (choices) network += embed('heading-choice.mjs');
+      const actions = withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'))
+        .replace(/^\/\* choice \*\/([^\n]*\n)/gm, (_, line) => choices ? line : '');
       if (sections) network += navigationBase + '\n';
       const candidate = withSections(navigationCandidate.toString());
       network += plan.steps.some(step => step.navigation)

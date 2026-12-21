@@ -62,6 +62,24 @@ The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) norma
 
 Run `node --test --test-name-pattern='scoped literal|scoped navigation preserves|literal navigation label|optional interpretation keeps' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs`. Set `A11YQUEST_VERIFY_INSTALL=1` with packages cached to install dependencies offline in each extracted ZIP. Controlled cases include a real dialog trigger, simultaneous alternatives, incorrect regions, changes on replay, malformed evidence and [keyboard and Guidepup Virtual review](../../../web/browser.test.mjs). Keep the original participant observation separate from technical retests.
 
+## Choices under headings
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Issue #170](https://github.com/coryj627/a11yquest/issues/170) · [Interactive guest policy](guest-permissions.md#interactive-guest-journeys)
+
+“Pick Compact under the Layout heading” asks for a selection. Preserve both full names, the order, any later actions, restrictions and any explicit stop such as “Stop when Compact is selected”. The author does not need to know the control type. The guest review still needs one decision for the whole journey.
+
+For a new interactive brief with a heading choice, a separately approved model request can propose the choice, heading and stop. The host checks each against the original clauses. Reject split or shortened labels, an invented relationship, a different action or a weaker stop. A proposal supplies no page evidence or permission.
+
+**Before acting.** Playwright supplies the accessibility snapshot, role locators and native actions. A name match alone cannot establish which heading labels a section. The [shared check](../../../skills/a11yquest-playwright/scripts/heading-choice.mjs) also requires a single visible heading at level 1 through 6. Its unique ID must label the enclosing region, main or group through `aria-labelledby`. The heading must precede the requested control with no intervening visible heading. Stop on competing names in that section, an uncertain scope, a form, an unsafe action or an unsupported control. A same-name control in another section cannot stand in for the requested choice.
+
+**After acting.** Check a previously unchecked native checkbox or radio and verify its accessible and native state. A radio group cannot cross the section boundary. For a button-backed tab, verify its tab list, sole selection and the change from hidden to visible in its existing, reciprocally labelled panel. Require the same elements through the action and check again before continuing. An already selected control, a plain link or button and a changed or missing outcome cannot establish the requested change.
+
+**Replay.** Keep the full scope path, heading name, level and position in that path, control identity and expected change. Each fresh guest, including the exported Playwright script, establishes those facts independently. A successful intermediate choice must still lead to every later action and the specified stop. Preserve the choice in the reader handoff. Reader generation remains separate.
+
+**Verification.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='heading choice|choices under headings|heading-scoped' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs`. Check keyboard and Guidepup Virtual review, conflicting proposals, missing relationships, wrong or changing controls and independent ZIP replay on controlled pages. The [local wording retest](../unfamiliar-site-sessions.md#heading-choice-retest) records the remaining interruption separately.
+
+One separately authorized synthetic interpretation with Sonnet 5.5 medium preserved a two-word choice, two-word heading, explicit selection stop and prohibition. It took 3.313 seconds and used 1,538 input and 118 output tokens. Estimated cost was US$0.004256 against a US$0.05 local reserve. The provider determines billing. Review stopped before any visit. No participant details were sent, and no model was used in replay.
+
 ## Reviewing an unavailable interaction
 
 In the [author-selected follow-up](independent-authoring.md#follow-up-after-the-directed-exercises), a multi-action sentence produced a compound control name. [#121](https://github.com/coryj627/a11yquest/issues/121) covers the local review of explicit focus, hover and checkbox instructions.

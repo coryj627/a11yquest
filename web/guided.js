@@ -14,6 +14,10 @@ function navigationArea({ area, section }) {
 export function actionText(step) {
   const { control, input, presentation, within, value } = step;
   const target = '“' + control.name + '”' + (within ? ' in ' + within.role + ' “' + within.name + '”' : '');
+  if (step.choice) {
+    const type = { radio: 'radio button', checkbox: 'checkbox', tab: 'tab' }[control.role];
+    return 'Select the ' + type + ' “' + control.name + '” under the “' + step.choice.heading + '” heading';
+  }
   if (input === 'focus') return 'Move focus to ' + target;
   if (input === 'hover') return 'Hover over ' + target;
   if (input === 'check') return 'Check ' + target;
@@ -52,6 +56,8 @@ export function checkText(step) {
     ' of “' + step.within.name + '”.';
   if (step.headingLevel) return 'The page opens with one heading, “' + step.shows.name + '” (level ' + step.headingLevel + ').';
   if (step.shows?.role === 'heading') return 'The page opens with the heading “' + step.shows.name + '”.';
+  if (step.choice) return step.control.role === 'tab'
+    ? 'The tab becomes selected and its panel appears.' : 'The option changes from unselected to selected.';
   switch (step.check) {
     case 'focus': return 'Keyboard focus is on the requested control.';
     case 'hover': return 'The pointer is over the requested control.';
@@ -77,6 +83,10 @@ export function checkText(step) {
 export function requirement(intent) {
   let text = intent.wording;
   switch (intent.kind) {
+    case 'choice':
+      text = 'Pick “' + intent.name + '” under the “' + intent.choiceHeading + '” heading. ' +
+        'Check that it becomes selected. For a tab, also check that its panel appears.';
+      break;
     case 'check':
       if (intent.requireFilter) text += ' — Check “' + intent.name + '” and verify which items remain visible';
       break;
@@ -123,6 +133,9 @@ export const explanation = {
   missing: 'We could not find a matching control on this page. Check its name and the steps leading here.',
   indistinguishable: 'Several controls match and we cannot tell them apart.',
   unsupported: 'This control is unavailable within the rules for this visit.',
+  choiceScope: 'The browser could not verify which choice belongs to the requested heading. Check both names. Keep the heading if the location matters.',
+  choiceWidget: 'The matching item cannot be selected safely. This step needs a radio button, checkbox or tab with a related panel. The browser stopped before acting.',
+  choiceState: 'The browser could not verify a change from unselected to selected. The option may already be selected or its panel may be unavailable.',
   controlType: 'Is this a link name or do you want to open a dialog? For a link, include the full name and location, such as “Activate Calendar Dialog under Widgets in the side navigation”. If you need to open a dialog, keep that step. This guest browser cannot do it.',
   competingControl: 'The browser found another control that could match in the requested area. It stopped before choosing one.',
   navigation: 'Is this the starting address or a link name? Use the same address as above, or name the link and its location, such as “Go to News using the header navigation”. Keep any other steps and checks.',

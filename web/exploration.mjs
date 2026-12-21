@@ -59,6 +59,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     }
     const mode = interactive ? { interactive: true, fetchPolicy: 1, storagePolicy: 1, scriptPolicy: 1, stylePolicy: styles?.size ? 2 : 1 } : {};
     if (interactive) {
+      if (route.actions.some(a => a.kind === 'choice')) options.choices = true;
       options.requested = route.actions.map(a => a.name).filter(Boolean);
       for (const action of route.actions) {
         if (!action.navigation?.section) continue;
@@ -352,7 +353,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           reason = 'ambiguousOutcome';
           alternatives = error.alternatives;
         } else if (error instanceof Problem) reason = sharing ? 'filterFailed' : 'filterUnavailable';
-        else if (['filterMissing', 'filterUnconfirmed', 'menuStart', 'menuOpen', 'menuArrival',
+        else if (['choiceState', 'choiceScope', 'filterMissing', 'filterUnconfirmed', 'menuStart', 'menuOpen', 'menuArrival',
           'menuAmbiguous', 'menuMissing', 'menuChanged', 'menuLate'].includes(error.message)) reason = error.message;
         else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
         else reason = browser ? 'changed' : 'unavailable';

@@ -1701,3 +1701,136 @@ test('scoped navigation preserves literal control names, section, subsequent ste
     net.article.replace(calendar, calendar.replace('href', 'aria-haspopup="dialog" href')), net.article.replace('/calendar', '/another')]) await assert.rejects(runCopy(change), stopped);
   await assert.rejects(runCopy(net.article, { '/calendar': { body: '<h1>Calendar</h1>' } }), stopped);
 });
+
+const choose = 'Pick Compact under the Layout heading';
+const selectionStop = 'Stop when Compact is selected';
+const radio = '<label><input type="radio" name="mode">Compact</label>';
+const density = inner => '<section aria-labelledby="layout"><h2 id="layout">Layout</h2>' + inner + '</section>';
+const tabs = `<div role="tablist" aria-label="Display">
+  <button type="button" role="tab" id="wide" aria-selected="true" aria-controls="full">Wide</button>
+  <button type="button" role="tab" id="small" aria-selected="false" aria-controls="shorter">Compact</button></div>
+  <div role="tabpanel" aria-labelledby="wide" id="full">Everything</div>
+  <div role="tabpanel" aria-labelledby="small" id="shorter" hidden>Summary</div>
+  <script>small.onclick=()=>{wide.ariaSelected='false';small.ariaSelected='true';full.hidden=true;shorter.hidden=false}</script>`;
+
+test('heading choice review retains order, later steps, a named stop and every restriction', async t => {
+  const { preview, allow, net } = setup(t);
+  const lines = [headerLink, sideLink, 'Pick Compact view under the Calendar Dialog heading',
+    'Follow Events', 'Stop when its main heading appears', 'Never submit'];
+  const review = await preview(lines.join('\n'));
+  assert.equal(review.problem, undefined);
+  assert.deepEqual(review.tasks, lines);
+  assert.deepEqual(review.remaining.map(a => a.kind), ['link', 'link', 'choice', 'link']);
+  assert.equal(review.remaining[2].choiceHeading, 'Calendar Dialog');
+  assert.equal(review.remaining[2].name, 'Compact view');
+  assert.equal(review.remaining[3].endpoint, 'heading');
+  assert.deepEqual(review.forbid, ['Submit']);
+  for (const text of [choose + '\nStop when Wide is selected', choose + '\nNever choose Compact',
+    choose + '\nOpen the Preview dialog', choose.replace('Layout', 'Payment'), choose.replace('Compact', 'Subscribe'),
+    choose.replace('Compact', 'Compact or Wide'), choose.replace('Compact', 'Compact link'),
+    choose + ' and pick Delete under the Tools heading', 'Pick Compact under the Layout heading then submit']) {
+    const blocked = await preview(text);
+    assert.ok(blocked.problem, text);
+    assert.equal((await allow(blocked)).status, 'interrupted');
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('choices under headings stop on missing relationships, conflicting names and unsafe or unverified changes', async t => {
+  const { net, explore } = setup(t);
+  for (const body of [
+    '<h2>Layout</h2>' + radio, density('').concat(radio), density(radio).replace('Layout', 'Other'),
+    density(radio) + '<h3>Layout</h3>', density(radio).replace('aria-labelledby="layout"', 'aria-label="Layout"'),
+    density('<h2>Other</h2>' + radio), density(radio + radio), density(radio + '<a href="/other">COMPACT</a>'),
+    density(radio + '<button disabled>Compact</button>'), density('<button type="button">Compact</button>'),
+    density('<a href="/other">Compact</a>'), density('<div role="radio" aria-checked="false">Compact</div>'),
+    density('<form>' + radio + '</form>'), density(radio) + '<input type="radio" name="mode" checked>',
+    density(radio.replace('name=', 'checked name=')), density(radio.replace('name=', 'disabled name=')),
+    density(tabs.replace('aria-controls="shorter"', 'aria-controls="missing"')),
+    density(tabs.replace('shorter.hidden=false', 'shorter.hidden=false;shorter.replaceWith(shorter.cloneNode(true))')),
+    density(tabs.replace('shorter.hidden=false', 'shorter.hidden=false;layout.replaceWith(layout.cloneNode(true))')),
+    density(tabs.replace('shorter.hidden=false', 'shorter.hidden=false;shorter.ariaHidden="true";decoy.hidden=false') +
+      '<div role="tabpanel" id="decoy" aria-label="Compact" hidden>Different control</div>'),
+    density(radio + '<div role="tree"><div role="treeitem" tabindex="0">Compact</div></div>'),
+    density(tabs.replace('shorter.hidden=false', '')), density(tabs.replace("wide.ariaSelected='false';", '')),
+    density(tabs.replace('role="tablist"', 'role="group"')), density(tabs.replace('shorter.hidden=false', 'shorter.hidden=false;location.href="/other"')),
+  ]) {
+    net.body = body;
+    const before = net.requests.length;
+    const result = await explore(choose);
+    assert.equal(result.status, 'interrupted', body);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests.slice(before), ['/'], body);
+  }
+});
+
+for (const [role, html] of [['tab', tabs], ['radio', radio], ['checkbox', radio.replace('radio', 'checkbox')]]) {
+  test('heading-scoped ' + role + ' keeps the selection and scope through save, handoff and independent ZIP', async t => {
+    const { net, app, root, explore } = setup(t);
+    net.body = exhibits;
+    const extra = '<section aria-labelledby="other"><h2 id="other">Other</h2><a href="/else">Compact</a></section>';
+    net.article = '<h1>Exhibits</h1>' + density(html) + extra;
+    const result = await explore([headerLink, choose, selectionStop, 'Never submit'].join('\n'));
+    assert.equal(result.status, 'complete', JSON.stringify(result));
+    assert.deepEqual(net.requests, ['/', '/article']);
+    assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'selected']);
+    const selection = result.confirmed[1];
+    assert.equal(selection.control.role, role);
+    assert.deepEqual(selection.choice, { heading: 'Layout', level: 2, depth: 1 });
+    const saved = await app('approve', { token: result.approve });
+    const fresh = workspace(root);
+    assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
+    assert.deepEqual(fresh.handoff(saved.key).steps[1].choice, selection.choice);
+    const runCopy = async article => {
+      const { cwd } = await extract(t, fresh, await fresh('export', saved));
+      simulateDocuments(cwd, exhibits, article);
+      return replayExtraction(cwd);
+    };
+    const log = await runCopy(net.article);
+    assert.equal(log.unassisted.outcome, 'completed');
+    assert.equal(log.modelCalls, 0);
+    assert.equal(log.commandCount, 3);
+    assert.equal(log.requests, 2);
+    const changed = role === 'tab'
+      ? [net.article.replace('shorter.hidden=false', ''), net.article.replace('aria-controls="shorter"', 'aria-controls="full"'),
+        net.article.replace('shorter.hidden=false', 'shorter.hidden=false;shorter.ariaHidden="true";decoy.hidden=false')
+          .replace('</section>', '<div role="tabpanel" id="decoy" aria-label="Compact" hidden>Unrelated</div></section>')]
+      : role === 'radio'
+      ? [net.article.replaceAll('h2', 'h3'), net.article.replace('aria-labelledby="layout"', 'aria-label="Layout"'),
+        net.article.replace(radio, radio + '<button>Compact</button>'), net.article.replace('radio', 'checkbox')]
+      : [net.article.replace('name=', 'checked name=')];
+    for (const page of changed) await assert.rejects(runCopy(page), { code: 1, stdout: /^indeterminate / });
+  });
+}
+
+test('a heading choice between navigation and a final link never skips the last action or its check', async t => {
+  const { app, net, preview, allow } = setup(t);
+  const brief = [headerLink, sideLink, choose.replace('Layout', 'Calendar Dialog'), 'Follow Examples',
+    'Stop when the main heading matches the link name', 'Never submit'].join('\n');
+  net.body = exhibits;
+  net.article = '<h1>Exhibits</h1>' + sidebar(calendar);
+  const page = density(radio.replace('name=', 'onchange="examples.hidden=false" name=') +
+    '<a href="/examples" id="examples" hidden>Examples</a>').replaceAll('h2', 'h1').replace('Layout', 'Calendar Dialog');
+  net.scripts = { '/calendar': { body: page }, '/examples': { body: '<h1>Examples</h1>' } };
+  const review = await preview(brief);
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(review);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'destination', 'selected', 'destination']);
+  assert.deepEqual(net.requests, ['/', '/article', '/calendar', '/examples']);
+  await assert.rejects(allow(review));
+  const saved = await app('approve', { token: result.approve });
+  const runCopy = async scripts => {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, exhibits, net.article, false, {}, scripts);
+    return replayExtraction(cwd);
+  };
+  const log = await runCopy(net.scripts);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.commandCount, 5);
+  assert.equal(log.modelCalls, 0);
+  for (const change of [{ '/calendar': { body: page.replace('examples.hidden=false', 'examples.hidden=true') } },
+    { '/examples': { body: '<h1>Wrong destination</h1>' } }]) {
+    await assert.rejects(runCopy({ ...net.scripts, ...change }), { code: 1, stdout: /^indeterminate / });
+  }
+});

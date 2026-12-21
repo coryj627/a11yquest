@@ -45,6 +45,7 @@ export function readerHandoff(record, evidence, supplied) {
       else if (!sample.domFocus.control) gaps.push('DOM focus could not be mapped to this control' + when);
     }
     return { path, action, control, within, scopePath: plan.steps[i].scopePath, presentation, input, initial, value,
+      ...(plan.steps[i].choice && { choice: plan.steps[i].choice }),
       transition: { check, url, shows, hides, parentHeading, headingLevel, outcome, effect }, observed: evidence[i], gaps };
   });
   const body = { format: 1, journey: plan.journey, environment: plan.environment,

@@ -4,6 +4,7 @@ import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { sampleEffect, verifyEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { cardSample, cardInventory, cardBaseline, cardBinding, cardResult } from '../skills/a11yquest-playwright/scripts/card-filter.mjs';
 import { filterBaseline, filterResult, verifiedFilter } from '../skills/a11yquest-playwright/scripts/filter-evidence.mjs';
+import { locateChoice } from '../skills/a11yquest-playwright/scripts/heading-choice.mjs';
 import { byRole, observe } from './observations.mjs';
 import { confirmsHeading, identity } from './intent.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
@@ -64,7 +65,7 @@ export async function dispatch({ page, guard, menu }, step, previous, signal, re
   if (step.hides) requireEvidence(await byRole(page, step.hides).isVisible());
   const target = step.scopePath && await interactiveTarget(page, step, byRole, observedContainers);
   const baseline = trial ? await cardBaseline(target, step, trial) :
-    target && step.input === 'check' ? await filterBaseline(target, step) : undefined;
+    target && !step.choice && step.input === 'check' ? await filterBaseline(target, step) : undefined;
   if (trial?.digest && (!baseline || trial.digest !== hash('sha256', JSON.stringify(baseline.view)))) {
     throw new Error('changed');
   }
@@ -126,7 +127,7 @@ export async function verifyTransition({ page, guard, menu }, step, options, pin
   const after = await observe(page, options);
   await observeEffect(page, step, after, true, pin);
   if (step.scopePath && !step.url) {
-    if (step.input === 'check') {
+    if (!step.choice && step.input === 'check') {
       const compare = baseline?.cardFilter ? cardResult : filterResult;
       after.filter = baseline
         ? await compare(await interactiveTarget(page, step, byRole, observedContainers), step, baseline)
@@ -191,7 +192,11 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
     requireEvidence(state.scope.role === 'page' && after.verified === step.input &&
       matches.length === 1 && !item.disabled && item.method && item.destination === step.anchor &&
       item.presentation === step.presentation);
-    if (step.check === 'focus') requireEvidence(after.domFocus.value.ref === item.ref);
+    if (step.choice) {
+      const result = locateChoice(intent, state.headings, state.controls);
+      requireEvidence(result.item === item && isDeepStrictEqual(result.choice, step.choice) &&
+        (item.role === 'tab' ? item.selected : item.checked) === true);
+    } else if (step.check === 'focus') requireEvidence(after.domFocus.value.ref === item.ref);
     else if (step.check === 'checked') {
       requireEvidence(item.checked === (step.input === 'check'));
       const filterList = verifiedFilter(after.filter);
