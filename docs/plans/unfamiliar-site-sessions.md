@@ -99,3 +99,11 @@ There was no site lookup, visit, AI transfer, save or replay for the original ta
 With [#174](https://github.com/coryj627/a11yquest/issues/174), an automated local review in Chrome 159 at 320 CSS pixels retained the unchanged address and all five lines in order. Focus moved to “Allow this guest journey?” Guidepup Virtual read all five control names and the limit on the last action. No lookup, visit or AI sharing took place during review.
 
 A separate, single guest exploration with the same instructions stopped on a response check during the initial page load. It recorded four requests and one blocked response. None of the five actions was verified. The diagnostic did not identify the resource class or failed rule. [#177](https://github.com/coryj627/a11yquest/issues/177) tracks that gap. No AI transfer, retry, save or replay of this task occurred. The [controlled dismissal](specs/guided-discovery.md#dialog-dismissal) establishes no result on this site. Keep the initial VoiceOver result and [#118](https://github.com/coryj627/a11yquest/issues/118) open for the original human check.
+
+### Response diagnostic retest
+
+With [#177](https://github.com/coryj627/a11yquest/issues/177), a separate automated review in Chrome 159 at 320 CSS pixels preserved the original address and all five instructions in order. Focus moved to “Allow this guest journey?” Guidepup Virtual read all five names and the final action limit. Local review made no site request.
+
+One fresh guest exploration stopped during initial loading. The browser counted four requests and one blocked response in 623 ms. The [response diagnostic](specs/guest-permissions.md#guest-response-diagnostics) identified a stylesheet with an inline file handling instruction. The guard rejects every nonempty Content-Disposition. The first instruction remained unconfirmed and none of the five requested actions was verified. This explains the new stop. The earlier visit recorded only the general category.
+
+There was no retry, model transfer, save or replay of the original task. No conclusion follows about the controls or a site defect. [#179](https://github.com/coryj627/a11yquest/issues/179) tracks the stylesheet question. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open for the original human check.

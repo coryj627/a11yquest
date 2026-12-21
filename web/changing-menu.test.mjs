@@ -207,6 +207,10 @@ test('require a complete unambiguous public response before releasing even one r
     const result = await explore();
     assert.equal(result.reason, 'boundary', name);
     assert.equal(result.approve, undefined, name);
+    const expected = { 'missing media type': 'missingType', 'ambiguous media type': 'typeFields',
+      private: 'menuHeaders', personalized: 'menuHeaders', cookie: 'menuHeaders' }[name];
+    assert.equal(result.responseRule, expected, name);
+    if (expected) assert.equal(result.resource, 'fetch', name);
     assert.equal(result.menuReads, undefined, name);
     assert.deepEqual(net.requests.splice(0), ['/', path], name);
     assert.doesNotMatch(JSON.stringify(result), privateContent);

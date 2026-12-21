@@ -141,6 +141,8 @@ test('never widen the first navigation to another path, host, scheme or a redire
     const result = await explore();
     assert.equal(result.status, 'interrupted');
     assert.equal(result.approve, undefined);
+    assert.equal(result.resource, 'document');
+    assert.equal(result.responseRule, location === landing ? 'redirectStatus' : 'redirectTarget');
     assert.deepEqual(net.requests, location === landing ? ['/', '/'] : ['/']);
   }
 });
@@ -303,6 +305,14 @@ test('a fresh revision grant keeps the original list boundary and rejects a diff
   const original = await allow(await preview('Follow Notes. Stop when the linked page opens.'));
   const { key } = await app('approve', { token: original.approve });
   const change = () => app('revise', { key, request: 'Follow Maps instead' });
+  net.status = 301;
+  net.headers = { location: start.replace('https://', 'https://www.') };
+  const redirected = await allow(await change());
+  assert.equal(redirected.responseRule, 'redirectLanding');
+  assert.equal(redirected.resource, 'document');
+  assert.deepEqual(net.requests.splice(2), ['/']);
+  net.status = 200;
+  net.headers = {};
   divider = '</ul><ul>';
   assert.equal((await allow(await change())).reason, 'unrelated');
   assert.deepEqual(net.requests, ['/', '/notes', '/']);
@@ -2052,5 +2062,100 @@ test('dialog action stops before an unverified button even when the page calls i
     assert.ok(result.commands <= 2, body);
     assert.equal(result.approve, undefined);
     assert.deepEqual(net.requests.slice(start), ['/'], body);
+  }
+});
+
+test('guest response diagnostics report only the first failed rule and resource after dispatch', async t => {
+  const { net, root, app, preview, allow } = setup(t);
+  const secret = 'private-marker';
+  const js = '/hidden-marker.js', css = '/hidden-marker.css';
+  for (const [resource, responseRule, headers, status = 200, distinct] of [
+    ['document', 'refresh', { refresh: secret, 'content-encoding': secret }, 403],
+    ['document', 'redirectTarget', { location: start + secret }, 302],
+    ['document', 'location', { location: start + secret }],
+    ['document', 'accessDenied', {}, 403],
+    ['document', 'notFound', {}, 404],
+    ['document', 'rateLimit', {}, 429],
+    ['document', 'status', {}, 503],
+    ['document', 'missingType', { 'content-type': undefined }],
+    ['document', 'mediaType', { 'content-type': secret }],
+    ['script', 'redirectStatus', { location: start + secret }, 307],
+    ['script', 'typeFields', { 'content-type': secret }, 404, [secret, secret]],
+    ['script', 'mediaType', { 'content-type': 'text/javascript; charset=' + secret }],
+    ['script', 'inlineDisposition', { 'content-disposition': 'Inline; filename=' + secret }],
+    ['stylesheet', 'inlineDisposition', { 'content-type': 'text/css', 'content-disposition': 'inline' }],
+    ['stylesheet', 'disposition', { 'content-disposition': 'inline-marker' }],
+    ['stylesheet', 'attachmentDisposition', { 'content-disposition': 'attachment; filename=' + secret }],
+    ['stylesheet', 'disposition', { 'content-disposition': secret }],
+    ['stylesheet', 'encoding', { 'content-encoding': secret }],
+    ['stylesheet', 'mediaType', { 'content-type': secret }],
+  ]) {
+    const path = { document: '/', script: js, stylesheet: css }[resource];
+    net.body = body + (resource === 'script' ? '<script src="' + js + '"></script>' :
+      '<link rel="stylesheet" href="' + css + '">');
+    net.scripts = { [path]: { body: secret, status, headers, distinct } };
+    const review = await preview();
+    const result = await allow(review);
+    assert.equal(result.status, 'interrupted', responseRule);
+    assert.equal(result.reason, 'boundary');
+    assert.equal(result.boundary, responseRule === 'redirectTarget' ? 'redirect' : 'response');
+    assert.equal(result.resource, resource, responseRule);
+    assert.equal(result.responseRule, responseRule);
+    assert.equal(result.blockedRequests, 1);
+    assert.equal(result.commands, 1);
+    assert.equal(result.uncertain, true);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests.splice(0), resource === 'document' ? ['/'] : ['/', path]);
+    assert.doesNotMatch(JSON.stringify(result), /hidden-marker|private-marker/);
+    await assert.rejects(allow(review));
+  }
+  assert.deepEqual((await app('home')).saved, []);
+  for (const file of readdirSync(root, { recursive: true }).filter(name => name.endsWith('.json'))) {
+    assert.doesNotMatch(readFileSync(join(root, file), 'utf8'), /hidden-marker|private-marker/);
+  }
+});
+
+test('guest response diagnostics stay in the failed visit and out of the next guest and independent ZIP', async t => {
+  const { net, app, root, explore } = setup(t);
+  const from = '<script>if(localStorage.length||sessionStorage.length||document.cookie)document.querySelector("a").remove();' +
+    'localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes"</script>';
+  const page = '<a href="/article">Read article</a>' + from + '<link rel="stylesheet" href="/test.css">';
+  const label = 'Follow Read article';
+  const style = { headers: { 'content-type': 'text/css' }, body: 'a { color: navy }' };
+  const inline = { headers: { ...style.headers, 'content-disposition': 'inline' } };
+  Object.assign(net, { body: page, article: '<h1>Read article</h1>', scripts: { '/test.css': inline } });
+  const stopped = await explore(label);
+  assert.equal(stopped.responseRule, 'inlineDisposition');
+  assert.equal(stopped.resource, 'stylesheet');
+  assert.deepEqual(net.requests.splice(0), ['/', '/test.css']);
+  net.scripts = { '/test.css': style };
+  const result = await explore(label);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.deepEqual(net.requests, ['/', '/test.css', '/article']);
+  assert.equal(result.responseRule, undefined);
+  assert.equal(result.resource, undefined);
+  const saved = await app('approve', { token: result.approve });
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
+  const absent = /diagnoseResponse|responseRule|response-diagnostic|inlineDisposition/;
+  assert.doesNotMatch(JSON.stringify(fresh.handoff(saved.key)), absent);
+  async function replay(response) {
+    const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));
+    assert.doesNotMatch(contents.toString(), absent);
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), absent);
+    simulateDocuments(cwd, page, net.article, false, {}, { '/test.css': { ...style, ...response } });
+    return replayExtraction(cwd);
+  }
+  const log = await replay();
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.modelCalls, 0);
+  assert.equal(log.requests, 3);
+  assert.doesNotMatch(JSON.stringify(log), absent);
+  for (const changed of [{ status: 403 }, { headers: { location: start + 'other' }, status: 302 },
+    inline, { headers: { 'content-type': 'text/plain' } }]) {
+    await assert.rejects(replay(changed),
+      { code: 1, stdout: /^indeterminate / });
   }
 });

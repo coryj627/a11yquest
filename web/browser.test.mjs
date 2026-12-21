@@ -1158,3 +1158,21 @@ test('keyboard and Virtual review the dialog action limit, a stop and the verifi
   await heading('Revision 1 saved');
   assert.deepEqual(net.requests, ['/', '/']);
 });
+
+test('keyboard and Virtual explain a blocked guest response without exposing response data', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  net.body = '<link rel="stylesheet" href="/hidden-marker.css"><a href="/article">Read article</a>';
+  net.scripts = { '/hidden-marker.css': { headers: { 'content-type': 'text/css', 'content-disposition': 'inline; filename=private-marker' } } };
+  await input.fill(start);
+  await brief.fill('Follow Read article');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const message = await read('Start a new journey');
+  assert.match(message, /Stylesheet blocked[\s\S]*display the file inline[\s\S]*sent the request and stopped before using the response/);
+  assert.match(message, /First unconfirmed instruction[\s\S]*Read article/);
+  assert.doesNotMatch(message, /hidden-marker|private-marker|inlineDisposition|before sending it/);
+  assert.deepEqual(net.requests, ['/', '/hidden-marker.css']);
+});
