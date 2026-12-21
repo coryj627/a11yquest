@@ -222,3 +222,192 @@ test('a companion script on a compatibility page must still match before replay 
   assert.equal(replay.outcome, 'indeterminate');
   assert.equal(replay.confirmed, 0);
 });
+
+const filename = 'inline; filename="swallow.js"';
+function marked(disposition = 'inline', media = 'text/javascript', body = reveal) {
+  const headers = { 'content-type': media, 'content-disposition': disposition };
+  return { body, headers, fields: { 'content-type': [media], 'content-disposition': [disposition] } };
+}
+
+test('inline script verifies the requested control in fresh guests and an independently installed ZIP', async t => {
+  const { app, net, preview, allow, root } = setup(t);
+  net.body = '<a href="/article">Meadow</a><script>if(localStorage.length||sessionStorage.length||document.cookie)' +
+    'document.querySelector("a").remove();localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes"</script>';
+  const companion = '<script src="/color.js"></script>';
+  net.article = '<h1>Meadow</h1>' + tag + companion + label;
+  net.scripts = { [asset]: marked(filename), '/color.js': script('application/javascript', 'void 0;') };
+  const request = 'Follow Meadow, then check the Nesting checkbox';
+  const visit = await preview(request);
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', result.responseRule ?? result.boundary);
+  assert.equal(result.inlineScripts, 1);
+  assert.equal(result.legacyScripts, undefined);
+  assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'checked']);
+  assert.equal(result.commands, 3);
+  assert.equal(result.requests, 4);
+  await assert.rejects(allow(visit));
+  const saved = await app('approve', { token: result.approve });
+  assert.equal(saved.usesLegacyScripts, undefined);
+  assert.equal((await allow(await preview(request))).status, 'complete');
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  const reopened = await fresh('open', saved);
+  assert.equal(reopened.inlineScripts, 1);
+  assert.equal(fresh.handoff(saved.key).inlineScripts, 1);
+  const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  const { plan } = record;
+  assert.equal(plan.scripts[0], null);
+  assert.equal(Object.keys(plan.scripts[1]).length, 2);
+  for (const inlineScripts of [0, 2, undefined, '1']) assert.throws(() => render({ ...plan, inlineScripts }));
+  const privateData = /swallow\.js|color\.js|synthetic-marker|private-marker/;
+  assert.doesNotMatch(JSON.stringify([record, result, reopened, fresh.handoff(saved.key)]), privateData);
+  async function replay(files = net.scripts, detail = net.article, home = net.body) {
+    const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));
+    assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /external scripts/);
+    assert.doesNotMatch(contents.toString(), privateData);
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), privateData);
+    simulateDocuments(cwd, home, detail, false, {}, files);
+    return replayExtraction(cwd);
+  }
+  const log = await replay();
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.requests, 4);
+  assert.equal(log.inlineScripts, 1);
+  assert.equal(log.modelCalls, 0);
+  assert.doesNotMatch(JSON.stringify(log), privateData);
+  const stop = { code: 1, stdout: /^indeterminate / };
+  for (const file of [marked(), marked('inline; filename=swallow.js'), marked('inline; filename=other.js'),
+    marked('attachment'), script('text/javascript'), marked(filename, 'application/javascript'),
+    marked(filename, 'text/javascript', reveal + '/* changed */')]) {
+    await assert.rejects(replay({ ...net.scripts, [asset]: file }), stop);
+  }
+  await assert.rejects(replay({ ...net.scripts, '/color.js': script('application/javascript', 'void 1;') }), stop);
+  for (const page of [net.article.replace(companion, ''), net.article.replace(tag, '').replace(' hidden', ''),
+    net.article.replace(asset, '/moved.js'), net.article.replace('Nesting', 'Foraging'),
+    net.article.replace('<input ', '<input onclick="return false" '), net.article + '<script>throw Error()</script>']) {
+    await assert.rejects(replay({ ...net.scripts, '/moved.js': marked() }, page), stop);
+  }
+  await assert.rejects(replay(net.scripts, net.article, net.body + tag), stop);
+});
+
+test('inline script stops on ambiguous fields, execution errors, undeclared sources or unverified effects', async t => {
+  const { net, explore } = setup(t);
+  const valid = marked(filename);
+  const files = ['attachment', 'attachment; filename=swallow.js', 'inline;', 'inline; filename=', 'inline, attachment',
+    'inline; filename="../swallow.js"', 'inline; filename=private-marker.js', 'inline; filename="swallow.js',
+    'inline; filename=swallow.css', 'inline; filename=Swallow.js', 'inline; filename=swallow.js; filename=swallow.js',
+    "inline; filename*=utf-8''swallow.js", filename + '; size=2', ''].map(raw => marked(raw));
+  for (const fields of [undefined, {}, { ...valid.fields, 'content-type': ['text/javascript', 'text/html'] },
+    { ...valid.fields, 'content-disposition': [filename, filename] }, { ...valid.fields, 'content-disposition': ['inline'] },
+    { ...valid.fields, 'content-disposition': [filename, 'attachment'] }]) files.push({ ...valid, fields });
+  files.push(marked('inline', 'text/plain'), marked(filename, 'application/javascript;charset=utf-16'),
+    { ...valid, status: 403 }, { ...valid, status: 302 },
+    ...[{ location: start }, { refresh: '0' }, { 'content-encoding': 'gzip' }]
+      .map(headers => ({ ...valid, headers: { ...valid.headers, ...headers } })));
+  for (const file of files) {
+    net.scripts[asset] = file;
+    const denied = await explore();
+    assert.equal(denied.boundary, 'response');
+    assert.equal(denied.resource, 'script');
+    assert.equal(denied.approve, undefined);
+    assert.deepEqual(denied.confirmed, []);
+    assert.deepEqual(net.requests.splice(0), ['/', asset]);
+    assert.doesNotMatch(JSON.stringify(denied), /swallow\.js|private-marker/);
+  }
+  net.scripts[asset] = marked(filename, type, ' '.repeat(2 * 1024 * 1024 + 1));
+  assert.equal((await explore()).boundary, 'size');
+  net.scripts[asset] = marked('inline', type, 'void 0;');
+  assert.equal((await explore()).reason, 'missing');
+  for (const code of ['throw Error("private-marker")', 'window.open("/other")', 'fetch("/private-marker")']) {
+    net.scripts[asset] = marked(filename, 'text/javascript', reveal + code);
+    assert.equal((await explore()).reason, 'boundary');
+  }
+  net.scripts[asset] = valid;
+  for (const inert of ['', '<noscript>' + tag + '</noscript>', '<template>' + tag + '</template>',
+    tag.replace('defer', 'type="application/json"'), tag.replace('defer', 'nomodule')]) {
+    net.body = label + inert + '<script>document.head.append(Object.assign(document.createElement("script"),' +
+      '{src:"' + asset + '"}))</script>';
+    const denied = await explore();
+    assert.equal(denied.boundary, 'scriptSource');
+    assert.equal(denied.approve, undefined);
+  }
+});
+
+test('inline script keeps MIME, strips file handling and allows no script outside a declared source', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  net.body = tag + label;
+  net.scripts = { [asset]: marked(filename) };
+  net.scripts[asset].headers['set-cookie'] = 'sample=value';
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+  const guard = await protectInteractive(page, start, { blockedRequests: 0 });
+  const response = page.waitForResponse(r => r.request().resourceType() === 'script');
+  await page.goto(await guard.begin());
+  guard.confirm();
+  const headers = await (await response).allHeaders();
+  assert.equal(headers['content-type'], 'text/javascript');
+  assert.equal(headers['x-content-type-options'], 'nosniff');
+  assert.equal(headers['content-disposition'], undefined);
+  assert.equal(headers['set-cookie'], undefined);
+  assert.deepEqual(await page.context().cookies(), []);
+  assert.equal(await page.getByRole('checkbox', { name: 'Nesting' }).isVisible(), true);
+});
+
+test('inline script replay rejects new addresses before dispatch and changed code before delivery', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  let pins;
+  for (const mode of ['original', 'moved', 'changed', 'injected']) {
+    net.requests.length = 0;
+    net.body = tag + label;
+    net.scripts = { [asset]: marked() };
+    if (mode === 'moved') net.body = net.body.replace(asset, '/other.js');
+    if (mode === 'changed') net.scripts[asset].body += '/* drift */';
+    if (mode === 'injected') net.body = label + '<script>document.head.append(Object.assign(document.createElement("script"),' +
+      '{src:"' + asset + '"}))</script>';
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    if (pins) guard.scripts.expect(pins);
+    const delivered = [];
+    page.on('response', response => { if (response.request().resourceType() === 'script') delivered.push(response.status()); });
+    try {
+      await page.goto(await guard.begin());
+      guard.confirm();
+    } catch (error) {
+      if (mode === 'original') throw error;
+    }
+    assert.deepEqual(net.requests, mode === 'moved' ? ['/'] : ['/', asset]);
+    assert.deepEqual(delivered, mode === 'original' ? [200] : []);
+    if (mode === 'original') pins = guard.scripts.pins;
+    else assert.equal(counts.boundary, mode === 'injected' ? 'scriptSource' : 'scriptChanged');
+    await page.close();
+  }
+});
+
+test('inline script preserves legacy and module checks alongside a named stylesheet and a fresh ZIP', async t => {
+  const { app, net, explore } = setup(t);
+  const module = '/assets/view.mjs';
+  const style = '/assets/view.css';
+  net.body = '<link rel="stylesheet" href="' + style + '">' + tag + label +
+    '<script type="module" src="' + module + '"></script>';
+  net.scripts = { [asset]: marked('INLINE', type), [module]: marked('Inline; FILENAME=view.mjs', 'text/javascript', 'export {};'),
+    [style]: marked('inline; filename=view.css', 'text/css', 'label{color:navy}') };
+  const result = await explore();
+  assert.equal(result.status, 'complete', result.boundary);
+  assert.equal(result.inlineStyles, 1);
+  assert.equal(result.inlineScripts, 2);
+  assert.equal(result.legacyScripts, 1);
+  const saved = await app('approve', { token: result.approve });
+  assert.equal(saved.usesLegacyScripts, true);
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, net.body, '', false, {}, net.scripts);
+  const log = await replayExtraction(cwd);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.inlineStyles, 1);
+  assert.equal(log.inlineScripts, 2);
+  assert.equal(log.legacyScripts, 1);
+});

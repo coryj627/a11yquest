@@ -1,5 +1,7 @@
+import { hash } from 'node:crypto';
 import { destination, documentBytes, publicAddress } from './public-guest.mjs';
-import { inlineStyleProblem, styleResponses } from './inline-styles.mjs';
+import { inlineFileProblem } from './inline-disposition.mjs';
+import { styleResponses } from './inline-styles.mjs';
 import { stylesheetPolicy } from './static-styles.mjs';
 import { operatorStyle } from './operator-style.mjs';
 import { legacyScript, scriptChecks } from './script-media.mjs';
@@ -130,14 +132,14 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     return documentBytes(url, addresses[0], stopped, counts, async response => {
       const { headers, statusCode } = response;
       const type = headers['content-type'] ?? '';
-/* inline */      const inline = kind === 'stylesheet' && Object.hasOwn(headers, 'content-disposition');
+/* disposition */      const inline = (kind === 'stylesheet' || kind === 'script') && Object.hasOwn(headers, 'content-disposition');
 /* author */      let stage = 'headers';
 /* author */      try {
-/* inline */      if (inline) {
-/* inline */        const problem = inlineStyleProblem(response, url);
+/* disposition */      if (inline) {
+/* disposition */        const problem = inlineFileProblem(response, url);
 /* author */        stage = problem ?? stage;
-/* inline */        requireScope(!problem, 'response', kind);
-/* inline */      } else
+/* disposition */        requireScope(!problem, 'response', kind);
+/* disposition */      } else
       requireScope(!headers.refresh && !headers['content-disposition'] && !headers['content-encoding'], 'response');
       if (initial && [301, 302, 307, 308].includes(statusCode)) {
 /* author */        stage = 'redirectTarget';
@@ -195,6 +197,12 @@ export async function protectInteractive(page, start, counts, signal, landing) {
           "script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; connect-src https: http: wss: ws:";
         safe['content-security-policy'] = [policy, headers['content-security-policy']].filter(Boolean).join(', ');
       }
+/* scriptFile */      if (kind === 'script' && inline) {
+/* dismiss *//* scriptFile */        requireScope(!native?.ready, 'scriptSource', kind);
+/* scriptFile */        await styles.declaredScript(url.href);
+/* scriptFile */        const scriptDigest = hash('sha256', headers['content-disposition']);
+/* scriptFile */        return { body: Buffer.concat(parts), headers: safe, scriptDigest };
+/* scriptFile */      }
 /* inline */      if (verifyStyle) {
 /* inline */        const body = Buffer.concat(parts);
 /* inline */        await verifyStyle(inline, type, body, headers['content-disposition']);

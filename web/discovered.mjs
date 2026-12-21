@@ -104,6 +104,12 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.equal(finish.storagePolicy, source.storagePolicy);
   assert.equal(finish.scriptPolicy, source.scriptPolicy);
   assert.equal(Array.isArray(finish.scripts), source.scriptPolicy === 1);
+  if (finish.inlineScripts !== undefined) {
+    assert(source.scriptPolicy && Number.isInteger(finish.inlineScripts) && finish.inlineScripts > 0 &&
+      finish.inlineScripts < finish.requests);
+    assert.equal(finish.scripts.flatMap(files => Object.values(files ?? {}))
+      .filter(value => value.startsWith('inline:')).length, finish.inlineScripts);
+  }
   assert.equal(finish.stylePolicy, source.stylePolicy);
   assert.equal(Array.isArray(finish.styles), Boolean(source.stylePolicy));
   if (finish.inlineStyles !== undefined || finish.styleResponses !== undefined) {
@@ -264,10 +270,11 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     ...(finish.withheldStyles && { withheldStyles: finish.withheldStyles }),
     ...(finish.inlineStyles && { inlineStyles: finish.inlineStyles, styleResponses: finish.styleResponses }),
     ...(source.scriptPolicy && { scripts: finish.scripts }),
+    ...(finish.inlineScripts && { inlineScripts: finish.inlineScripts, usesLegacyScripts: Boolean(finish.legacyScripts) }),
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, withheldStyles, inlineStyles, styleResponses, fetchDigests, xhrDigest, withheldBag, menuData }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, inlineScripts, usesLegacyScripts, withheldStyles, inlineStyles, styleResponses, fetchDigests, xhrDigest, withheldBag, menuData }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -277,6 +284,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   assert.equal(plan.steps.length, checks.length);
   if (source.storagePolicy) plan.storagePolicy = source.storagePolicy;
   if (source.scriptPolicy) plan.scripts = scripts;
+  if (inlineScripts) Object.assign(plan, { inlineScripts, usesLegacyScripts });
   if (source.stylePolicy) plan.styles = styles;
   if (inlineStyles) Object.assign(plan, { inlineStyles, styleResponses });
   if (source.stylePolicy === 2) plan.stylePolicy = 2;

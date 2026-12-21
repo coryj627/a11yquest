@@ -295,12 +295,19 @@ export function render(plan) {
   }
   if (xhr) assert(background && plan.fetchDigests.includes(plan.xhrDigest) &&
     (menu || plan.steps.length === 1 && plan.steps[0].filterList), 'A denied XHR requires an opening page check.');
+  const scriptFile = Object.hasOwn(plan, 'inlineScripts');
+  if (scriptFile) assert(scripts && typeof plan.usesLegacyScripts === 'boolean' &&
+    Number.isInteger(plan.inlineScripts) && plan.inlineScripts > 0 && plan.inlineScripts < 64);
+  else assert(!Object.hasOwn(plan, 'usesLegacyScripts'));
   if (scripts) {
     assert(interactive && styles && Array.isArray(plan.styles) && Array.isArray(plan.scripts) &&
       plan.scripts.length === plan.styles.length &&
       plan.scripts.every(files => files === null || (files && Object.getPrototypeOf(files) === Object.prototype &&
         Object.keys(files).length > 0 && Object.entries(files).every(([key, value]) =>
-          digest.test(key) && typeof value === 'string' && digest.test(value)))));
+          digest.test(key) && typeof value === 'string' &&
+          (digest.test(value) || (scriptFile && /^inline:[a-f0-9]{64}$/.test(value)))))));
+    if (scriptFile) assert.equal(plan.scripts.flatMap(files => Object.values(files ?? {}))
+      .filter(value => value.startsWith('inline:')).length, plan.inlineScripts);
   }
   if (styles) {
     assert(interactive && Array.isArray(plan.styles) &&
@@ -370,13 +377,23 @@ export function render(plan) {
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
       const embed = file => withInline(withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8'))))
+        .replace(/^\/\* scriptFile \*\/([^\n]*\n)/gm, (_, line) => scriptFile ? line : '')
+        .replace(/^\/\* disposition \*\/([^\n]*\n)/gm, (_, line) => inline || scriptFile ? line : '')
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))));
       // Keep the approved bare-only runner byte-identical, including its narrower checks.
-      let inlinePolicy = inline ? embed('inline-styles.mjs') : '';
-      if (named) inlinePolicy = inlinePolicy.replace(/^\/\* named \*\//gm, '');
+      let inlinePolicy = inline || scriptFile ? '\n' + embed('inline-disposition.mjs') : '';
+      if (inline) inlinePolicy += embed('inline-styles.mjs');
+      if (!scriptFile) {
+        guard = guard.replace("(kind === 'stylesheet' || kind === 'script')", "kind === 'stylesheet'")
+          .replace('inlineFileProblem', 'inlineStyleProblem');
+        inlinePolicy = inlinePolicy.replace('inlineFileProblem', 'inlineStyleProblem').replace('(?:css|m?js)', 'css');
+      } else if (!inline) {
+        guard = guard.replace("(kind === 'stylesheet' || kind === 'script')", "kind === 'script'");
+      }
+      if (named || scriptFile) inlinePolicy = inlinePolicy.replace(/^\/\* named \*\//gm, '');
       else if (inline) {
         inlinePolicy = inlinePolicy.replace(/^\/\* named \*\/.*\n/gm, '')
           .replace('headersDistinct }, url)', 'headersDistinct })')
@@ -391,10 +408,17 @@ export function render(plan) {
         assert(!guard.includes('allow-same-origin'));
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
-      const css = styles ? embed('static-styles.mjs') : '';
-      const sheets = inline ? css + inlinePolicy
-        : css.replace('links.filter(href => href.length', "links.filter(href => href.includes('?') && href.length");
-      const resources = (sheets + (scripts ? embed('script-media.mjs') : '') +
+      let css = styles ? embed('static-styles.mjs') : '';
+      let media = scripts ? embed('script-media.mjs') : '';
+      if (!scriptFile) {
+        // Recreate the earlier parser and script checks for previously approved runner bytes.
+        css = css.replace('const styles = Array.from(', 'return Array.from(')
+          .replace('const addresses = links => new Set(', 'return new Set(');
+        media = media.replaceAll('doc.pinned', 'doc.legacy').replace('legacy || response.scriptDigest', 'legacy')
+          .replace('let value = hash(', 'const value = hash(');
+        if (!inline) css = css.replace('links.filter(href => href.length', "links.filter(href => href.includes('?') && href.length");
+      }
+      const resources = (css + inlinePolicy + media +
         (inventory ? embed('menu-links.mjs') : '') +
         (data ? embed('menu-data.mjs') : '') + (background ? withXHR(embed('setup-fetch.mjs')) : '') + withScripts(withStyles(guard)))
         .replace(/^\/\* omit \*\/\n([\s\S]*?)^\/\* end omit \*\/\n/gm, (_, block) => omissions ? block : '');

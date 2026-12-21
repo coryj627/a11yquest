@@ -31,12 +31,19 @@ async function declaredStyles(page, document, signal) {
     const links = await parser.evaluate(html => {
       const template = window.document.createElement('template');
       template.innerHTML = html;
-      return Array.from(template.content.querySelectorAll('link[rel="stylesheet" i][href]:not([disabled])'),
+/* scriptFile */      const scripts = Array.from(template.content.querySelectorAll('script[src]:not([nomodule])'))
+/* scriptFile */        .filter(el => el instanceof HTMLScriptElement && !el.closest('noscript') && !el.hasAttribute('language') &&
+/* scriptFile */          /^(?:module|(?:text|application)\/(?:javascript|ecmascript)|application\/x-javascript)?$/i.test(el.type))
+/* scriptFile */        .map(el => el.getAttribute('src')).filter(Boolean);
+      const styles = Array.from(template.content.querySelectorAll('link[rel="stylesheet" i][href]:not([disabled])'),
         el => el.closest('noscript') ? '' : el.getAttribute('href'));
+/* scriptFile */      return { styles, scripts };
     }, new TextDecoder('utf-8', { fatal: true }).decode(document.body));
-    return new Set(links.filter(href => href.length <= 2048 &&
+    const addresses = links => new Set(links.filter(href => href.length <= 2048 &&
       !/[\s\\#%]/.test(href) && !/(?:^|\/)\.{1,2}\//.test(href))
       .map(href => URL.parse(href, document.url)?.href));
+/* scriptFile */    document.scripts = addresses(links.scripts);
+/* scriptFile */    return addresses(links.styles);
   } finally {
     signal.removeEventListener('abort', close);
     await close();
@@ -65,6 +72,14 @@ export function stylesheetPolicy(page, signal, requireScope) {
 /* inline */      check((await doc.links).delete(input), 'styleSource');
 /* inline */      signal.throwIfAborted();
 /* inline */    },
+/* scriptFile */    async declaredScript(input) {
+/* scriptFile */      const doc = current;
+/* scriptFile */      requireScope(doc && !doc.sealed, 'scriptSource', 'script');
+/* scriptFile */      doc.links ??= declaredStyles(page, doc, signal);
+/* scriptFile */      await doc.links;
+/* scriptFile */      signal.throwIfAborted();
+/* scriptFile */      requireScope(doc === current && !doc.sealed && doc.scripts.delete(input), 'scriptSource', 'script');
+/* scriptFile */    },
     document(url, body) {
       check(!current || current.sealed);
       const files = {};
@@ -123,6 +138,7 @@ export function stylesheetPolicy(page, signal, requireScope) {
       pins[pins.length - 1] = Object.fromEntries(Object.entries(current.files).sort());
       current.sealed = true;
       current.body = current.links = undefined;
+/* scriptFile */      current.scripts = undefined;
     },
   };
 }

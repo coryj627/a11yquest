@@ -1186,7 +1186,7 @@ test('keyboard and Virtual explain a blocked guest response without exposing res
   await press('Allow guest journey');
   await heading('Exploration stopped');
   const mismatch = await read('Start a new journey');
-  assert.match(mismatch, /could not match the suggested filename to the requested stylesheet/);
+  assert.match(mismatch, /could not match the suggested filename to the requested file/);
   assert.doesNotMatch(mismatch, /hidden-marker|private-marker|inlineNameMismatch/);
   respond('inline; filename=hidden-marker.css');
   net.article = '<h1>Read article</h1>';
@@ -1195,4 +1195,38 @@ test('keyboard and Virtual explain a blocked guest response without exposing res
   await press('Allow guest journey');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /ignored the display instruction[\s\S]*verify the same stylesheets/);
+});
+
+test('keyboard and Virtual explain inline script verification without exposing files or adding a decision', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  const path = '/hidden-marker.js';
+  const header = 'inline; filename=hidden-marker.js';
+  net.scripts = { [path]: { headers: { 'content-type': 'text/javascript', 'content-disposition': header },
+    fields: { 'content-type': ['text/javascript'], 'content-disposition': [header] },
+    body: 'document.querySelector("label").hidden=false' } };
+  const label = '<label hidden><input type="checkbox">Coastal</label>';
+  net.body = label + '<script>document.head.append(Object.assign(document.createElement("script"),{src:"' + path + '"}))</script>';
+  await input.fill(start);
+  await brief.fill('Check the Coastal checkbox');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const stop = await read('Start a new journey');
+  assert.match(stop, /original page listed this script/);
+  assert.doesNotMatch(stop, /hidden-marker|scriptSource/);
+  net.body = '<script defer src="' + path + '"></script>' + label;
+  await press('Edit brief');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  const review = await read('Approve and save plan');
+  assert.match(review, /ignored the display instruction[\s\S]*same external scripts[\s\S]*Coastal/);
+  assert.doesNotMatch(review, /hidden-marker|older label/);
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
+  await heading('Allow one Playwright run?');
+  assert.match(await read('Allow one run'), /same external scripts/);
+  assert.deepEqual(net.requests, ['/', path, '/', path]);
 });
