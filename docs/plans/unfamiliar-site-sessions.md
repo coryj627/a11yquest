@@ -138,4 +138,6 @@ With [#185](https://github.com/coryj627/a11yquest/issues/185), automated review 
 
 The first fresh guest visit counted 39 requests and one block in 908 ms of browser work. Three stylesheet and 35 script responses passed the inline checks. A general browser operation stopped initial loading. The guest verified none of the five requested actions. [#187](https://github.com/coryj627/a11yquest/issues/187) tracks which check fired. This category covers several operations and does not identify the cause.
 
+A separate manual comparison used a new guest after the other browser tests finished. It stopped at the same operation category in 852 ms, with the same request and acceptance counts. Neither visit reproduced the script source refusal. The counts alone cannot show that the same files were requested.
+
 The [controlled source checks](specs/guest-permissions.md#script-source-diagnostics) distinguish timing, a changed document, reuse and different kinds of original markup. The [earlier visit](#external-script-retest) recorded only the general script source refusal. It cannot establish whether the page added a script later or which check failed. No model transfer, save or replay of the public task. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original human check.
