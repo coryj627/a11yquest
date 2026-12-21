@@ -625,7 +625,9 @@ function explore(draft, interpretation) {
       if (state.previousItem) work.append(el('p', 'A replacement must be in the same list as “' + state.previousItem + '”.'));
       work.append(el('h2', 'Visit limits'), list([
         state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
-        state.remaining.some(item => item.kind === 'choice')
+        state.remaining.some(item => item.kind === 'launcher')
+          ? 'The browser stops after opening the dialog and checking focus. It cannot press any button inside the dialog. An unclear or unexpected action stops the visit.'
+          : state.remaining.some(item => item.kind === 'choice')
           ? 'A choice under a heading can select a radio button, checkbox or tab on this site. The browser stops if it cannot verify the section, finds more than one match or encounters an unexpected action.'
           : 'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         ...(state.remaining.some(item => ['focus', 'hover'].includes(item.kind))

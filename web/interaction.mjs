@@ -134,7 +134,8 @@ export async function verifyTransition({ page, guard, menu }, step, options, pin
         : null;
       if (baseline?.cardFilter) after.cardFilter = baseline.cardFilter;
     }
-    await verifyInteractive(page, step, byRole, observedContainers);
+    const modal = await verifyInteractive(page, step, byRole, observedContainers);
+    if (step.check === 'dialog') after.modal = modal;
     after.verified = step.input;
   }
   if (soleHeading && after.status === 'observed' && !heading(after.browserState.value).length) {
@@ -184,6 +185,11 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
     return { ...step, url: state.url, shows: identity(headings[0]) };
   }
   requireEvidence(state.url === start.url);
+  if (step.scopePath && step.check === 'dialog') {
+    requireEvidence(intent.kind === 'launcher' && start.scope.role === 'page' && after.verified === 'click' &&
+      ['dialog', 'alertdialog'].includes(state.scope.role) && state.scope.name && isDeepStrictEqual(after.modal, state.scope));
+    return { ...step, shows: identity(state.scope) };
+  }
   if (step.scopePath) {
     if (after.menu) step = { ...step, menu: after.menu };
     const matches = state.controls.filter(c => isDeepStrictEqual(identity(c), step.control) &&

@@ -1834,3 +1834,122 @@ test('a heading choice between navigation and a final link never skips the last 
     await assert.rejects(runCopy({ ...net.scripts, ...change }), { code: 1, stdout: /^indeterminate / });
   }
 });
+
+const launch = 'Activate Preview Dialog';
+const modalStop = 'Stop when the dialog opens';
+const modalBrief = [launch, modalStop, 'Never submit'].join('\n');
+const previewModal = '<section aria-label="Reading"><button type="button" aria-haspopup="dialog" aria-controls="notes" ' +
+  'onclick="notes.showModal()">Preview Dialog</button></section>' +
+  '<dialog id="notes" aria-label="Reading notes"><button type="button" onclick="location.href=\'/other\'">Proceed</button></dialog>';
+
+test('dialog launcher preserves the full label, earlier scopes, later instructions and limitations', async t => {
+  const { preview, net } = setup(t);
+  const lines = [headerLink, sideLink, choose, launch, 'Activate Proceed', 'Never submit'];
+  const review = await preview(lines.join('\n'));
+  assert.deepEqual(review.tasks, lines);
+  assert.deepEqual(review.remaining.map(i => i.kind), ['link', 'link', 'choice', 'launcher', 'open']);
+  assert.equal(review.remaining[3].name, 'Preview Dialog');
+  assert.equal(review.remaining[4].name, 'Proceed');
+  assert.equal(review.problem, 'afterDialog');
+  assert.equal(review.problemLine, 5);
+  assert.deepEqual(review.forbid, ['Submit']);
+  const good = await preview(modalBrief);
+  assert.equal(good.problem, undefined);
+  assert.equal(good.stop, modalStop);
+  for (const text of ['Open the Preview dialog', 'Open Preview Dialog', 'Activate Preview or Edit Dialog',
+    'Activate Preview Dialog under Layout', 'Activate Delete Dialog', 'Activate Payment Dialog', launch + '\nActivate Confirm',
+    launch + '\nNever activate Preview Dialog', launch + '\nStop when the dialog closes']) {
+    assert.ok((await preview(text)).problem, text);
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('dialog launcher verifies the named modal and focus again in a fresh ZIP', async t => {
+  const { net, app, root, preview, allow } = setup(t);
+  net.body = exhibits;
+  net.article = '<h1>Exhibits</h1>' + previewModal;
+  const review = await preview(headerLink + '\n' + modalBrief);
+  const result = await allow(review);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(net.requests, ['/', '/article']);
+  await assert.rejects(allow(review));
+  const last = result.confirmed.at(-1);
+  assert.equal(last.control.name, 'Preview Dialog');
+  assert.deepEqual(last.shows, { role: 'dialog', name: 'Reading notes' });
+  assert.equal(last.check, 'dialog');
+  const saved = await app('approve', { token: result.approve });
+  const fresh = workspace(root);
+  assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
+  assert.deepEqual(fresh.handoff(saved.key).steps.at(-1).transition.shows, last.shows);
+  const runCopy = async html => {
+    const { cwd } = await extract(t, fresh, await fresh('export', saved));
+    simulateDocuments(cwd, exhibits, html);
+    return replayExtraction(cwd);
+  };
+  const log = await runCopy(net.article);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.modelCalls, 0);
+  assert.equal(log.requests, 2);
+  for (const changed of [net.article.replace('Reading notes', 'Different notes'), net.article.replace('"Reading"', '"Other"'),
+    net.article.replace('notes.showModal()', 'notes.showModal();document.activeElement.blur()'),
+    net.article.replace('aria-controls="notes"', 'aria-controls="missing"'),
+    net.article + '<button>Preview</button>', net.article.replace('notes.showModal()', 'notes.show()')]) {
+    await assert.rejects(runCopy(changed), { code: 1, stdout: /^indeterminate / });
+  }
+});
+
+test('dialog launcher stops on conflicting controls, broken ownership, missing focus and unexpected effects', async t => {
+  const { net, explore } = setup(t);
+  for (const html of [
+    previewModal + '<button>Preview</button>', previewModal + '<a href="/other">Preview Dialog</a>',
+    previewModal + '<input type="radio" aria-label="Preview Dialog">', previewModal.repeat(2),
+    previewModal + '<div id="notes"></div>', previewModal.replace('type="button"', 'type="submit"'),
+    previewModal.replace('type="button"', 'disabled type="button"'),
+    previewModal.replace('aria-controls="notes"', 'aria-controls="missing"'),
+    previewModal.replace('aria-haspopup="dialog"', 'aria-haspopup="menu"'),
+    previewModal.replace('aria-label="Reading"', 'aria-label="Billing"'),
+    previewModal.replace('aria-label="Reading notes"', ''), previewModal.replace('aria-label="Reading notes"', 'open aria-label="Reading notes"'),
+    previewModal.replace('notes.showModal()', ''), previewModal.replace('notes.showModal()', 'notes.show()'),
+    previewModal.replace('notes.showModal()', 'notes.showModal();this.remove()'),
+    previewModal.replace('notes.showModal()', 'notes.replaceWith(notes.cloneNode(true));notes.showModal()'),
+    previewModal.replace('notes.showModal()', 'notes.showModal();document.activeElement.blur()'),
+    previewModal.replace('notes.showModal()', 'notes.showModal();location.href=\'/other\''),
+    previewModal.replace('notes.showModal()', 'elsewhere.showModal()') + '<dialog id="elsewhere" aria-label="Reading notes"><button>Back</button></dialog>',
+    '<form>' + previewModal + '</form>',
+  ]) {
+    net.body = html;
+    const start = net.requests.length;
+    const result = await explore(launch);
+    assert.equal(result.status, 'interrupted', html);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests.slice(start), ['/'], html);
+  }
+});
+
+test('dialog launcher after a heading choice verifies a related alert dialog without pressing a confirmation', async t => {
+  const { app, net, explore } = setup(t);
+  const opener = '<button type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="notice" ' +
+    'onclick="notice.hidden=false;this.ariaExpanded=\'true\';dismiss.focus()">Preview Dialog</button>';
+  const alert = '<div role="alertdialog" id="notice" aria-modal="true" aria-labelledby="message" hidden>' +
+    '<h2 id="message">Read first</h2><button id="dismiss" onclick="location.href=\'/other\'">Confirm</button></div>';
+  net.body = density(radio) + opener + alert;
+  const result = await explore(choose + '\n' + modalBrief);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(result.confirmed.map(s => s.check), ['selected', 'dialog']);
+  assert.deepEqual(result.confirmed[1].shows, { role: 'alertdialog', name: 'Read first' });
+  assert.deepEqual(net.requests, ['/']);
+  const saved = await app('approve', { token: result.approve });
+  const runCopy = async body => {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, body);
+    return replayExtraction(cwd);
+  };
+  const log = await runCopy(net.body);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.commandCount, 3);
+  assert.equal(log.modelCalls, 0);
+  for (const html of [net.body.replace('role="alertdialog"', 'role="dialog"'), net.body.replace('dismiss.focus()', ''),
+    net.body.replace('aria-modal="true"', ''), net.body.replace('Layout', 'Other')]) {
+    await assert.rejects(runCopy(html), { code: 1, stdout: /^indeterminate / });
+  }
+});

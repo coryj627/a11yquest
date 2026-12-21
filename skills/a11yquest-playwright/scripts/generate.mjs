@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
+import { choiceRoles } from './heading-choice.mjs';
 import { navigationBase, navigationCandidate, interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
 import { menuTarget } from './menu-links.mjs';
 import { menuEvidence, menuPair, waitForMenu } from './menu-evidence.mjs';
@@ -91,6 +92,14 @@ function bind(step, observation, journey, linkScopes, landing, proof) {
   const literal = landing && proof?.navigation?.section && proof.check === 'destination' && proof.input === 'click' &&
     control.role === 'link' && step.target === control.name && / dialog$/i.test(control.name) &&
     navigationCandidate({ ...control, within: proof.scopePath }, proof.navigation, control.name);
+  if (landing && proof?.check === 'dialog') {
+    assert(step.target === control.name && / dialog$/i.test(control.name) && control.role === 'button' &&
+      step.action === 'Activate' && !step.variable && !step.methods.length && proof.input === 'click' &&
+      journey.stop.after === step.path && !('hides' in observation || 'url' in observation));
+    const shows = identity(observation.shows, ['dialog', 'alertdialog']);
+    return { path: step.path, instruction: step.instruction, methods: step.methods, outcome: step.outcome,
+      control, within, input: 'click', shows };
+  }
   if (!literal && words(step.target).includes(' dialog ')) {
     assert(within?.role === 'dialog', 'Identify the named dialog containing this control.');
   }
@@ -175,7 +184,13 @@ function validateGuest(plan) {
         assert(control.role === 'link' && input === 'click' &&
           navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
       }
-      if (step.choice) {
+      if (check === 'dialog') {
+        assert(step === plan.steps.at(-1) && control.role === 'button' && / dialog$/i.test(control.name) &&
+          input === 'click' && !step.choice && !step.navigation && !anchor && !url && !step.menu &&
+          !scopePath.some(s => unsafeGuestAction(s.name)));
+        const shows = identity(step.shows, ['dialog', 'alertdialog']);
+        assert(!unsafeGuestAction(shows.name));
+      } else if (step.choice) {
         const { heading, level, depth } = step.choice;
         fields(step.choice, ['heading', 'level', 'depth']);
         assert(text(heading) && Number.isInteger(level) && level >= 1 && level <= 6 &&
@@ -326,9 +341,15 @@ export function render(plan) {
       network += 'const pointerPositions = new WeakMap();\n';
       const choices = plan.steps.some(step => step.choice);
       if (choices) network += embed('heading-choice.mjs');
+      const modal = plan.steps.some(step => step.check === 'dialog');
+      if (modal) {
+        if (!choices) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
+        network += embed('dialog-launcher.mjs');
+      }
       const actions = withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'))
+        .replace(/^\/\* modal \*\/([^\n]*\n)/gm, (_, line) => modal ? line : '')
         .replace(/^\/\* choice \*\/([^\n]*\n)/gm, (_, line) => choices ? line : '');
-      if (sections) network += navigationBase + '\n';
+      if (sections || modal) network += navigationBase + '\n';
       const candidate = withSections(navigationCandidate.toString());
       network += plan.steps.some(step => step.navigation)
         ? candidate + '\n' + actions.replace(/^\/\* navigation \*\//gm, '')

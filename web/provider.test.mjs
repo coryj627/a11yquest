@@ -18,6 +18,7 @@ import { checkRoute } from '../references/evaluation/guest-v1/rubric.mjs';
 import { site } from '../references/playwright/site.mjs';
 import { serve } from './server.mjs';
 import { workspace } from './workspace.mjs';
+import { SourceMismatch } from './proposals.mjs';
 import { interpret } from './interpret.mjs';
 import { run } from './artifacts.mjs';
 
@@ -1589,4 +1590,65 @@ test('a heading choice proposal preserves the full quote, action, scope, stop an
     '<label><input type="radio" name="mode">Compact view</label></section>';
   assert.equal((await app('exploreallow', { token: visit.token })).status, 'interrupted');
   assert.deepEqual(net.requests, ['/']);
+});
+
+test('launcher interpretation binds the complete source, the opening check and the prohibition', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false, guestMode: 'interactive' });
+  const launch = { source: 'I want to activate Preview Dialog', kind: 'launcher', target: 'Preview Dialog', value: '' };
+  const stop = { source: 'Stop when the dialog opens', kind: 'stopAtDialog', target: '', value: '' };
+  const parts = [launch, stop, prohibition];
+  const data = { url: start, brief: parts.map(p => p.source).join('\n') };
+  const preview = await app('interpretpreview', data);
+  assert.match(preview.body, /stopAtDialog/);
+  assert.match(preview.body, /preserving lead-ins/);
+  assert.throws(() => interpret([launch.source], { parts: [{ ...launch, source: 'activate Preview Dialog' }] },
+    'Public', undefined, false, start), SourceMismatch);
+  assert.ok(!preview.body.includes(start));
+  for (const part of [{ ...launch, target: 'Preview' }, { ...launch, kind: 'link' },
+    { ...launch, kind: 'dialog', target: 'Preview' }, { ...launch, source: 'Open the Preview Dialog' },
+    { ...launch, source: 'Do not activate Preview Dialog' }, { ...launch, source: 'Click Delete Dialog', target: 'Delete Dialog' }]) {
+    const result = interpret([part.source], { parts: [part] }, 'Public', undefined, false, start);
+    assert.equal(result.brief, undefined);
+  }
+  const split = [['Activate Preview', 'Preview'], ['Dialog', 'Dialog']].map(([source, target]) =>
+    ({ source, target, kind: 'link', value: '' }));
+  assert.equal(interpret(['Activate Preview Dialog'], { parts: split }, 'Public', undefined, false, start).brief, undefined);
+  api.data = reply({ parts });
+  const offer = await send(preview, data);
+  assert.ok(offer.accept, JSON.stringify(offer));
+  const visit = await app('interpretuse', { token: offer.accept });
+  assert.equal(visit.remaining[0].name, launch.target);
+  assert.equal(visit.remaining[0].kind, 'launcher');
+  assert.equal(visit.stop, stop.source);
+  assert.deepEqual(visit.forbid, ['Submit']);
+  assert.deepEqual(net.lookups, []);
+  net.body = '<button type="button" aria-expanded="false">Preview Dialog</button>';
+  assert.equal((await app('exploreallow', { token: visit.token })).status, 'interrupted');
+});
+
+test('launcher interpretation keeps a navigation label and a later button distinct through a controlled visit', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false, guestMode: 'interactive' });
+  const parts = [
+    { source: 'Activate Map Dialog under Topics in the side navigation', kind: 'link', target: 'Map Dialog', value: '' },
+    { source: 'I would like to click View Dialog', kind: 'launcher', target: 'View Dialog', value: '' },
+    { source: 'Stop when the dialog opens', kind: 'stopAtDialog', target: '', value: '' },
+    prohibition,
+  ];
+  const tasks = parts.map(p => p.source);
+  const changed = parts.map((p, i) => i === 1 ? { ...p, kind: 'link' } : p);
+  assert.equal(interpret(tasks, { parts: changed }, 'Public', undefined, false, start).brief, undefined);
+  const data = { url: start, brief: tasks.join('\n') };
+  api.data = reply({ parts });
+  const offer = await send(await app('interpretpreview', data), data);
+  const visit = await app('interpretuse', { token: offer.accept });
+  assert.deepEqual(visit.remaining.map(i => i.kind), ['link', 'launcher']);
+  assert.deepEqual(visit.remaining[0].navigation, { area: 'side', section: 'Topics' });
+  assert.deepEqual(net.lookups, []);
+  net.body = '<aside><nav><section aria-label="Topics"><a href="/article">Map Dialog</a></section></nav></aside>';
+  net.article = '<h1>Map Dialog</h1><button type="button" aria-controls="notice" aria-haspopup="dialog" ' +
+    'onclick="notice.showModal()">View Dialog</button><dialog id="notice" aria-label="Map key"><button>Back</button></dialog>';
+  const result = await app('exploreallow', { token: visit.token });
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(result.confirmed.map(step => step.shows.name), ['Map Dialog', 'Map key']);
+  assert.deepEqual(net.requests, ['/', '/article']);
 });
