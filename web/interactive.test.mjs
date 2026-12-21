@@ -2429,6 +2429,7 @@ test('inline script on the first page cannot enable scripts on a later native di
   net.scripts = { '/setup.js': file, '/calendar': { body: page + source } };
   const denied = await explore(request);
   assert.equal(denied.boundary, 'scriptError');
+  assert.equal(denied.scriptInitiator, undefined);
   assert.equal(denied.approve, undefined);
   assert.deepEqual(net.requests.splice(0), ['/', '/setup.js', '/article', '/calendar']);
   net.scripts['/calendar'].body = page;
@@ -2754,4 +2755,17 @@ test('blocked evaluation recovery binds the original document and cannot be adde
     await assert.rejects(replay(first === afterDenial ? exhibits : afterDenial), { code: 1, stdout: /^indeterminate / });
     if (first === afterDenial) await assert.rejects(replay(first + ' '), { code: 1, stdout: /^indeterminate / });
   }
+});
+
+test('script initiator observation keeps the stop for repeated reports from one evaluation under two policies', async t => {
+  const { net, explore } = setup(t);
+  net.body = afterDenial;
+  net.headers['content-security-policy'] = "script-src 'unsafe-inline' https:";
+  const result = await explore(headerLink);
+  assert.equal(result.boundary, 'evaluation');
+  assert.equal(result.evaluationRule, 'repeated');
+  assert.equal(result.scriptInitiator, undefined);
+  assert.equal(result.approve, undefined);
+  assert.deepEqual(result.confirmed, []);
+  assert.deepEqual(net.requests, ['/']);
 });

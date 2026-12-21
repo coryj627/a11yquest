@@ -808,7 +808,7 @@ function explore(draft, interpretation) {
           fetchLate: 'The site tried to get more data after the starting page opened.',
           fetchChanged: 'The background requests changed when the starting page opened.',
           evaluation: state.evaluationRule === 'repeated'
-            ? 'The browser blocked more than one attempt to run text as code. It stopped the visit.'
+            ? 'The browser blocked the page from running text as code. The visit stopped because the browser sent multiple reports. One attempt can trigger several reports.'
             : 'The browser could not verify a single blocked attempt to run text as code during setup. It stopped the visit.',
           scriptChanged: 'The browser could not verify the scripts for this page.',
           scriptSource: 'The browser could not confirm that the original page listed this script. It stopped before using the file.',
@@ -895,6 +895,15 @@ function explore(draft, interpretation) {
         } else if (rules[state.boundary]) {
           const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page', fetch: responseReason && 'Menu response' }[state.resource];
           work.append(el('p', (what ? what + ' blocked. ' : '') + (scriptReason || responseReason || pathReason || rules[state.boundary])));
+          const requestedBy = scriptReason && {
+            parser: 'The browser requested the file while reading the page.',
+            preload: 'The browser requested the file for early loading.',
+            module: 'The browser reported a request to import code. It could not confirm which code made the request.',
+            documentScript: 'Code in the original page requested the file.',
+            externalScript: 'A script the browser had already checked on this page requested the file.',
+            unknown: 'The browser could not tell what requested the file.',
+          }[state.scriptInitiator];
+          if (requestedBy) work.append(el('p', requestedBy));
         }
       }
       if (state.alternatives?.length > 1) {
