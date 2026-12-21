@@ -310,8 +310,28 @@ export function render(plan) {
           (digest.test(value) || (omissions && value === 'withheld')))));
     if (omissions) assert.equal(plan.styles.flatMap(Object.values).filter(v => v === 'withheld').length, plan.withheldStyles);
   }
+  const inline = Object.hasOwn(plan, 'styleResponses');
+  if (inline || Object.hasOwn(plan, 'inlineStyles')) {
+    assert(styles && scripts && Number.isInteger(plan.inlineStyles) && plan.inlineStyles > 0 && plan.inlineStyles < 64);
+    const marked = /^inline:[a-f0-9]{64}$/;
+    let count = 0;
+    assert(Array.isArray(plan.styleResponses) && plan.styleResponses.length === plan.styles.length);
+    for (const files of plan.styleResponses) {
+      if (files === null) continue;
+      assert(files && Object.getPrototypeOf(files) === Object.prototype);
+      const before = count;
+      for (const [key, value] of Object.entries(files)) {
+        assert(digest.test(key) && typeof value === 'string');
+        if (marked.test(value)) count++;
+        else assert(digest.test(value));
+      }
+      assert(count > before);
+    }
+    assert.equal(count, plan.inlineStyles);
+  }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
+  const withInline = source => source.replace(/^\/\* inline \*\/([^\n]*\n)/gm, (_, line) => inline ? line : '');
   const withData = source => source.replace(/^\/\* data \*\/([^\n]*\n)/gm, (_, line) => data ? line : '');
   const withWait = source => source.replace(/^\/\* wait \*\/([^\n]*\n)/gm, (_, line) => wait ? line : '');
   // Omit the entire setup for ordinary guests. A dismissal must have a
@@ -345,7 +365,7 @@ export function render(plan) {
     if (!styles) guest = guest.replace('url.pathname + url.search', 'url.pathname')
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
-      const embed = file => withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8')))
+      const embed = file => withInline(withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8'))))
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
@@ -356,7 +376,10 @@ export function render(plan) {
         assert(!guard.includes('allow-same-origin'));
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
-      const resources = ((styles ? embed('static-styles.mjs') : '') + (scripts ? embed('script-media.mjs') : '') +
+      const css = styles ? embed('static-styles.mjs') : '';
+      const sheets = inline ? css + embed('inline-styles.mjs')
+        : css.replace('links.filter(href => href.length', "links.filter(href => href.includes('?') && href.length");
+      const resources = (sheets + (scripts ? embed('script-media.mjs') : '') +
         (inventory ? embed('menu-links.mjs') : '') +
         (data ? embed('menu-data.mjs') : '') + (background ? withXHR(embed('setup-fetch.mjs')) : '') + withScripts(withStyles(guard)))
         .replace(/^\/\* omit \*\/\n([\s\S]*?)^\/\* end omit \*\/\n/gm, (_, block) => omissions ? block : '');
@@ -439,7 +462,7 @@ export function render(plan) {
     network += '\n' + withSections([discoveredTarget, prepareAction, verifyDiscovered].join('\n'));
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(withDismiss(template)))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(withDismiss(withInline(template))))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* menu \*\/([^\n]*\n)/gm, (_, line) => menu ? line : '')
     .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')

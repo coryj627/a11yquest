@@ -156,6 +156,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       try {
         if (commands) record('finished', interactive && !interrupted
           ? { ...result, styles: browser.guard.styles.pins, scripts: browser.guard.scripts.pins,
+              ...(result.inlineStyles && { styleResponses: browser.guard.css.pins }),
               ...(result.withheldXHR && { xhrDigest: browser.guard.background.xhrDigest }),
               ...(result.withheldFetches && { fetchDigests: browser.guard.background.digests }) } : result);
       } catch {

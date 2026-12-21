@@ -1,4 +1,5 @@
 import { destination, documentBytes, publicAddress } from './public-guest.mjs';
+import { inlineStyleProblem, styleResponses } from './inline-styles.mjs';
 import { stylesheetPolicy } from './static-styles.mjs';
 import { operatorStyle } from './operator-style.mjs';
 import { legacyScript, scriptChecks } from './script-media.mjs';
@@ -56,6 +57,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* fetch */  const background = setupFetch(page, counts, requireScope, unsafeGuestAction);
 /* fetch */  page.on('console', msg => { if (msg.text() === 'a11yQuest:unhandled') outside('scriptError', 'script'); });
 /* styles */  const styles = stylesheetPolicy(page, stopped, requireScope);
+/* inline */  const css = styleResponses(requireScope, counts, styles);
 /* scripts */  const scripts = scriptChecks(requireScope, counts);
 /* scripts */  page.on('pageerror', () => outside('scriptError', 'script'));
 /* scripts */  page.on('requestfailed', request => { if (request.resourceType() === 'script') outside('scriptError', 'script'); });
@@ -118,6 +120,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* author */    diagnosePath(counts, requireScope, kind, url, null, () => {
     requireScope(!unsafeGuestAction(url.pathname), 'path', kind);
 /* author */    });
+/* inline */    const verifyStyle = kind === 'stylesheet' && css.request(url);
     if (!pins.has(url.hostname)) pins.set(url.hostname, destination(url.hostname));
     const addresses = await pins.get(url.hostname);
     stopped.throwIfAborted();
@@ -127,8 +130,14 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     return documentBytes(url, addresses[0], stopped, counts, async response => {
       const { headers, statusCode } = response;
       const type = headers['content-type'] ?? '';
+/* inline */      const inline = kind === 'stylesheet' && Object.hasOwn(headers, 'content-disposition');
 /* author */      let stage = 'headers';
 /* author */      try {
+/* inline */      if (inline) {
+/* inline */        const problem = inlineStyleProblem(response);
+/* author */        stage = problem ?? stage;
+/* inline */        requireScope(!problem, 'response', kind);
+/* inline */      } else
       requireScope(!headers.refresh && !headers['content-disposition'] && !headers['content-encoding'], 'response');
       if (initial && [301, 302, 307, 308].includes(statusCode)) {
 /* author */        stage = 'redirectTarget';
@@ -186,6 +195,11 @@ export async function protectInteractive(page, start, counts, signal, landing) {
           "script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; connect-src https: http: wss: ws:";
         safe['content-security-policy'] = [policy, headers['content-security-policy']].filter(Boolean).join(', ');
       }
+/* inline */      if (verifyStyle) {
+/* inline */        const body = Buffer.concat(parts);
+/* inline */        await verifyStyle(inline, type, body);
+/* inline */        return { body, headers: safe };
+/* inline */      }
       return { body: Buffer.concat(parts), headers: safe };
     });
   }
@@ -255,6 +269,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* scripts */      if (kind === 'document') scripts.document();
 /* scripts */      if (verifyScript) verifyScript(response);
 /* styles */      if (kind === 'document') styles.document(target.href, response.body);
+/* inline */      if (kind === 'document') css.document();
 /* dismiss */      if (native && kind === 'document' && native.documents++ >= native.from) {
 /* dismiss */        response.headers['content-security-policy'] += ", script-src 'none'; connect-src 'none'";
 /* dismiss */        native.ready = true;
@@ -297,10 +312,12 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* fetch */      background.confirm();
 /* scripts */      scripts.confirm();
 /* styles */      styles.confirm();
+/* inline */      css.confirm();
     },
 /* fetch */    background,
 /* scripts */    scripts,
 /* styles */    styles,
+/* inline */    css,
     stop,
   };
 }

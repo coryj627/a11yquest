@@ -107,3 +107,11 @@ With [#177](https://github.com/coryj627/a11yquest/issues/177), a separate automa
 One fresh guest exploration stopped during initial loading. The browser counted four requests and one blocked response in 623 ms. The [response diagnostic](specs/guest-permissions.md#guest-response-diagnostics) identified a stylesheet with an inline file handling instruction. The guard rejects every nonempty Content-Disposition. The first instruction remained unconfirmed and none of the five requested actions was verified. This explains the new stop. The earlier visit recorded only the general category.
 
 There was no retry, model transfer, save or replay of the original task. No conclusion follows about the controls or a site defect. [#179](https://github.com/coryj627/a11yquest/issues/179) tracks the stylesheet question. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open for the original human check.
+
+### Inline stylesheet retest
+
+With [#179](https://github.com/coryj627/a11yquest/issues/179), an automated Chrome 159 review at 320 CSS pixels with forced colors preserved the five original lines in order. Focus reached “Allow this guest journey?” Guidepup Virtual read all five names and the limit on the last action. Review made no site requests.
+
+One separate fresh guest visit stopped during initial loading. The browser counted four requests and one blocked stylesheet response in 550 ms of browser work. The inline directive was followed by a semicolon. This is enough to rule out [bare inline](specs/guest-permissions.md#inline-stylesheet-disposition). It does not identify a parameter, prove that one was valid or establish whether any of the controls would work. No requested action was verified. [#181](https://github.com/coryj627/a11yquest/issues/181) tracks the remaining question.
+
+There was no model transfer, retry, save or independent run of the public task. The controlled journeys and ZIPs are separate evidence. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original human check.

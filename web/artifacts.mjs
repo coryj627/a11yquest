@@ -142,6 +142,7 @@ export async function bundle(revision, attempts, exportLabel) {
         ? 'One blocked request was an XMLHttpRequest. Replay must block it again and verify the menu opening, link and destination. Other menu items may be missing.'
         : 'One blocked request was an XMLHttpRequest. Verify the same denial and which visible items remain. The starting list may be incomplete.'),
       plan.withheldStyles && 'This journey was verified without loading some stylesheets. Layout and available controls may differ from a normal visit. Replay must block the same files on the same pages and verify each action again.',
+      plan.inlineStyles && 'A site marked a stylesheet for display within the page. Replay verifies the same stylesheets, contents and file handling instructions on each affected page. Downloads stay blocked.',
       plan.stylePolicy === 2
         ? 'Replay checks same-site stylesheets with a version, theme or display setting against each reviewed page. A changed address, changed file or missing stylesheet stops the run. No operator settings file is needed.'
         : plan.styles && 'Only same-site stylesheets declared in a page may include a short version number. Replay checks their addresses and contents against the reviewed visit and stops on changes.',

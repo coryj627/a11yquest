@@ -34,7 +34,7 @@ async function declaredStyles(page, document, signal) {
       return Array.from(template.content.querySelectorAll('link[rel="stylesheet" i][href]:not([disabled])'),
         el => el.closest('noscript') ? '' : el.getAttribute('href'));
     }, new TextDecoder('utf-8', { fatal: true }).decode(document.body));
-    return new Set(links.filter(href => href.includes('?') && href.length <= 2048 &&
+    return new Set(links.filter(href => href.length <= 2048 &&
       !/[\s\\#%]/.test(href) && !/(?:^|\/)\.{1,2}\//.test(href))
       .map(href => URL.parse(href, document.url)?.href));
   } finally {
@@ -58,6 +58,13 @@ export function stylesheetPolicy(page, signal, requireScope) {
 /* rules */    listed,
 /* rules */    configure(entries) { inventory = entries; },
     expect(reviewed) { expected = reviewed; },
+/* inline */    async declared(input) {
+/* inline */      const doc = current;
+/* inline */      check(doc && !doc.sealed, 'styleSource');
+/* inline */      doc.links ??= declaredStyles(page, doc, signal);
+/* inline */      check((await doc.links).delete(input), 'styleSource');
+/* inline */      signal.throwIfAborted();
+/* inline */    },
     document(url, body) {
       check(!current || current.sealed);
       const files = {};
