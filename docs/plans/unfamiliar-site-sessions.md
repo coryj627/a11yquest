@@ -141,3 +141,13 @@ The first fresh guest visit counted 39 requests and one block in 908 ms of brows
 A separate manual comparison used a new guest after the other browser tests finished. It stopped at the same operation category in 852 ms, with the same request and acceptance counts. Neither visit reproduced the script source refusal. The counts alone cannot show that the same files were requested.
 
 The [controlled source checks](specs/guest-permissions.md#script-source-diagnostics) distinguish timing, a changed document, reuse and different kinds of original markup. The [earlier visit](#external-script-retest) recorded only the general script source refusal. It cannot establish whether the page added a script later or which check failed. No model transfer, save or replay of the public task. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original human check.
+
+### Guest operation retest
+
+With [#187](https://github.com/coryj627/a11yquest/issues/187), automated review in Chrome 159 at 320 CSS pixels with forced colors kept the five original lines in order. Focus reached “Allow this guest journey?” Guidepup Virtual read all five names and the restriction on the last action. Local review made no site requests.
+
+One fresh guest counted 39 requests and one block in 894 ms of browser work. Three stylesheet and 35 script responses passed the inline checks. During initial loading the guest received a stop message. Chromium independently reported that its content security policy blocked dynamic JavaScript evaluation. The guest stopped before the first instruction and verified none of the five requested actions.
+
+The [controlled checks](specs/guest-permissions.md#guest-operation-diagnostics) reproduced the same browser finding with both `eval()` and `new Function()`. A page can imitate a stop message. The public evidence does not establish which function was used, who produced the message, whether the page recovered or what caused the previous visits to stop. There was no AI transfer, retry, save or public replay.
+
+[#189](https://github.com/coryj627/a11yquest/issues/189) tracks whether recovery can be verified with dynamic evaluation still blocked. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original keyboard and VoiceOver check.

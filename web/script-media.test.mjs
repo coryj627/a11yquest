@@ -452,6 +452,8 @@ test('script source diagnostics separate declarations, address spelling, preload
     assert.throws(() => guard.confirm());
     assert.equal(counts.boundary, 'scriptSource', markup);
     assert.equal(counts.scriptSourceRule, evidence, markup);
+    assert.equal(counts.operationRule, undefined);
+    assert.equal(counts.operationPolicy, undefined);
     assert.equal(counts.resource, 'script');
     assert.equal(counts.responseRule, undefined);
     assert.equal(counts.blockedRequests, 1);

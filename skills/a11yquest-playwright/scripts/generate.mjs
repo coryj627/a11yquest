@@ -382,7 +382,11 @@ export function render(plan) {
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
-      let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))));
+      let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))))
+        .replace('stopOperation(event)', "outside('operation')")
+        .replace(/stopOperation\('[a-zA-Z]+'\)/g, 'outside()')
+        .replace(/checkOperation\('[a-zA-Z]+', /g, 'requireScope(');
+      assert(!/stopOperation|checkOperation|observePolicy/.test(guard));
       // Keep the approved bare-only runner byte-identical, including its narrower checks.
       let inlinePolicy = inline || scriptFile ? '\n' + embed('inline-disposition.mjs') : '';
       if (inline) inlinePolicy += embed('inline-styles.mjs');

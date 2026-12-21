@@ -815,6 +815,23 @@ function explore(draft, interpretation) {
           size: 'The site exceeded the download limit.', limit: 'The visit reached the request limit.',
           address: 'The site’s network addresses changed during the visit.',
         };
+        const operationReason = state.boundary === 'operation' && {
+          newPage: 'A new page opened outside the journey.',
+          download: 'The browser detected a download.',
+          dialog: 'A browser dialog opened, such as an alert.',
+          frameattached: 'The browser detected another frame inside the page.',
+          worker: 'The browser detected a background worker.',
+          socket: 'The browser blocked a request for a live connection.',
+          navigation: 'The browser detected unexpected navigation.',
+          incomplete: 'The browser did not receive the complete response.',
+          start: 'The browser could not verify a fresh start.',
+          landing: 'The starting page did not match the address approved for this journey.',
+          transition: 'The browser could not verify the move to the next page.',
+          arrival: 'The browser could not confirm arrival at the expected page.',
+          dialogSetup: 'The browser could not set up the requested dialog check.',
+          pageSignal: 'The guest received a stop message. The message alone cannot tell us which action triggered it.',
+          serviceWorkerSignal: 'A message reported a blocked service worker. The browser could not independently verify the message.',
+        }[state.operationRule];
         const scriptReason = state.boundary === 'scriptSource' && {
           disabled: 'Scripts are disabled for this step.',
           noDocument: 'The browser had no original page to check for this script.',
@@ -861,6 +878,16 @@ function explore(draft, interpretation) {
           work.append(el('p', 'The browser blocked a background request before sending it. ' + pathReason));
         } else if (state.resource === 'xhr') {
           work.append(el('p', 'The browser blocked a request for more data. It could not verify that the page would work without it.'));
+        } else if (operationReason) {
+          work.append(el('p', operationReason));
+          const blocked = state.operationRule === 'pageSignal' && {
+            eval: 'running text as code', wasm: 'running WebAssembly', inline: 'using inline code',
+            worker: 'loading a background worker', connection: 'connecting to a data source',
+            script: 'loading a script', stylesheet: 'loading a stylesheet', base: 'changing the base address',
+            frame: 'loading an embedded page', form: 'submitting a form', object: 'loading embedded content',
+            manifest: 'loading an app manifest',
+          }[state.operationPolicy];
+          if (blocked) work.append(el('p', 'The browser also reported that a security rule blocked ' + blocked + '.'));
         } else if (rules[state.boundary]) {
           const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page', fetch: responseReason && 'Menu response' }[state.resource];
           work.append(el('p', (what ? what + ' blocked. ' : '') + (scriptReason || responseReason || pathReason || rules[state.boundary])));

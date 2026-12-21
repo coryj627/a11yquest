@@ -81,6 +81,29 @@ A nonempty `Content-Disposition` stops the guest except for [verified stylesheet
 - After an interrupted guest writes temporary storage, verify a new guest starts empty and can save the controlled journey. The ZIP must independently verify the full route and reject a refused status, redirect, newly introduced inline disposition or changed media type. Diagnostics remain outside the handoff, script, ZIP and run result.
 - Compare earlier runner bytes and reopen previous approvals. Retain both the original interruption and the separate diagnostic visit.
 
+### Guest operation diagnostics
+
+[Issue #187](https://github.com/coryj627/a11yquest/issues/187) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) · [Chromium evidence](../../../skills/a11yquest-playwright/scripts/operation-diagnostic.mjs)
+
+**Decision.** Explain the first operation that stopped the guest. A reason cannot authorize a request, script or action. The guest closes as before, spends its one visit decision and leaves the first unverified instruction visible. A later event cannot replace the first stop, including a [script source refusal](#script-source-diagnostics).
+
+| Evidence | What the receipt can say |
+|---|---|
+| Playwright event or route | A new page, download, browser dialog, attached frame, worker, unexpected navigation or WebSocket triggered the guard. |
+| Host check | A response was incomplete, the guest could not start in the expected state, the landing address changed, a transition or arrival failed its check, or the dialog restriction could not be set up. |
+| Console message | A stop message or a service worker warning reached the guard. Page code can imitate either message. Neither identifies the cause on its own. |
+| Chromium policy evidence | When a stop message arrives, report a separate enforced policy refusal if Chromium has already supplied one. The refusal proves that an operation was blocked. It cannot identify the author of the message or prove the two events share a cause. |
+
+The private receipt uses a fixed `operationRule` and an optional `operationPolicy`. The host observes the existing guest through Playwright’s Chromium session and `Audits.issueAdded`. Keep only the first recognized enforced policy kind in the current observation. Ignore report-only events and exclusions from the existing guard. Clear the observation on navigation and after confirmation. If audits are unavailable, retain the original stop with no policy claim. Never save raw audit events, console text, file details, code or addresses in the diagnostic.
+
+The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) restores the original guard calls for standalone replay. The ZIP has no audit dependency. Each run verifies the journey and enforces the same restrictions independently. A caught error or a plausible control provides no permission to proceed. [#189](https://github.com/coryj627/a11yquest/issues/189) tracks the separate recovery evaluation.
+
+**Verification.** With cached dependencies run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='operation diagnostics|active operations|script source diagnostics' web/interactive.test.mjs web/browser.test.mjs web/script-media.test.mjs`.
+
+- [Controlled guests](../../../web/interactive.test.mjs) distinguish browser events, incomplete responses, navigation checks, simulated messages and enforced policy refusals. Both `eval()` and `new Function()` produced the same refusal. A forged event and a guest without browser audits produced no policy claim.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguish an unverified message from browser evidence and identify the first unconfirmed instruction. A fresh guest starts with empty storage. Its independent ZIP completes the original fixture and stops on added dynamic evaluation, a frame, a window request or a socket.
+- Compare runner bytes and reopen earlier approvals. Keep [the public retest](../unfamiliar-site-sessions.md#guest-operation-retest) separate from synthetic and participant evidence.
+
 ### Inline stylesheet disposition
 
 [#179](https://github.com/coryj627/a11yquest/issues/179) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Response checks](../../../skills/a11yquest-playwright/scripts/inline-styles.mjs) · [Guest and replay tests](../../../web/interactive.test.mjs)

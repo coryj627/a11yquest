@@ -2447,3 +2447,123 @@ test('inline script on the first page cannot enable scripts on a later native di
   simulateDocuments(changed.cwd, net.body, net.article, false, {}, net.scripts);
   await assert.rejects(replayExtraction(changed.cwd), { code: 1, stdout: /^indeterminate / });
 });
+
+test('guest operation diagnostics distinguish observed events, page signals and browser policy evidence', async t => {
+  const { net, explore, root } = setup(t);
+  for (const [rule, trigger, policy] of [
+    ['frameattached', "document.body.append(document.createElement('iframe'))"],
+    ['socket', "new WebSocket('wss://other.example.org/private-marker')"],
+    ['navigation', "location.hash='private-marker'"],
+    ['pageSignal', "window.open('/private-marker')"],
+    ['pageSignal', 'document.forms[0].requestSubmit()'],
+    ['pageSignal', "console.warn('a11yQuest:scope-stop')"],
+    ['serviceWorkerSignal', "console.warn('Service Worker registration blocked by Playwright')"],
+    ['pageSignal', "dispatchEvent(new SecurityPolicyViolationEvent('securitypolicyviolation',{effectiveDirective:'worker-src'}))"],
+    ['pageSignal', "try{eval('1')}catch{}", 'eval'],
+    ['pageSignal', "try{new Function('return 1')()}catch{}", 'eval'],
+    ['pageSignal', "try{new Worker('/private-marker.js')}catch{}", 'worker'],
+    ['pageSignal', "fetch('data:text/plain,private-marker').catch(()=>{})", 'connection'],
+    ['pageSignal', "document.head.append(Object.assign(document.createElement('base'),{href:'/private-marker'}))", 'base'],
+  ]) {
+    net.body = '<form></form><script>' + trigger + '</script>' + body;
+    const result = await explore();
+    assert.equal(result.boundary, 'operation', trigger);
+    assert.equal(result.operationRule, rule, trigger);
+    assert.equal(result.operationPolicy, policy, trigger);
+    assert.equal(result.blockedRequests, 1);
+    assert.deepEqual(net.requests.splice(0), ['/']);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.doesNotMatch(JSON.stringify(result), /private-marker|scope-stop|Service Worker registration/);
+  }
+  for (const name of readdirSync(root, { recursive: true }).filter(p => p.endsWith('.json'))) {
+    assert.doesNotMatch(readFileSync(join(root, name), 'utf8'), /private-marker|scope-stop|Service Worker registration/);
+  }
+});
+
+test('guest operation diagnostics keep an incomplete response and navigation state separate', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const rule of ['incomplete', 'start', 'landing', 'arrival', 'transition', 'dialogSetup']) {
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts, undefined, rule === 'landing' ? start + 'other' : undefined);
+    net.complete = rule !== 'incomplete';
+    if (rule === 'incomplete' || rule === 'landing') await assert.rejects(guard.begin());
+    if (rule === 'start') { await guard.begin(); await assert.rejects(guard.begin()); }
+    if (rule === 'arrival') assert.throws(() => guard.confirm());
+    if (rule === 'transition') assert.throws(() => guard.arm(start));
+    if (rule === 'dialogSetup') assert.throws(() => guard.forDialog(-1));
+    assert.equal(counts.boundary, 'operation');
+    assert.equal(counts.operationRule, rule);
+    assert.equal(counts.blockedRequests, 1);
+    assert.equal(counts.operationPolicy, undefined);
+    await page.close();
+  }
+  assert.deepEqual(net.requests, ['/', '/', '/']);
+});
+
+test('guest operation diagnostics preserve the first stop even without audits', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+  t.mock.method(page.context(), 'newCDPSession', async () => { throw new Error('unavailable'); });
+  net.body = '<script>try{eval("1")}catch{}</script>' + body;
+  const counts = { blockedRequests: 0 };
+  const guard = await protectInteractive(page, start, counts);
+  const closed = page.waitForEvent('close', { timeout: 5000 });
+  await page.goto(await guard.begin()).catch(() => {});
+  await closed;
+  page.emit('worker');
+  assert.throws(() => guard.confirm());
+  assert.equal(counts.operationRule, 'pageSignal');
+  assert.equal(counts.operationPolicy, undefined);
+  assert.equal(counts.blockedRequests, 1);
+  assert.deepEqual(net.requests, ['/']);
+});
+
+test('guest operation diagnostics stay local across a fresh grant and independent ZIP replay', async t => {
+  const { net, app, root, preview, allow, explore } = setup(t);
+  const label = 'Follow Read article';
+  const page = '<a href="/article">Read article</a>' +
+    '<script>if(localStorage.length||sessionStorage.length||document.cookie)document.querySelector("a").remove();' +
+    'localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes"</script>';
+  const changed = [
+    '<script>try{eval("1")}catch{}</script>',
+    '<iframe></iframe>',
+    '<script>window.open("/private-marker")</script>',
+    '<script>new WebSocket("wss://other.example.org/private-marker")</script>',
+  ];
+  net.body = page + changed[0];
+  net.article = '<h1>Read article</h1>';
+  const visit = await preview(label);
+  const denied = await allow(visit);
+  assert.equal(denied.operationPolicy, 'eval');
+  assert.equal(denied.approve, undefined);
+  await assert.rejects(allow(visit));
+  assert.deepEqual(net.requests.splice(0), ['/']);
+  assert.deepEqual((await app('home')).saved, []);
+  net.body = page;
+  const result = await explore(label);
+  assert.equal(result.status, 'complete');
+  assert.deepEqual(net.requests, ['/', '/article']);
+  const saved = await app('approve', { token: result.approve });
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  const absent = /operationRule|operationPolicy|observePolicy|operation-diagnostic|stopOperation|checkOperation|Audits\.enable|private-marker/;
+  assert.doesNotMatch(JSON.stringify([result, fresh.handoff(saved.key)]), absent);
+  async function replay(extra = '') {
+    const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));
+    assert.doesNotMatch(contents.toString(), absent);
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), absent);
+    simulateDocuments(cwd, page + extra, net.article);
+    return replayExtraction(cwd);
+  }
+  const log = await replay();
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.modelCalls, 0);
+  assert.doesNotMatch(JSON.stringify(log), absent);
+  for (const extra of changed) await assert.rejects(replay(extra), { code: 1, stdout: /^indeterminate / });
+});
