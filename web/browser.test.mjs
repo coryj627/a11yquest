@@ -1213,8 +1213,18 @@ test('keyboard and Virtual explain inline script verification without exposing f
   await press('Allow guest journey');
   await heading('Exploration stopped');
   const stop = await read('Start a new journey');
-  assert.match(stop, /original page listed this script/);
+  assert.match(stop, /no matching script entry on the original page[\s\S]*sent the request and stopped before using the response/);
+  assert.match(stop, /First unconfirmed instruction[\s\S]*Coastal/);
   assert.doesNotMatch(stop, /hidden-marker|scriptSource/);
+  // Keep the load-blocking request. A preload alone can outlive the load event.
+  net.body = '<link rel="preload" as="script" href="' + path + '">' + net.body;
+  await press('Edit brief');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const early = await read('Start a new journey');
+  assert.match(early, /early loading without a matching instruction to run it[\s\S]*First unconfirmed instruction[\s\S]*Coastal/);
+  assert.doesNotMatch(early, /hidden-marker|scriptSource|preload/);
   net.body = '<script defer src="' + path + '"></script>' + label;
   await press('Edit brief');
   await press('Review new site');
@@ -1228,5 +1238,5 @@ test('keyboard and Virtual explain inline script verification without exposing f
   await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   assert.match(await read('Allow one run'), /same external scripts/);
-  assert.deepEqual(net.requests, ['/', path, '/', path]);
+  assert.deepEqual(net.requests, ['/', path, '/', path, '/', path]);
 });

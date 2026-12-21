@@ -46,6 +46,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       counts.blockedRequests++;
       counts.boundary = category;
 /* author */      if (category === 'path') counts.pathRule ??= 'publicAddress';
+/* author */      if (category === 'scriptSource' && native?.ready) counts.scriptSourceRule = 'disabled';
       if (resource) counts.resource = resource;
     }
     stop();
@@ -59,6 +60,9 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* fetch */  const background = setupFetch(page, counts, requireScope, unsafeGuestAction);
 /* fetch */  page.on('console', msg => { if (msg.text() === 'a11yQuest:unhandled') outside('scriptError', 'script'); });
 /* styles */  const styles = stylesheetPolicy(page, stopped, requireScope);
+/* author */  styles.onScriptStop = rule => {
+/* author */    if (counts.boundary === 'scriptSource') counts.scriptSourceRule ??= rule;
+/* author */  };
 /* inline */  const css = styleResponses(requireScope, counts, styles);
 /* scripts */  const scripts = scriptChecks(requireScope, counts);
 /* scripts */  page.on('pageerror', () => outside('scriptError', 'script'));

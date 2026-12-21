@@ -131,3 +131,11 @@ With [#183](https://github.com/coryj627/a11yquest/issues/183), automated review 
 One fresh guest visit counted 40 requests and one block in 947 ms of browser work. Three stylesheet responses and 34 external script responses passed the inline disposition checks. The guest could not confirm the source of another script during initial loading and stopped before delivering it. None of the five actions was verified.
 
 The source check alone cannot tell whether the original markup lacked an eligible declaration, the page added a script later or the timing of the check mattered. [#185](https://github.com/coryj627/a11yquest/issues/185) tracks that distinction. The [controlled script and replay checks](specs/guest-permissions.md#inline-disposition-on-external-scripts) establish no public completion. There was no retry, model transfer, save or replay of the public task. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the full human check.
+
+### Script source retest
+
+With [#185](https://github.com/coryj627/a11yquest/issues/185), automated review in Chrome 159 at 320 CSS pixels with forced colors preserved all five lines in order. Focus reached “Allow this guest journey?” Guidepup Virtual read all five names and the limit on the last action. Review made no site requests.
+
+The first fresh guest visit counted 39 requests and one block in 908 ms of browser work. Three stylesheet and 35 script responses passed the inline checks. A general browser operation stopped initial loading. The guest verified none of the five requested actions. [#187](https://github.com/coryj627/a11yquest/issues/187) tracks which check fired. This category covers several operations and does not identify the cause.
+
+The [controlled source checks](specs/guest-permissions.md#script-source-diagnostics) distinguish timing, a changed document, reuse and different kinds of original markup. The [earlier visit](#external-script-retest) recorded only the general script source refusal. It cannot establish whether the page added a script later or which check failed. No model transfer, save or replay of the public task. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original human check.
