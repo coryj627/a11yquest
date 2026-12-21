@@ -38,7 +38,7 @@ export function transport(mock) {
       const script = state.scripts?.[options.path];
       const document = options.path === '/article' ? state.article ?? '<h1>Article</h1>' : state.body;
       const res = Readable.from([Buffer.from(script?.body ?? css ?? document)]);
-      res.complete = true;
+      res.complete = state.complete ?? true;
       res.statusCode = script?.status ?? state.status;
       res.headers = { 'content-type': css === undefined ? 'text/html' : 'text/css', ...state.headers, ...script?.headers };
       if (script?.distinct) res.headersDistinct = { 'content-type': script.distinct };

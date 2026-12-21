@@ -1240,3 +1240,28 @@ test('keyboard and Virtual explain inline script verification without exposing f
   assert.match(await read('Allow one run'), /same external scripts/);
   assert.deepEqual(net.requests, ['/', path, '/', path, '/', path]);
 });
+
+test('keyboard and Virtual separate an unverified page stop from browser operation diagnostics', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  await input.fill(start);
+  await brief.fill('Follow Read article');
+  for (const [index, trigger] of [
+    "console.warn('a11yQuest:scope-stop')",
+    "try{eval('1')}catch{}",
+    "document.body.append(document.createElement('iframe'))",
+  ].entries()) {
+    net.body = '<a href="/article">Read article</a><script>' + trigger + '</script>';
+    if (index) await press('Edit brief');
+    await press('Review new site');
+    await press('Allow guest journey');
+    await heading('Exploration stopped');
+    const speech = await read('Start a new journey');
+    assert.match(speech, /First unconfirmed instruction[\s\S]*Read article/);
+    assert.doesNotMatch(speech, /scope-stop|operationRule|a11yQuest:|frameattached|pageSignal/);
+    if (index === 2) assert.match(speech, /another frame inside the page/);
+    else assert.match(speech, /message alone cannot tell us/);
+    assert.equal(speech.includes('security rule blocked running text as code'), index === 1);
+    assert.deepEqual(net.requests.splice(0), ['/']);
+  }
+});

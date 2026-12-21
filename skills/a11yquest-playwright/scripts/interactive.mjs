@@ -8,6 +8,7 @@ import { legacyScript, scriptChecks } from './script-media.mjs';
 import { publicMenuHeaders } from './menu-links.mjs';
 import { setupFetch } from './setup-fetch.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
+import { observePolicy } from './operation-diagnostic.mjs';
 import { diagnoseResponse } from './response-diagnostic.mjs';
 import { consequential } from './consequential.mjs';
 
@@ -70,19 +71,32 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   signal?.throwIfAborted();
   signal?.addEventListener('abort', stop, { once: true });
   page.once('close', stop);
-  context.on('page', other => { if (other !== page) outside(); });
-  for (const event of ['download', 'dialog', 'frameattached', 'worker']) page.once(event, () => outside('operation'));
+/* author */  const evidence = {};
+/* author */  function stopOperation(rule) {
+/* author */    if (!stopped.aborted) {
+/* author */      counts.operationRule = rule;
+/* author */      if (rule === 'pageSignal' && evidence.policy) counts.operationPolicy = evidence.policy;
+/* author */    }
+/* author */    outside();
+/* author */  }
+/* author */  function checkOperation(rule, ok) {
+/* author */    if (!ok && !stopped.aborted) counts.operationRule = rule;
+/* author */    requireScope(ok);
+/* author */  }
+  context.on('page', other => { if (other !== page) stopOperation('newPage'); });
+  for (const event of ['download', 'dialog', 'frameattached', 'worker']) page.once(event, () => stopOperation(event));
   page.on('framenavigated', frame => {
-    if (frame !== page.mainFrame() || frame.url() !== expected) outside();
+/* author */    evidence.policy = undefined;
+    if (frame !== page.mainFrame() || frame.url() !== expected) stopOperation('navigation');
 /* passive */    // Keep the old page sealed while its approved successor is in flight.
 /* passive */    else if (!pending && sealedDocument !== expected) sealedDocument = undefined;
   });
   // The CSP sandbox also denies forms, popups, child frames and workers.
   // Observe denied active operations even when Chromium raises no request.
-  page.on('console', msg => { if (msg.text() === 'a11yQuest:scope-stop') outside(); });
+  page.on('console', msg => { if (msg.text() === 'a11yQuest:scope-stop') stopOperation('pageSignal'); });
 /* storage */  // The pinned Playwright version blocks registration before a request or worker event.
 /* storage */  page.on('console', msg => {
-/* storage */    if (msg.type() === 'warning' && msg.text() === 'Service Worker registration blocked by Playwright') outside();
+/* storage */    if (msg.type() === 'warning' && msg.text() === 'Service Worker registration blocked by Playwright') stopOperation('serviceWorkerSignal');
 /* storage */  });
   await context.addInitScript(() => {
     const block = () => console.warn('a11yQuest:scope-stop');
@@ -118,7 +132,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     window.open = () => { block(); return null; };
   });
   await context.setOffline(true);
-  await context.routeWebSocket('**/*', socket => { outside(); return socket.close().catch(() => {}); });
+  await context.routeWebSocket('**/*', socket => { stopOperation('socket'); return socket.close().catch(() => {}); });
+/* author */  await observePolicy(page, evidence);
 
   async function read(url, kind, initial = false) {
     stopped.throwIfAborted();
@@ -193,7 +208,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         requireScope(size <= 2 * 1024 * 1024 && bytes <= 12 * 1024 * 1024, 'size');
         parts.push(chunk);
       }
-      requireScope(response.complete);
+      checkOperation('incomplete', response.complete);
       const safe = { 'content-type': type, 'x-content-type-options': 'nosniff',
         'x-dns-prefetch-control': 'off', 'referrer-policy': 'no-referrer' };
       if (kind === 'document') {
@@ -291,17 +306,17 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   });
   return {
 /* dismiss */    forDialog(from) {
-/* dismiss */      requireScope(!expected && !native && Number.isInteger(from) && from >= 0);
+/* dismiss */      checkOperation('dialogSetup', !expected && !native && Number.isInteger(from) && from >= 0);
 /* dismiss */      native = { from, documents: 0 };
 /* dismiss */      nativeDialogs.set(page, native);
 /* dismiss */    },
     async begin() {
       stopped.throwIfAborted();
-      requireScope(!expected && page.url() === 'about:blank');
+      checkOperation('start', !expected && page.url() === 'about:blank');
       const address = publicAddress(start);
       first = await read(address, 'document', true);
       const target = first.redirect ?? address;
-      requireScope(!landing || landing === target.href);
+      checkOperation('landing', !landing || landing === target.href);
       if (first.redirect) first = await read(target, 'document');
       origin = target.origin;
       pending = expected = target.href;
@@ -314,17 +329,18 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     arm(address) {
       stopped.throwIfAborted();
       const target = publicAddress(address);
-      requireScope(!pending && page.url() === expected && target.origin === origin && target.href !== expected);
+      checkOperation('transition', !pending && page.url() === expected && target.origin === origin && target.href !== expected);
 /* inventory */      background.menu?.beforeNavigation(target.href);
       pending = expected = target.href;
     },
     confirm() {
       stopped.throwIfAborted();
-      requireScope(!pending && expected && page.url() === expected);
+      checkOperation('arrival', !pending && expected && page.url() === expected);
 /* fetch */      background.confirm();
 /* scripts */      scripts.confirm();
 /* styles */      styles.confirm();
 /* inline */      css.confirm();
+/* author */      evidence.policy = undefined;
     },
 /* fetch */    background,
 /* scripts */    scripts,
