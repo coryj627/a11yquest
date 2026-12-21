@@ -30,6 +30,7 @@ export async function observePolicy(page, evidence) {
     const session = await page.context().newCDPSession(page);
     session.on('Audits.issueAdded', ({ issue }) => { evidence.policy ??= policyKind(issue); });
     await session.send('Audits.enable');
+    return session;
   } catch {
     // The original guard works even when browser audits are unavailable.
   }

@@ -251,6 +251,13 @@ export function render(plan) {
   const interactive = plan.guestPolicy === 2;
   const scripts = Object.hasOwn(plan, 'scripts');
   const storage = Object.hasOwn(plan, 'storagePolicy');
+  const recovery = Object.hasOwn(plan, 'evaluationDigest');
+  if (recovery) {
+    const first = plan.steps[0];
+    assert(interactive && storage && scripts && first.navigation?.area === 'header' &&
+      first.control.role === 'link' && first.input === 'click' && first.check === 'destination' &&
+      typeof plan.evaluationDigest === 'string' && /^[a-f0-9]{64}$/.test(plan.evaluationDigest));
+  }
   if (storage) assert(interactive && scripts && plan.storagePolicy === 1);
   const styles = Object.hasOwn(plan, 'styles');
   const rules = Object.hasOwn(plan, 'stylePolicy');
@@ -342,6 +349,7 @@ export function render(plan) {
   }
   // Earlier approvals are bound to exact bytes. Only include the resource
   // policies present when the journey was reviewed.
+  const withRecovery = source => source.replace(/^\/\* denial \*\/([^\n]*\n)/gm, (_, line) => recovery ? line : '');
   const withInline = source => source.replace(/^\/\* inline \*\/([^\n]*\n)/gm, (_, line) => inline ? line : '');
   const withData = source => source.replace(/^\/\* data \*\/([^\n]*\n)/gm, (_, line) => data ? line : '');
   const withWait = source => source.replace(/^\/\* wait \*\/([^\n]*\n)/gm, (_, line) => wait ? line : '');
@@ -382,10 +390,12 @@ export function render(plan) {
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
-      let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))))
+      let guard = withRecovery(withPassive(withFetch(withStorage(embed('interactive.mjs')))))
         .replace('stopOperation(event)', "outside('operation')")
         .replace(/stopOperation\('[a-zA-Z]+'\)/g, 'outside()')
         .replace(/checkOperation\('[a-zA-Z]+', /g, 'requireScope(');
+      if (recovery) guard = embed('blocked-evaluation.mjs') + '\n' + guard;
+      else guard = guard.replace("() => warn('a11yQuest:scope-stop')", "() => console.warn('a11yQuest:scope-stop')");
       assert(!/stopOperation|checkOperation|observePolicy/.test(guard));
       // Keep the approved bare-only runner byte-identical, including its narrower checks.
       let inlinePolicy = inline || scriptFile ? '\n' + embed('inline-disposition.mjs') : '';
@@ -505,7 +515,7 @@ export function render(plan) {
     network += '\n' + withSections([discoveredTarget, prepareAction, verifyDiscovered].join('\n'));
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
-  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(withDismiss(withInline(template))))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
+  return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(withDismiss(withInline(withRecovery(template)))))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
     (scope === 'interactive') === interactive ? line : '')
     .replace(/^\/\* menu \*\/([^\n]*\n)/gm, (_, line) => menu ? line : '')
     .replace(/^\/\* filter \*\/([^\n]*\n)/gm, (_, line) => filters ? line : '')
