@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { mkdtempDisposableSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +8,7 @@ import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
+import { observeScriptRequests } from '../skills/a11yquest-playwright/scripts/script-initiator.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { stylesheetPolicy } from '../skills/a11yquest-playwright/scripts/static-styles.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
@@ -311,6 +314,7 @@ test('inline script stops on ambiguous fields, execution errors, undeclared sour
     const denied = await explore();
     assert.equal(denied.boundary, 'response');
     assert.equal(denied.resource, 'script');
+    assert.equal(denied.scriptInitiator, undefined);
     assert.equal(denied.approve, undefined);
     assert.deepEqual(denied.confirmed, []);
     assert.deepEqual(net.requests.splice(0), ['/', asset]);
@@ -474,6 +478,7 @@ test('script source diagnostics preserve one-use grants, fresh isolation and ind
   const visit = await preview();
   const denied = await allow(visit);
   assert.equal(denied.scriptSourceRule, 'missing');
+  assert.equal(denied.scriptInitiator, 'documentScript');
   assert.equal(denied.approve, undefined);
   assert.deepEqual(denied.confirmed, []);
   await assert.rejects(allow(visit));
@@ -491,7 +496,8 @@ test('script source diagnostics preserve one-use grants, fresh isolation and ind
   const saved = await app('approve', { token: result.approve });
   const fresh = workspace(root);
   t.after(fresh.close);
-  const absent = /scriptSourceRule|diagnoseScriptSource|script-source-diagnostic|scriptHints|addressSpelling|swallow\.js|synthetic-marker/;
+  assert.equal(result.scriptInitiator, undefined);
+  const absent = /scriptInitiator|observeScriptRequests|Debugger\.scriptParsed|scriptSourceRule|diagnoseScriptSource|script-source-diagnostic|scriptHints|addressSpelling|swallow\.js|synthetic-marker/;
   assert.doesNotMatch(JSON.stringify(fresh.handoff(saved.key)), absent);
   async function replay(body) {
     const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));
@@ -535,4 +541,112 @@ test('script source diagnostics separate consumption, timing and a replaced docu
   await assert.rejects(replaced);
   await check();
   assert.deepEqual(reasons, ['noDocument', 'consumed', 'late', 'sealedDuringCheck', 'documentChanged']);
+});
+
+test('script initiator distinguishes parser, preload, import and matching code without delivering the refused file', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const source = '/parent.js';
+  const external = '<script src="' + source + '"></script>';
+  const insert = insertScript.slice(8, -9);
+  const load = 'import("' + asset + '")';
+  for (const [expected, markup, parent] of [
+    ['parser', tag.replace('defer', 'language="javascript"')],
+    ['preload', preload],
+    ['preload', preload.replace('rel="preload" as="script"', 'rel="modulepreload"')],
+    ['documentScript', '\n' + insertScript],
+    ['documentScript', '<meta charset="utf-8"><script>\n/* Evening ☁ */\n' + insert + '\n</script>'],
+    ['unknown', '<meta charset="windows-1252"><script>\n/* Evening ☁ */\n' + insert + '\n</script>'],
+    ['externalScript', external, insert],
+    ['externalScript', external, 'debugger;setTimeout(()=>{' + insert + '},0)'],
+    ['externalScript', external, load],
+    ['module', external.replace('<script ', '<script type="module" '), 'import "' + asset + '";'],
+    ['module', '<script type="module">import "' + asset + '";</script>'],
+    ['unknown', external, insert + '\n//# sourceURL=' + start + 'parent.js'],
+  ]) {
+    net.body = label + markup;
+    net.scripts = { [asset]: marked(), [source]: marked('inline', 'text/javascript', parent) };
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    const delivered = [];
+    page.on('response', r => delivered.push(new URL(r.url()).pathname));
+    const closed = page.waitForEvent('close', { timeout: 5000 });
+    await page.goto(await guard.begin()).catch(() => {});
+    await closed;
+    assert.throws(() => guard.confirm());
+    assert.equal(counts.boundary, 'scriptSource');
+    assert.equal(counts.scriptInitiator, expected, markup);
+    assert.equal(counts.blockedRequests, 1);
+    assert.deepEqual(delivered, parent ? ['/', source] : ['/']);
+    assert.deepEqual(net.requests.splice(0), [...delivered, asset]);
+    assert.doesNotMatch(JSON.stringify(counts), /parent|swallow|synthetic-marker|scriptId|columnNumber|https:/);
+  }
+});
+
+test('script initiator gives no attribution on conflicting, incomplete, repeated or stale evidence', async () => {
+  const target = new URL(asset, start).href;
+  const source = start + 'source.js';
+  async function trial(change) {
+    const session = new EventEmitter();
+    session.send = async () => {};
+    const observer = await observeScriptRequests(session);
+    const context = { loaderId: 'one', frameId: 'main', documentURL: start };
+    function request(type, url, requestId, extra) {
+      session.emit('Network.requestWillBeSent', { ...context, type, requestId, request: { url, method: 'GET' }, ...extra });
+    }
+    function supply(type, url, requestId, body) {
+      request(type, url, requestId);
+      if (change !== 'noDelivery' || type === 'Document') observer.delivering(url, Buffer.from(body));
+      if (change !== 'noResponse' || type === 'Document') session.emit('Network.responseReceived',
+        { ...context, type, requestId, response: { url, status: 200, fromDiskCache: change === 'cache' } });
+    }
+    supply('Document', start, 'doc', tag);
+    supply('Script', source, 'outer', 'sample');
+    const frame = { scriptId: '7', url: source };
+    const parsed = { ...frame, hash: hash('sha256', change === 'bytes' ? 'different' : 'sample'),
+      executionContextAuxData: { frameId: 'main', isDefault: change !== 'isolated' },
+      scriptLanguage: 'JavaScript', hasSourceURL: change === 'alias' };
+    if (change !== 'noParse') session.emit('Debugger.scriptParsed', parsed);
+    if (change === 'duplicateSource') request('Script', source, 'another');
+    if (change === 'nextDocument') supply('Document', start, 'next', tag);
+    if (change === 'wrongId') frame.scriptId = '8';
+    if (change === 'wrongAddress') frame.url = start + 'other.js';
+    const initiator = { type: 'script', stack: { callFrames: [frame] } };
+    if (change === 'conflict') initiator.url = source;
+    const extra = { initiator };
+    if (change === 'redirect') extra.redirectResponse = { status: 302 };
+    if (change === 'otherLoader') extra.loaderId = 'two';
+    if (change === 'otherFrame') extra.frameId = 'child';
+    if (change === 'missing') delete extra.initiator;
+    request('Script', target, 'inner', extra);
+    if (change === 'duplicateTarget') request('Script', target, 'other', extra);
+    if (change === 'sealed') observer.clear();
+    return observer.explain(target);
+  }
+  assert.equal(await trial(), 'externalScript');
+  for (const change of ['noDelivery', 'noResponse', 'bytes', 'isolated', 'alias', 'noParse', 'duplicateSource',
+    'nextDocument', 'wrongId', 'wrongAddress', 'conflict', 'redirect', 'otherLoader', 'otherFrame', 'missing',
+    'duplicateTarget', 'cache', 'sealed']) assert.equal(await trial(change), 'unknown', change);
+});
+
+test('script initiator remains unknown without browser evidence, and never replaces the source refusal', async t => {
+  const net = transport(t.mock);
+  net.body = '<script>console.log("externalScript")</script>' + insertScript;
+  net.scripts = { [asset]: marked() };
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+  t.mock.method(page.context(), 'newCDPSession', async () => { throw new Error('unavailable'); });
+  const counts = { blockedRequests: 0 };
+  const guard = await protectInteractive(page, start, counts);
+  const closed = page.waitForEvent('close', { timeout: 5000 });
+  await page.goto(await guard.begin()).catch(() => {});
+  await closed;
+  assert.throws(() => guard.confirm());
+  assert.equal(counts.boundary, 'scriptSource');
+  assert.equal(counts.scriptSourceRule, 'missing');
+  assert.equal(counts.scriptInitiator, 'unknown');
+  assert.deepEqual(net.requests, ['/', asset]);
 });

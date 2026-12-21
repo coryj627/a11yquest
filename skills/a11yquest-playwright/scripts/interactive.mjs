@@ -9,6 +9,7 @@ import { publicMenuHeaders } from './menu-links.mjs';
 import { setupFetch } from './setup-fetch.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
 import { blockedEvaluation } from './blocked-evaluation.mjs';
+import { observeScriptRequests } from './script-initiator.mjs';
 import { observePolicy } from './operation-diagnostic.mjs';
 import { diagnoseResponse } from './response-diagnostic.mjs';
 import { consequential } from './consequential.mjs';
@@ -62,8 +63,12 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* fetch */  const background = setupFetch(page, counts, requireScope, unsafeGuestAction);
 /* fetch */  page.on('console', msg => { if (msg.text() === 'a11yQuest:unhandled') outside('scriptError', 'script'); });
 /* styles */  const styles = stylesheetPolicy(page, stopped, requireScope);
-/* author */  styles.onScriptStop = rule => {
-/* author */    if (counts.boundary === 'scriptSource') counts.scriptSourceRule ??= rule;
+/* author */  styles.onScriptStop = (rule, url) => {
+/* author */    if (counts.boundary !== 'scriptSource' || counts.scriptSourceRule) return;
+/* author */    counts.scriptSourceRule = rule;
+/* author */    if (['missing', 'ineligible', 'preload', 'addressSpelling'].includes(rule)) {
+/* author */      counts.scriptInitiator = initiators?.explain(url) ?? 'unknown';
+/* author */    }
 /* author */  };
 /* inline */  const css = styleResponses(requireScope, counts, styles);
 /* scripts */  const scripts = scriptChecks(requireScope, counts);
@@ -145,6 +150,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   await context.setOffline(true);
   await context.routeWebSocket('**/*', socket => { stopOperation('socket'); return socket.close().catch(() => {}); });
 /* author */  auditSession = await observePolicy(page, evidence);
+/* author */  const initiators = await observeScriptRequests(auditSession);
+/* author */  page.once('close', () => initiators?.clear());
 
   async function read(url, kind, initial = false) {
     stopped.throwIfAborted();
@@ -313,6 +320,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* dismiss */        native.ready = true;
 /* dismiss */      }
 /* denial */      if (evaluation && (kind === 'document' || kind === 'script')) evaluation.source(target.href, response.body);
+/* author */      if (kind === 'document' || kind === 'script') initiators?.delivering(target.href, response.body);
       await route.fulfill({ status: 200, ...response });
     } catch { outside('unverified', resource); }
   });
@@ -366,6 +374,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* scripts */      scripts.confirm();
 /* styles */      styles.confirm();
 /* inline */      css.confirm();
+/* author */      initiators?.clear();
 /* author */      evidence.policy = undefined;
     },
 /* fetch */    background,

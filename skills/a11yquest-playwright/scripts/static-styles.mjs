@@ -102,7 +102,7 @@ export function stylesheetPolicy(page, signal, requireScope) {
 /* author */      try {
 /* scriptFile */      requireScope(doc === current && !doc.sealed && doc.scripts.delete(input), 'scriptSource', 'script');
 /* author */      } catch (error) {
-/* author */        this.onScriptStop?.(diagnoseScriptSource(doc, current, input));
+/* author */        this.onScriptStop?.(diagnoseScriptSource(doc, current, input), input);
 /* author */        throw error;
 /* author */      }
 /* author */      (doc.usedScripts ??= new Set()).add(input);

@@ -114,7 +114,7 @@ The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) resto
 
 1. Keep the sandbox, content security policy, script source checks, byte limits and network controls. Use the current Playwright Chromium session to observe the initial document. Chromium’s audit must report one enforced `script-src` refusal of type `kEvalViolation`. An audit alone cannot identify the event that triggered the guest guard.
 2. Observe a trusted, enforced `securitypolicyviolation` for `eval` in the top document through a private Chromium world. Its reporting function is unavailable to site scripts. Require agreement on the source address and position after adjusting for zero-based audit coordinates. Match the source against a unique document or script response delivered by the guard. Bind the address, line, column and content digest into one SHA-256 value. Do not persist raw events, code, file names or coordinates.
-3. Require the guest’s separate evaluation signal exactly once. A generic stop message always stops the guest. The signal cannot substitute for either browser record. Reject mismatches, repetition, conflicting active violations and attempts after setup. An error in a script still stops the visit. The existing exclusions for images, fonts, media and style attributes remain unchanged.
+3. Require the guest’s separate evaluation signal exactly once. More than one enforced report stops the visit even when one attempt may have triggered multiple policies. See [the report comparison](#script-request-initiators). A generic stop message always stops the guest. The signal cannot substitute for either browser record. Reject mismatches, repetition, conflicting active violations and attempts after setup. An error in a script still stops the visit. The existing exclusions for images, fonts, media and style attributes remain unchanged.
 4. Remove the private observer from future documents and clear temporary source data before the first action. A clean visit with no refusal needs no recovery record. Otherwise all three observations must agree. Missing evidence or unavailable checks prevent recovery. Keep the ordinary restrictions on the destination and the script-free dialog step.
 
 **Proof of the requested result.** Require a unique matching link in the requested header navigation, its permitted destination and verified arrival. Continue only through the remaining independently observed actions, including any named section, choice, dialog opening, dismissal and focus return. A visible link, a caught error or a page message cannot complete the journey.
@@ -533,6 +533,32 @@ The first privacy check with titles in headings found them in private observatio
 
 - [Controlled cases](../../../web/script-media.test.mjs) check that refused script responses never reach Chromium, an authorization works only once and a subsequent guest starts clean. The approved ZIP succeeds on the original fixture and stops after removal, substitution with an early loading hint or replacement with an ineligible entry.
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguish missing entries and early loading, announce the first unconfirmed instruction and expose no file names. Keep the [public result](../unfamiliar-site-sessions.md#script-source-retest) separate from these checks and the pending human session.
+
+### Script request initiators
+
+[Issue #191](https://github.com/coryj627/a11yquest/issues/191) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Observer](../../../skills/a11yquest-playwright/scripts/script-initiator.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
+
+**Decision.** Explain what requested a script only after the [original source check](#script-source-diagnostics) has refused it. The host has requested the file and withholds it before delivery. Do not retry, authorize a dependency or change a verified action. No extra prompt, network request or site rule. Keep the diagnostic out of the approved plan and generated test.
+
+**Evidence.** The Playwright route does not expose a Chromium request identifier or the bytes of the requesting script. Observe the guest’s existing Chromium session passively with pauses disabled. Do not retrieve source through the debugger. Match a unique script GET on the current document, frame and loader. Require the original document response to have passed the guard and reached Chromium. Repetition, redirects, stale documents, unavailable events and mismatches cannot establish a caller. Discard the temporary records on confirmation, document change or close. Only a fixed category enters the failed visit record.
+
+| Browser evidence | What the author can learn |
+| --- | --- |
+| Parser request from the current document | The browser asked for the file while reading the page. |
+| Preload flag or preload initiator | The browser requested early loading. This observation is separate from an early loading hint found in the original HTML. |
+| Script request with a delivered import source but no call frame | Chromium indicated an import. Its caller remains unverified. Static imports in the comparison preceded a parsed script event. |
+| Direct call frame and matching parsed code | Identify code in the original document or a checked external response. Match the script identifier, default context, frame, address and Chromium’s source digest. Compare the exact UTF-8 source range for inline code or all verified external bytes. Exclude renamed sources and live edits. |
+| Insufficient or conflicting evidence | Say that the browser could not tell what requested the file. Never substitute a file name, matching host, live element or page message. |
+
+**Limits.** In the controlled comparison a later script insertion and a dynamic import both supplied a script stack. A matched caller cannot establish which method was used, whether the file was required or whether it is safe to run. The evidence supports identifying a caller in these cases. It is insufficient to accept an undeclared script. Keep the refusal, including on independent replay.
+
+**Report comparison.** The [public retest](../unfamiliar-site-sessions.md#script-initiator-retest) stopped at a different check. In a separate offline comparison, one call at one position under two enforced policies and two calls at that position under one policy each produced two enforced audits, two trusted events and two guard signals. One call under one policy produced one of each. Enabling the observer left the counts unchanged. The explanation reports multiple notifications without counting attempts. [#193](https://github.com/coryj627/a11yquest/issues/193) tracks whether the two cases can be distinguished.
+
+**Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='script initiator|script source diagnostics|inline script|blocked evaluation recovery' web/script-media.test.mjs web/browser.test.mjs web/interactive.test.mjs`.
+
+- The [browser and protocol cases](../../../web/script-media.test.mjs) cover the categories above, byte drift, conflicting identities, repeated requests and a missing observer. The first non-ASCII sample lacked a declared encoding. Chromium decoded it differently from the UTF-8 comparison and the result was unknown. Explicit UTF-8 matched and an explicit incompatible encoding remained unknown.
+- Check delivery counts, spent grants, clean storage, the [script-free step and evaluation block](../../../web/interactive.test.mjs), approved ZIP replay and refusal of altered pages. Compare previous runner bytes and reopen archived approvals.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) check the explanation and first unconfirmed instruction without exposing source data. Keep the original human check open.
 
 ### Verified stylesheet versions
 
