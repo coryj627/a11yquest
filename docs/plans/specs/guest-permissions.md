@@ -472,7 +472,22 @@ The first privacy check with titles in headings found them in private observatio
 
 - A fresh [two-page guest and ZIP](../../../web/script-media.test.mjs) reached the destination and verified a checkbox revealed by a script. Fifteen changed ZIP runs stopped. Separate observations verified no dispatch to a changed address and no delivery of a changed or undeclared script.
 - A module, an older JavaScript type and a named stylesheet worked together. The [five-action dialog test](../../../web/interactive.test.mjs) verified focus return with a script on the first page. Adding the script to the restricted page stopped both the guest and the ZIP.
-- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) exposed an unconfirmed source and the replay requirement without file details. Reopen earlier approvals and compare runner bytes. Keep the [separate public retest](../unfamiliar-site-sessions.md#external-script-retest) distinct from controlled and human results. [#185](https://github.com/coryj627/a11yquest/issues/185) tracks the remaining source diagnostic.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) exposed an unconfirmed source and the replay requirement without file details. Reopen earlier approvals and compare runner bytes. Keep the [separate public retest](../unfamiliar-site-sessions.md#external-script-retest) distinct from controlled and human results. See [script source diagnostics](#script-source-diagnostics) for the follow-up.
+
+### Script source diagnostics
+
+[#185](https://github.com/coryj627/a11yquest/issues/185) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Source checks](../../../skills/a11yquest-playwright/scripts/static-styles.mjs) · [Reasons](../../../skills/a11yquest-playwright/scripts/script-source-diagnostic.mjs)
+
+**Decision.** Explain the first refused [inline disposition on an external script](#inline-disposition-on-external-scripts) when the guest cannot verify the source. A reason cannot grant permission. The guest has already requested the file. It closes before delivering that response to Chromium. Keep the instruction unconfirmed.
+
+- Identify steps with scripts disabled and checks without a current document. Distinguish a check that started too late from a document replaced or sealed during verification. Identify a declaration already used on this document.
+- Inspect the same original HTML in the existing offline, scriptless parser. The live page cannot supply this evidence. After a refusal, use the native URL parser to recognize a matching address with a disallowed spelling. Next look for a matching but ineligible script entry, including inactive template content. Then look for an early loading hint (`preload` with `as="script"` or `modulepreload`). Otherwise report that no entry matched. These observations cannot establish what initiated the request.
+- Keep the first reason as a fixed category. The local explanation and failed visit record contain no file details. Discard temporary matches with the document. Do not add a request, retry, prompt, site exception, permission or dependency. Preserve the reviewed runner bytes. An independent replay still needs fresh verification of the file, controls and result.
+
+**Verification.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='script source diagnostics|inline script' web/script-media.test.mjs web/browser.test.mjs web/interactive.test.mjs` with cached dependencies.
+
+- [Controlled cases](../../../web/script-media.test.mjs) check that refused script responses never reach Chromium, an authorization works only once and a subsequent guest starts clean. The approved ZIP succeeds on the original fixture and stops after removal, substitution with an early loading hint or replacement with an ineligible entry.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguish missing entries and early loading, announce the first unconfirmed instruction and expose no file names. Keep the [public result](../unfamiliar-site-sessions.md#script-source-retest) separate from these checks and the pending human session.
 
 ### Verified stylesheet versions
 

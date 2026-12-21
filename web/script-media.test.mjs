@@ -7,6 +7,7 @@ import { chromium } from '../references/ilts-04/node_modules/@playwright/test/in
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { stylesheetPolicy } from '../skills/a11yquest-playwright/scripts/static-styles.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { run } from './artifacts.mjs';
 import { workspace } from './workspace.mjs';
@@ -384,6 +385,7 @@ test('inline script replay rejects new addresses before dispatch and changed cod
     assert.deepEqual(delivered, mode === 'original' ? [200] : []);
     if (mode === 'original') pins = guard.scripts.pins;
     else assert.equal(counts.boundary, mode === 'injected' ? 'scriptSource' : 'scriptChanged');
+    assert.equal(counts.scriptSourceRule, mode === 'injected' ? 'missing' : undefined);
     await page.close();
   }
 });
@@ -410,4 +412,125 @@ test('inline script preserves legacy and module checks alongside a named stylesh
   assert.equal(log.inlineStyles, 1);
   assert.equal(log.inlineScripts, 2);
   assert.equal(log.legacyScripts, 1);
+});
+
+const insertScript = '<script>document.head.append(Object.assign(document.createElement("script"),' +
+  '{src:"' + asset + '"}))</script>';
+const preload = '<link rel="preload" as="script" href="' + asset + '">';
+
+test('script source diagnostics separate declarations, address spelling, preload and absence without delivery', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  net.scripts = { [asset]: marked(filename) };
+  for (const [evidence, markup] of [
+    ['missing', insertScript],
+    ['missing', preload.replace('rel="preload"', 'rel="alternate"') + insertScript],
+    ['missing', '<template>' + preload + '</template>' + insertScript],
+    ['preload', preload],
+    ['preload', preload.replace('rel="preload" as="script"', 'rel="modulepreload"')],
+    ['ineligible', tag.replace('defer', 'type="application/json"') + insertScript],
+    ['ineligible', '<template><template>' + tag + '</template></template>' + insertScript],
+    ['ineligible', '<noscript>' + tag + '</noscript>' + insertScript],
+    ['ineligible', tag.replace('defer', 'nomodule') + insertScript],
+    ['ineligible', tag.replace('defer', 'language="javascript"')],
+    ['ineligible', tag.replace('defer', 'type="application/json"') + preload],
+    ['addressSpelling', tag.replace(asset, './assets/swallow.js')],
+    ['addressSpelling', tag.replace(asset, asset + '#private-marker')],
+  ]) {
+    net.body = label + markup;
+    net.requests.length = 0;
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    const delivered = [];
+    page.on('response', response => { if (response.request().resourceType() === 'script') delivered.push(response.status()); });
+    // A preload need not delay the load event. Observe the guard closing the page.
+    const closed = page.waitForEvent('close', { timeout: 5000 });
+    await page.goto(await guard.begin()).catch(() => {});
+    await closed;
+    assert.throws(() => guard.confirm());
+    assert.equal(counts.boundary, 'scriptSource', markup);
+    assert.equal(counts.scriptSourceRule, evidence, markup);
+    assert.equal(counts.resource, 'script');
+    assert.equal(counts.responseRule, undefined);
+    assert.equal(counts.blockedRequests, 1);
+    assert.deepEqual(net.requests, ['/', asset]);
+    assert.deepEqual(delivered, []);
+    assert.doesNotMatch(JSON.stringify(counts), /swallow|private-marker|synthetic-marker/);
+    await page.close();
+  }
+});
+
+test('script source diagnostics preserve one-use grants, fresh isolation and independent ZIP refusal', async t => {
+  const { app, net, root, preview, allow, explore } = setup(t);
+  const state = '<script>if(localStorage.length||sessionStorage.length||document.cookie)document.querySelector("label").remove();' +
+    'localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes"</script>';
+  const blocked = label + state + insertScript;
+  net.scripts[asset] = marked();
+  net.body = blocked;
+  const visit = await preview();
+  const denied = await allow(visit);
+  assert.equal(denied.scriptSourceRule, 'missing');
+  assert.equal(denied.approve, undefined);
+  assert.deepEqual(denied.confirmed, []);
+  await assert.rejects(allow(visit));
+  assert.deepEqual(net.requests.splice(0), ['/', asset]);
+  assert.deepEqual((await app('home')).saved, []);
+  const markers = /swallow\.js|synthetic-marker|filename=/;
+  assert.doesNotMatch(JSON.stringify(denied), markers);
+  for (const path of readdirSync(root, { recursive: true }).filter(p => p.endsWith('.json'))) {
+    assert.doesNotMatch(readFileSync(join(root, path), 'utf8'), markers);
+  }
+  net.body = label + state + tag;
+  const result = await explore();
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.scriptSourceRule, undefined);
+  const saved = await app('approve', { token: result.approve });
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  const absent = /scriptSourceRule|diagnoseScriptSource|script-source-diagnostic|scriptHints|addressSpelling|swallow\.js|synthetic-marker/;
+  assert.doesNotMatch(JSON.stringify(fresh.handoff(saved.key)), absent);
+  async function replay(body) {
+    const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));
+    assert.doesNotMatch(contents.toString(), absent);
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), absent);
+    simulateDocuments(cwd, body, '', false, {}, net.scripts);
+    return replayExtraction(cwd);
+  }
+  const log = await replay(net.body);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.modelCalls, 0);
+  assert.doesNotMatch(JSON.stringify(log), absent);
+  for (const changed of [blocked, preload + blocked, label + tag.replace('defer', 'nomodule') + insertScript]) {
+    await assert.rejects(replay(changed), { code: 1, stdout: /^indeterminate / });
+  }
+});
+
+test('script source diagnostics separate consumption, timing and a replaced document', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true });
+  const policy = stylesheetPolicy(page, new AbortController().signal, assert.ok);
+  const reasons = [];
+  policy.onScriptStop = rule => reasons.push(rule);
+  const check = () => policy.declaredScript(new URL(asset, start).href);
+  const open = () => policy.document(start, Buffer.from(tag));
+  await assert.rejects(check());
+  open();
+  await check();
+  await assert.rejects(check());
+  policy.confirm();
+  await assert.rejects(check());
+  open();
+  const sealed = check();
+  policy.confirm();
+  await assert.rejects(sealed);
+  open();
+  const replaced = check();
+  policy.confirm();
+  open();
+  await assert.rejects(replaced);
+  await check();
+  assert.deepEqual(reasons, ['noDocument', 'consumed', 'late', 'sealedDuringCheck', 'documentChanged']);
 });

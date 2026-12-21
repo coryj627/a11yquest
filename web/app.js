@@ -815,6 +815,18 @@ function explore(draft, interpretation) {
           size: 'The site exceeded the download limit.', limit: 'The visit reached the request limit.',
           address: 'The site’s network addresses changed during the visit.',
         };
+        const scriptReason = state.boundary === 'scriptSource' && {
+          disabled: 'Scripts are disabled for this step.',
+          noDocument: 'The browser had no original page to check for this script.',
+          late: 'The script reached the check after the browser finished checking the page.',
+          sealedDuringCheck: 'The browser finished checking the page while it was still checking this script.',
+          documentChanged: 'The page changed while the browser was checking this script.',
+          consumed: 'The browser had already used the original page’s entry for this script.',
+          addressSpelling: 'The original page wrote the script address in a form this visit cannot verify.',
+          ineligible: 'The original page listed this script in a way this visit cannot use.',
+          preload: 'The original page listed this script for early loading without a matching instruction to run it.',
+          missing: 'The browser found no matching script entry on the original page.',
+        }[state.scriptSourceRule];
         const responseReason = {
           refresh: 'The response asked the browser to reload or open another page.',
           inlineDisposition: 'The site asked the browser to display the file inline, as part of the page. This file cannot use that instruction.',
@@ -851,14 +863,14 @@ function explore(draft, interpretation) {
           work.append(el('p', 'The browser blocked a request for more data. It could not verify that the page would work without it.'));
         } else if (rules[state.boundary]) {
           const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page', fetch: responseReason && 'Menu response' }[state.resource];
-          work.append(el('p', (what ? what + ' blocked. ' : '') + (responseReason || pathReason || rules[state.boundary])));
+          work.append(el('p', (what ? what + ' blocked. ' : '') + (scriptReason || responseReason || pathReason || rules[state.boundary])));
         }
       }
       if (state.alternatives?.length > 1) {
         work.append(el('h2', 'Which heading did you mean?'), list(state.alternatives),
           el('p', 'Choose Edit brief to name the heading in your stopping point. A new visit needs your permission.'));
       }
-      if (state.uncertain) work.append(el('p', state.responseRule
+      if (state.uncertain) work.append(el('p', state.responseRule || state.scriptSourceRule
         ? 'The browser sent the request and stopped before using the response. Check what happened before trying again.'
         : background
         ? 'Earlier requests may have reached the site. Their effects are uncertain. Check before trying again.'

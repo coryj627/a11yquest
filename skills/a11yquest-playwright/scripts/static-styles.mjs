@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { diagnoseScriptSource } from './script-source-diagnostic.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { operatorStyle } from './operator-style.mjs';
 
@@ -37,12 +38,27 @@ async function declaredStyles(page, document, signal) {
 /* scriptFile */        .map(el => el.getAttribute('src')).filter(Boolean);
       const styles = Array.from(template.content.querySelectorAll('link[rel="stylesheet" i][href]:not([disabled])'),
         el => el.closest('noscript') ? '' : el.getAttribute('href'));
+/* author */      // Inspect the same inert parse, including inactive template contents.
+/* author */      const declarations = [];
+/* author */      const roots = [template.content];
+/* author */      for (const root of roots) {
+/* author */        for (const el of root.querySelectorAll('template,script[src]')) {
+/* author */          if (el instanceof HTMLTemplateElement) roots.push(el.content);
+/* author */          else if (el.hasAttribute('src')) declarations.push(el.getAttribute('src'));
+/* author */        }
+/* author */      }
+/* author */      const preloads = Array.from(template.content.querySelectorAll(
+/* author */        'link[rel~="preload" i][as="script" i][href],link[rel~="modulepreload" i][href]'))
+/* author */        .filter(el => el instanceof HTMLLinkElement && !el.closest('noscript'))
+/* author */        .map(el => el.getAttribute('href'));
+/* author */      if (declarations.length || preloads.length) return { styles, scripts, declarations, preloads };
 /* scriptFile */      return { styles, scripts };
     }, new TextDecoder('utf-8', { fatal: true }).decode(document.body));
     const addresses = links => new Set(links.filter(href => href.length <= 2048 &&
       !/[\s\\#%]/.test(href) && !/(?:^|\/)\.{1,2}\//.test(href))
       .map(href => URL.parse(href, document.url)?.href));
 /* scriptFile */    document.scripts = addresses(links.scripts);
+/* author */    document.scriptHints = { scripts: links.scripts, declarations: links.declarations ?? [], preloads: links.preloads ?? [] };
 /* scriptFile */    return addresses(links.styles);
   } finally {
     signal.removeEventListener('abort', close);
@@ -74,11 +90,22 @@ export function stylesheetPolicy(page, signal, requireScope) {
 /* inline */    },
 /* scriptFile */    async declaredScript(input) {
 /* scriptFile */      const doc = current;
+/* author */      try {
 /* scriptFile */      requireScope(doc && !doc.sealed, 'scriptSource', 'script');
+/* author */      } catch (error) {
+/* author */        this.onScriptStop?.(doc ? 'late' : 'noDocument');
+/* author */        throw error;
+/* author */      }
 /* scriptFile */      doc.links ??= declaredStyles(page, doc, signal);
 /* scriptFile */      await doc.links;
 /* scriptFile */      signal.throwIfAborted();
+/* author */      try {
 /* scriptFile */      requireScope(doc === current && !doc.sealed && doc.scripts.delete(input), 'scriptSource', 'script');
+/* author */      } catch (error) {
+/* author */        this.onScriptStop?.(diagnoseScriptSource(doc, current, input));
+/* author */        throw error;
+/* author */      }
+/* author */      (doc.usedScripts ??= new Set()).add(input);
 /* scriptFile */    },
     document(url, body) {
       check(!current || current.sealed);
@@ -139,6 +166,7 @@ export function stylesheetPolicy(page, signal, requireScope) {
       current.sealed = true;
       current.body = current.links = undefined;
 /* scriptFile */      current.scripts = undefined;
+/* author */      current.scriptHints = current.usedScripts = undefined;
     },
   };
 }
