@@ -42,7 +42,8 @@ export async function observeScriptRequests(session) {
       return;
     }
     if (type === 'Document' && documentURL === request.url) {
-      doc = { frame: frameId, loader: loaderId, url: documentURL, requests: new Map(), ids: new Set(), scripts: new Map() };
+      doc = { frame: frameId, loader: loaderId, url: documentURL, requests: new Map(), deliveries: new Map(),
+        ids: new Set(), scripts: new Map() };
     }
     // Playwright doesn't expose the protocol request ID to a route. A join by
     // address is ambiguous on repetition, even when only one response arrived.
@@ -76,7 +77,7 @@ export async function observeScriptRequests(session) {
     if (!same(event) || !['Document', 'Script'].includes(event.type)) return;
     const { response } = event;
     const entry = doc.requests.get(response?.url);
-    if (!entry?.body || entry.requestId !== event.requestId || entry.type !== event.type || entry.received ||
+    if (!entry || !doc.deliveries.has(response.url) || entry.requestId !== event.requestId || entry.type !== event.type || entry.received ||
         response.status !== 200 || response.fromServiceWorker || response.fromDiskCache || response.fromPrefetchCache) doc = undefined;
     else entry.received = true;
   });
@@ -89,24 +90,52 @@ export async function observeScriptRequests(session) {
     if (doc.scripts.has(scriptId) || doc.scripts.size >= 256) doc = undefined;
     else doc.scripts.set(scriptId, { url, hash: script.hash, startLine, startColumn, endLine, endColumn });
   });
+  // Retain at most two reported points until the existing guard stops or
+  // confirms this document. Never wait for later events or group refusals.
+  session.on('Audits.issueAdded', ({ issue }) => {
+    const detail = issue.details.contentSecurityPolicyIssueDetails;
+    if (!doc || detail?.isReportOnly !== false || detail.violatedDirective !== 'script-src' ||
+        detail.contentSecurityPolicyViolationType !== 'kEvalViolation') return;
+    const reports = doc.reports ??= [];
+    if (reports.length >= 2) return;
+    const { scriptId, url, lineNumber: line, columnNumber: column } = detail.sourceCodeLocation ?? {};
+    const script = doc.scripts.get(scriptId);
+    const inRange = script && script.url === url &&
+      Number.isSafeInteger(line) && line >= 0 && Number.isSafeInteger(column) && column >= 0 &&
+      (line > script.startLine || line === script.startLine && column >= script.startColumn) &&
+      (line < script.endLine || line === script.endLine && column < script.endColumn);
+    reports.push(inRange ? { script, line, column } : undefined);
+  });
+  function checkedSource(script) {
+    if (!script) return 'unknown';
+    const body = doc.deliveries.get(script.url);
+    try {
+      if (script.url === doc.url) return script.hash === inlineHash(body, script) ? 'documentScript' : 'unknown';
+      if (script.hash === hash('sha256', body)) return 'externalScript';
+    } catch { /* Undecodable source cannot establish a match. */ }
+    return 'unknown';
+  }
   return {
     delivering(url, body) {
-      const entry = doc?.requests.get(url);
-      if (!entry || entry.body) doc = undefined;
-      else entry.body = body;
+      // The Playwright route and CDP request notification can arrive in
+      // either order. Require both by responseReceived on this same loader.
+      if (!doc || doc.deliveries.has(url) || doc.deliveries.size >= 64) doc = undefined;
+      else doc.deliveries.set(url, body);
     },
     explain(url) {
       const request = doc?.requests.get(url);
-      if (!request || request.type !== 'Script' || request.body) return 'unknown';
+      if (!request || request.type !== 'Script' || doc.deliveries.has(url)) return 'unknown';
       if (request.reason) return request.reason;
-      const caller = request.caller;
-      if (!caller) return 'unknown';
-      const source = doc.requests.get(caller.url);
-      try {
-        if (source.type === 'Document') return caller.hash === inlineHash(source.body, caller) ? 'documentScript' : 'unknown';
-        if (caller.hash === hash('sha256', source.body)) return 'externalScript';
-      } catch { /* Undecodable source cannot establish a match. */ }
-      return 'unknown';
+      return checkedSource(request.caller);
+    },
+    compareReports() {
+      const [first, second] = doc?.reports ?? [];
+      if (!first || !second || checkedSource(first.script) === 'unknown') return 'unknown';
+      if (first.script !== second.script && checkedSource(second.script) === 'unknown') return 'unknown';
+      if (first.script.url !== second.script.url || first.line !== second.line || first.column !== second.column) {
+        return 'different';
+      }
+      return first.script === second.script ? 'same' : 'unknown';
     },
     clear() { doc = undefined; },
   };

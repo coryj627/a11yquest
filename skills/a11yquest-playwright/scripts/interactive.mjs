@@ -328,6 +328,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* denial */    async forHeader(digest) {
 /* denial */      requireScope(!expected && !evaluation, 'evaluation');
 /* denial */      evaluation = await blockedEvaluation(page, auditSession, rule => {
+/* author */        if (!stopped.aborted && rule === 'repeated') counts.evaluationReports = initiators?.compareReports() ?? 'unknown';
 /* denial */        if (!stopped.aborted) counts.evaluationRule = rule;
 /* denial */        outside('evaluation', 'script');
 /* denial */      }, digest);

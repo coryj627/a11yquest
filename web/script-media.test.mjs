@@ -588,7 +588,7 @@ test('script initiator distinguishes parser, preload, import and matching code w
 test('script initiator gives no attribution on conflicting, incomplete, repeated or stale evidence', async () => {
   const target = new URL(asset, start).href;
   const source = start + 'source.js';
-  async function trial(change) {
+  async function trial(change, reports = false) {
     const session = new EventEmitter();
     session.send = async () => {};
     const observer = await observeScriptRequests(session);
@@ -597,15 +597,19 @@ test('script initiator gives no attribution on conflicting, incomplete, repeated
       session.emit('Network.requestWillBeSent', { ...context, type, requestId, request: { url, method: 'GET' }, ...extra });
     }
     function supply(type, url, requestId, body) {
+      const early = change === 'early' && type === 'Script';
+      if (early) observer.delivering(url, Buffer.from(body));
       request(type, url, requestId);
-      if (change !== 'noDelivery' || type === 'Document') observer.delivering(url, Buffer.from(body));
+      if (!early && (change !== 'noDelivery' || type === 'Document')) observer.delivering(url, Buffer.from(body));
+      if (change === 'doubleDelivery' && type === 'Script') observer.delivering(url, Buffer.from(body));
       if (change !== 'noResponse' || type === 'Document') session.emit('Network.responseReceived',
         { ...context, type, requestId, response: { url, status: 200, fromDiskCache: change === 'cache' } });
     }
     supply('Document', start, 'doc', tag);
     supply('Script', source, 'outer', 'sample');
     const frame = { scriptId: '7', url: source };
-    const parsed = { ...frame, hash: hash('sha256', change === 'bytes' ? 'different' : 'sample'),
+    const parsed = { ...frame, startLine: 0, endLine: 0, startColumn: 0, endColumn: 6,
+      hash: hash('sha256', change === 'bytes' ? 'different' : 'sample'),
       executionContextAuxData: { frameId: 'main', isDefault: change !== 'isolated' },
       scriptLanguage: 'JavaScript', hasSourceURL: change === 'alias' };
     if (change !== 'noParse') session.emit('Debugger.scriptParsed', parsed);
@@ -613,6 +617,17 @@ test('script initiator gives no attribution on conflicting, incomplete, repeated
     if (change === 'nextDocument') supply('Document', start, 'next', tag);
     if (change === 'wrongId') frame.scriptId = '8';
     if (change === 'wrongAddress') frame.url = start + 'other.js';
+    if (reports) {
+      const audit = (columnNumber, isReportOnly = false) => session.emit('Audits.issueAdded', { issue: { details: {
+        contentSecurityPolicyIssueDetails: { isReportOnly, violatedDirective: 'script-src',
+          contentSecurityPolicyViolationType: 'kEvalViolation', sourceCodeLocation: { ...frame, lineNumber: 0, columnNumber } },
+      } } });
+      audit(1);
+      assert.equal(observer.compareReports(), 'unknown');
+      audit(change === 'outside' ? 6 : change === 'different' ? 2 : 1, change === 'advisory');
+      if (change === 'sealed') observer.clear();
+      return observer.compareReports();
+    }
     const initiator = { type: 'script', stack: { callFrames: [frame] } };
     if (change === 'conflict') initiator.url = source;
     const extra = { initiator };
@@ -626,9 +641,16 @@ test('script initiator gives no attribution on conflicting, incomplete, repeated
     return observer.explain(target);
   }
   assert.equal(await trial(), 'externalScript');
+  assert.equal(await trial('early'), 'externalScript');
+  assert.equal(await trial('early', true), 'same');
+  assert.equal(await trial('different', true), 'different');
+  for (const change of ['advisory', 'outside', 'sealed', 'wrongId', 'wrongAddress', 'alias', 'bytes', 'isolated',
+    'duplicateSource', 'noDelivery', 'noResponse', 'doubleDelivery', 'nextDocument', 'noParse', 'cache']) {
+    assert.equal(await trial(change, true), 'unknown', change);
+  }
   for (const change of ['noDelivery', 'noResponse', 'bytes', 'isolated', 'alias', 'noParse', 'duplicateSource',
     'nextDocument', 'wrongId', 'wrongAddress', 'conflict', 'redirect', 'otherLoader', 'otherFrame', 'missing',
-    'duplicateTarget', 'cache', 'sealed']) assert.equal(await trial(change), 'unknown', change);
+    'duplicateTarget', 'doubleDelivery', 'cache', 'sealed']) assert.equal(await trial(change), 'unknown', change);
 });
 
 test('script initiator remains unknown without browser evidence, and never replaces the source refusal', async t => {

@@ -2742,18 +2742,24 @@ test('blocked evaluation recovery binds the original document and cannot be adde
     const result = await explore(headerLink);
     assert.equal(result.status, 'complete');
     const saved = await app('approve', { token: result.approve });
-    async function replay(body) {
+    async function replay(body, extraPolicy) {
       const { cwd } = await extract(t, app, await app('export', saved));
       const script = readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8');
       assert.equal(script.includes('reportRefusal'), first === afterDenial);
-      simulateDocuments(cwd, body, net.article);
+      assert.doesNotMatch(script, /compareReports|evaluationReports/);
+      const files = extraPolicy ? { '/': { headers: { 'content-security-policy': extraPolicy } } } : {};
+      simulateDocuments(cwd, body, net.article, false, {}, files);
       return replayExtraction(cwd);
     }
     const log = await replay(first);
     assert.equal(log.unassisted.outcome, 'completed');
     assert.equal(log.blockedEvaluation, first === afterDenial ? 1 : undefined);
     await assert.rejects(replay(first === afterDenial ? exhibits : afterDenial), { code: 1, stdout: /^indeterminate / });
-    if (first === afterDenial) await assert.rejects(replay(first + ' '), { code: 1, stdout: /^indeterminate / });
+    if (first === afterDenial) {
+      await assert.rejects(replay(first + ' '), { code: 1, stdout: /^indeterminate / });
+      // The original bytes match. The second enforced report must still stop replay.
+      await assert.rejects(replay(first, "script-src 'unsafe-inline' https:"), { code: 1, stdout: /^indeterminate / });
+    }
   }
 });
 
@@ -2768,4 +2774,40 @@ test('script initiator observation keeps the stop for repeated reports from one 
   assert.equal(result.approve, undefined);
   assert.deepEqual(result.confirmed, []);
   assert.deepEqual(net.requests, ['/']);
+});
+
+test('evaluation reports compare verified locations without granting a second attempt', async t => {
+  const { net, app, preview, allow, root } = setup(t);
+  const clause = "script-src 'unsafe-inline' https:";
+  const repeat = 'for(let i=0;i<2;i++){' + caughtEvaluation + '}';
+  const parent = '/screened-parent.js';
+  const source = '<script defer src="' + parent + '"></script>';
+  net.scripts = { [parent]: { headers: { 'content-type': 'text/javascript' }, body: repeat } };
+  for (const [comparison, markup, extra] of [
+    ['same', setupScript(repeat)],
+    ['same', setupScript(caughtEvaluation), clause],
+    ['same', setupScript(caughtEvaluation), clause + ', ' + clause],
+    ['different', setupScript(caughtEvaluation.repeat(2))],
+    ['same', source],
+    ['different', setupScript(caughtEvaluation) + source],
+    ['unknown', setupScript(repeat + '\n//# sourceURL=' + start + '\n')],
+  ]) {
+    net.headers = extra ? { 'content-security-policy': extra } : {};
+    net.body = exhibits + markup;
+    const visit = await preview(headerLink);
+    const stopped = await allow(visit);
+    assert.equal(stopped.boundary, 'evaluation');
+    assert.equal(stopped.evaluationRule, 'repeated');
+    assert.equal(stopped.evaluationReports, comparison, markup.includes(source) ? 'external script' : 'inline script');
+    assert.equal(stopped.stoppedAt.line, 1);
+    assert.deepEqual(stopped.confirmed, []);
+    assert.equal(stopped.approve, undefined);
+    await assert.rejects(allow(visit));
+    assert.deepEqual(net.requests.splice(0), markup.includes(source) ? ['/', parent] : ['/']);
+  }
+  assert.deepEqual((await app('home')).saved, []);
+  for (const path of readdirSync(root, { recursive: true }).filter(p => p.endsWith('.json'))) {
+    assert.doesNotMatch(readFileSync(join(root, path), 'utf8'),
+      /screened-parent|sourceURL|script-src|scriptId|lineNumber|columnNumber|originalPolicy|new Function/);
+  }
 });
