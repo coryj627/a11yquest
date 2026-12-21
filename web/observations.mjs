@@ -4,6 +4,7 @@ import { fields, lines, text } from '../skills/a11yquest-interview/scripts/route
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { observedContainers } from '../skills/a11yquest-playwright/scripts/discovered.mjs';
 import { publicAddress } from '../skills/a11yquest-playwright/scripts/public-guest.mjs';
+import { choiceRoles } from '../skills/a11yquest-playwright/scripts/heading-choice.mjs';
 import { matchesName } from './intent.mjs';
 
 const methods = new Map([['link', 'click'], ['button', 'click'], ['searchbox', 'fill'], ['textbox', 'fill'],
@@ -38,6 +39,7 @@ function details(elements, { samples, exclude }) {
       }
     } else if (el.matches('button, input[type=button]') && (!el.form || el.type === 'button')) {
       state.method = 'click';
+      if (el.role === 'tab' && ['true', 'false'].includes(el.ariaSelected)) state.selected = el.ariaSelected === 'true';
     } else if (el.matches('select') && !el.multiple) {
       const option = el.selectedOptions[0];
       if (option) {
@@ -57,7 +59,7 @@ function details(elements, { samples, exclude }) {
   });
 }
 
-function candidate(identity, detail, origin) {
+function candidate(identity, detail, origin, choices) {
   const item = { ...identity, ...detail };
   if (item.role === 'link' || 'destination' in item) {
     try {
@@ -76,7 +78,8 @@ function candidate(identity, detail, origin) {
     if (item.optionValue !== null) item.optionValue = label(item.optionValue);
     if (item.value === null || item.optionValue === null) item.method = null;
   }
-  if (methods.get(item.role) !== item.method) item.method = null;
+  const method = choices && item.role === 'tab' ? 'click' : methods.get(item.role);
+  if (method !== item.method) item.method = null;
   return item;
 }
 
@@ -101,7 +104,7 @@ async function matchesInScope(root, item, groups, samples) {
 
 // Group by semantic identity. Never project the snapshot's text fragments,
 // placeholders or field contents into the private observation.
-function indexTree(tree, target, heading, requested) {
+function indexTree(tree, target, heading, requested, choices) {
   const headings = [];
   const groups = new Map();
   let size = 0;
@@ -119,7 +122,7 @@ function indexTree(tree, target, heading, requested) {
       if (role === 'heading' && (heading ? node.name === heading : !target || node.level === 1)) {
         headings.push({ role, name: label(node.name), level: node.level, within });
       }
-      if (roles.has(role) && relevant(node, within)) {
+      if ((choices ? choiceRoles : roles).has(role) && relevant(node, within)) {
         const item = { role, name: label(node.name), within };
         const key = JSON.stringify(item);
         if (!groups.has(key)) groups.set(key, { item, count: 0 });
@@ -173,7 +176,7 @@ async function sameList(page, edit, from, item, groups) {
   }, edit.list, { timeout: 3000 });
 }
 
-async function inspect(page, { target, heading, linkName, requested }, samples, signal, listEdit) {
+async function inspect(page, { target, heading, linkName, requested, choices }, samples, signal, listEdit) {
   const url = page.url();
   const origin = new URL(url).origin;
   const dialogs = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ visible: true });
@@ -192,7 +195,7 @@ async function inspect(page, { target, heading, linkName, requested }, samples, 
     Object.assign(scope, { role: dialog.role, name: label(dialog.name) });
     if (!scope.name) return { state, status: 'unsupported' };
   }
-  const index = indexTree(tree, target, heading, requested);
+  const index = indexTree(tree, target, heading, requested, choices);
   if (!index) return { state, status: 'unsupported' };
   const { headings, groups } = index;
   state.headings = headings;
@@ -213,7 +216,7 @@ async function inspect(page, { target, heading, linkName, requested }, samples, 
       continue;
     }
     for (const detail of matches) {
-      const control = candidate(item, detail, origin);
+      const control = candidate(item, detail, origin, choices);
       if (target?.destination && target.destination !== control.destination) continue;
       if (target?.presentation && target.presentation !== control.presentation) continue;
       controls.push(control);
@@ -247,7 +250,7 @@ async function inspect(page, { target, heading, linkName, requested }, samples, 
 
 // A confirmation read must agree on the relevant evidence. Waiting is
 // optional and only for an explicit, initially absent role or heading.
-export async function observe(page, { visit, target, heading, linkName, requested, omitListTitles, samples = [], waitMs = 0, signal, listEdit }) {
+export async function observe(page, { visit, target, heading, linkName, requested, choices, omitListTitles, samples = [], waitMs = 0, signal, listEdit }) {
   const start = performance.now();
   const id = randomUUID();
   text(visit);
@@ -267,7 +270,7 @@ export async function observe(page, { visit, target, heading, linkName, requeste
     }
     for (const key of ['name', 'presentation', 'destination']) if (key in target) text(target[key]);
   }
-  const question = structuredClone({ target, heading, linkName, ...(requested && { requested }), ...(omitListTitles && { omitListTitles }) });
+  const question = structuredClone({ target, heading, linkName, ...(requested && { requested }), ...(choices && { choices }), ...(omitListTitles && { omitListTitles }) });
   screen([question, samples]);
   const reasons = ['inspect'];
   const read = () => inspect(page, question, samples, signal, listEdit);

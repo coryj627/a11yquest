@@ -625,7 +625,9 @@ function explore(draft, interpretation) {
       if (state.previousItem) work.append(el('p', 'A replacement must be in the same list as “' + state.previousItem + '”.'));
       work.append(el('h2', 'Visit limits'), list([
         state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
-        'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
+        state.remaining.some(item => item.kind === 'choice')
+          ? 'A choice under a heading can select a radio button, checkbox or tab on this site. The browser stops if it cannot verify the section, finds more than one match or encounters an unexpected action.'
+          : 'Only requested links, focus, hover, expanding buttons and checkboxes on the landing site are allowed. The browser stops at the first unclear step or unexpected action.',
         ...(state.remaining.some(item => ['focus', 'hover'].includes(item.kind))
           ? ['Focus and hover can reveal a menu without following the link. Protected destinations stay blocked.'] : []),
         state.menuDataPolicy === 2
@@ -1006,7 +1008,7 @@ function route(data, container = work) {
   const steps = el('ol', '', 'route');
   for (const [i, s] of data.steps.entries()) {
     const row = el('li');
-    row.append(el('strong', s.instruction), el('p', ({ button: 'Button', checkbox: 'Checkbox', combobox: 'List of options', link: 'Link', textbox: 'Text field', searchbox: 'Search field' })[s.role] +
+    row.append(el('strong', s.instruction), el('p', ({ button: 'Button', checkbox: 'Checkbox', radio: 'Radio button', tab: 'Tab', combobox: 'List of options', link: 'Link', textbox: 'Text field', searchbox: 'Search field' })[s.role] +
         (s.within ? ' in “' + s.within + '”' : ''), 'hint'), el('p', s.outcome + (i === data.steps.length - 1 ? ' Stop here.' : '')));
     if (s.url) row.append(el('p', s.url, 'hint'));
     steps.append(row);

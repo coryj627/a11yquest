@@ -1553,3 +1553,40 @@ test('optional interpretation keeps the literal label in its full navigation cla
   assert.equal(stopped.status, 'interrupted');
   assert.deepEqual(net.requests, ['/']);
 });
+
+test('a heading choice proposal preserves the full quote, action, scope, stop and restrictions', async t => {
+  const { app, api, send, net } = await setup(t, { visit: false, guestMode: 'interactive' });
+  const source = 'I would like Compact view under the Page layout heading';
+  const choice = { source, kind: 'choice', target: 'Compact view', value: 'Page layout' };
+  const stop = { source: 'Stop when Compact view is selected', kind: 'stopAtSelection', target: '', value: '' };
+  const parts = [choice, stop, prohibition];
+  const data = { url: start, brief: parts.map(p => p.source).join('\n') };
+  const preview = await app('interpretpreview', data);
+  assert.match(preview.body, /stopAtSelection/);
+  assert.ok(!preview.body.includes(start));
+  for (const part of [{ ...choice, target: 'Compact' }, { ...choice, value: 'layout' },
+    { ...choice, kind: 'link', value: '' }, { ...choice, target: 'Page layout', value: 'Compact view' },
+    { ...choice, source: 'Hover over Compact view under the Page layout heading' },
+    { ...choice, source: 'Do not pick Compact view under the Page layout heading' }]) {
+    const result = interpret([part.source], { parts: [part] }, 'Public', undefined, false, start);
+    assert.equal(result.brief, undefined);
+  }
+  const split = [['Pick Compact', 'Compact'], ['under the Layout', 'Layout'], ['heading', 'heading']]
+    .map(([source, target]) => ({ source, target, kind: 'link', value: '' }));
+  const weakened = interpret(['Pick Compact under the Layout heading'], { parts: split }, 'Public', undefined, false, start);
+  assert.equal(weakened.brief, undefined);
+  assert.ok(weakened.blocked);
+  api.data = reply({ parts });
+  const result = await send(preview, data);
+  assert.ok(result.accept, JSON.stringify(result));
+  const visit = await app('interpretuse', { token: result.accept });
+  assert.deepEqual(net.lookups, []);
+  assert.equal(visit.remaining[0].name, choice.target);
+  assert.equal(visit.remaining[0].choiceHeading, choice.value);
+  assert.equal(visit.stop, stop.source);
+  assert.deepEqual(visit.forbid, ['Submit']);
+  net.body = '<section aria-labelledby="layout"><h2 id="layout">Different</h2>' +
+    '<label><input type="radio" name="mode">Compact view</label></section>';
+  assert.equal((await app('exploreallow', { token: visit.token })).status, 'interrupted');
+  assert.deepEqual(net.requests, ['/']);
+});

@@ -79,3 +79,11 @@ After [#165](https://github.com/coryj627/a11yquest/issues/165) and [#167](https:
 The app kept the first link in the [header navigation](specs/guided-discovery.md#header-navigation) and the second link’s [full name, section and side navigation](specs/guided-discovery.md#literal-navigation-names). Review stopped at line 3. Focus moved to “Check your instructions”. The virtual reader announced that no page had been requested and read all five original lines. The app made no site lookup, site request or model transfer. No control, save or replay on the author’s site was verified.
 
 [Issue #170](https://github.com/coryj627/a11yquest/issues/170) tracks a choice under a heading. An unrelated example, “Pick Compact under the Layout heading”, also stopped locally. A check needs to establish which controls belong to that section and what a choice would do. Keep later requirements intact and keep [#118](https://github.com/coryj627/a11yquest/issues/118) open until the original task can reach the participant check.
+
+### Heading choice retest
+
+With [#170](https://github.com/coryj627/a11yquest/issues/170), an automated check entered the original address and all five unchanged lines once in Chrome 159 at 320 CSS pixels. Local review preserved both navigation requests, the full choice and its heading. Focus moved to “Check your instructions” at line 4. Guidepup Virtual read all five lines and the notice that no page had been requested. There was no site lookup, visit, model transfer, save or replay for this brief.
+
+A separate example, “Activate Preview Dialog”, reproduces the interruption. Review treats “Dialog” as a control type and “Preview” as its name. The author might mean a control with the full label. [#172](https://github.com/coryj627/a11yquest/issues/172) tracks that distinction. No evidence establishes the actual control, its effect or the safety of the following action.
+
+The [controlled checks](specs/guided-discovery.md#choices-under-headings) verified selection and fresh replay on unrelated pages. The original VoiceOver result stands. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open until the full task can reach the participant check.

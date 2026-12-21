@@ -1076,3 +1076,30 @@ test('keyboard and Virtual explain a literal navigation label, a possible dialog
   assert.match(await read('Approve and save plan'), /Calendar Dialog[\s\S]*Widgets[\s\S]*side navigation/);
   assert.deepEqual(net.requests, ['/', '/', '/article']);
 });
+
+test('keyboard and Virtual review a heading choice, explain a missing scope and confirm the result', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  const request = 'Pick Compact under the Layout heading';
+  net.body = '<section aria-label="Layout"><h2 id="layout">Layout</h2>' +
+    '<label><input type="radio" name="density">Compact</label></section>';
+  await input.fill(start);
+  await brief.fill(request);
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Pick “Compact” under the “Layout” heading[\s\S]*selected/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  assert.match(await read('Start a new journey'), /could not verify[\s\S]*heading[\s\S]*Compact/);
+  await press('Edit brief');
+  assert.equal(await brief.inputValue(), request);
+  net.body = net.body.replace('aria-label="Layout"', 'aria-labelledby="layout"');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /radio button “Compact”[\s\S]*Layout[\s\S]*selected/);
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  assert.deepEqual(net.requests, ['/', '/']);
+});
