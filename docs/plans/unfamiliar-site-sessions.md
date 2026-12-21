@@ -87,3 +87,9 @@ With [#170](https://github.com/coryj627/a11yquest/issues/170), an automated chec
 A separate example, “Activate Preview Dialog”, reproduces the interruption. Review treats “Dialog” as a control type and “Preview” as its name. The author might mean a control with the full label. [#172](https://github.com/coryj627/a11yquest/issues/172) tracks that distinction. No evidence establishes the actual control, its effect or the safety of the following action.
 
 The [controlled checks](specs/guided-discovery.md#choices-under-headings) verified selection and fresh replay on unrelated pages. The original VoiceOver result stands. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open until the full task can reach the participant check.
+
+### Dialog launcher retest
+
+With [#172](https://github.com/coryj627/a11yquest/issues/172), an automated check entered the original address and the five unchanged lines once in Chrome 159 at 320 CSS pixels. Local review retained both navigation requests, the choice under its heading, the full possible button name on line 4 and the last action. Focus moved to “Check your instructions” at line 5. Guidepup Virtual read all five lines, explained that the browser cannot take the action inside the dialog and reported that no page had been requested.
+
+There was no site lookup, visit, AI transfer, save or replay for the original task. The actual controls, dialog, focus and effect of the final action remain unverified. The [controlled checks](specs/guided-discovery.md#dialog-launchers) do not establish what that action would do. [#174](https://github.com/coryj627/a11yquest/issues/174) tracks the limitation. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open for the original human check. The initial VoiceOver result stands.

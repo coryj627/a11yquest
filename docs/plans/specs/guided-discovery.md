@@ -54,11 +54,11 @@ Run `node --test --test-name-pattern='guest review separates|a header link needs
 
 [Milestone 6](../unfamiliar-site-authoring.md#delivery-order) · [Issue #167](https://github.com/coryj627/a11yquest/issues/167) · [Original observation](../unfamiliar-site-sessions.md#author-selected-check)
 
-A trailing control word can be part of a link name. “Open Calendar Dialog” alone needs clarification. The interactive guest browser cannot open a modal. “Activate Calendar Dialog under Widgets in the side navigation” offers one conditional action in the existing guest decision. Show the full link name, section and area. Keep the source lines and remaining requirements. An optional AI interpretation must quote the whole instruction and give the complete label. Reject a shortened name, changed method, lost location or unsupported dialog action.
+A trailing control word can be part of a link name. “Open Calendar Dialog” alone needs clarification. A [dialog launcher](#dialog-launchers) has separate checks. “Activate Calendar Dialog under Widgets in the side navigation” offers one conditional action in the existing guest decision. Show the full link name, section and area. Keep the source lines and remaining requirements. An optional AI interpretation must quote the whole instruction and give the complete label. Reject a shortened name, changed method, lost location or unsupported dialog action.
 
 For this reading require a named group or region inside navigation in a complementary landmark for the side, or a banner for the header. [Observe both names](../../../web/exploration.mjs) when the label ends in Dialog, Menu, Button or Link. Only a unique full-name link may be used. A shorter match or another matching control in the requested scope prevents the click. A coincident heading or a matching name in a different area cannot prove membership.
 
-The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) normally requires dialog context when a target mentions a dialog. Allow the literal suffix only for an exact link and the reconstructed interactive destination check with its verified scope. Retain the check for actual dialog controls. During exploration and independent replay, reject a link advertising a popup or disclosure. Recheck uniqueness, the full landmark path, method, presentation, same-site URL and identifying heading. No model output or guest approval supplies browser evidence.
+The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) normally requires dialog context when a target mentions a dialog. For navigation, allow the literal suffix only for an exact link and the reconstructed interactive destination check with its verified scope. Retain the check for actual dialog controls. During exploration and independent replay, reject a link advertising a popup or disclosure. Recheck uniqueness, the full landmark path, method, presentation, same-site URL and identifying heading. No model output or guest approval supplies browser evidence.
 
 Run `node --test --test-name-pattern='scoped literal|scoped navigation preserves|literal navigation label|optional interpretation keeps' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs`. Set `A11YQUEST_VERIFY_INSTALL=1` with packages cached to install dependencies offline in each extracted ZIP. Controlled cases include a real dialog trigger, simultaneous alternatives, incorrect regions, changes on replay, malformed evidence and [keyboard and Guidepup Virtual review](../../../web/browser.test.mjs). Keep the original participant observation separate from technical retests.
 
@@ -79,6 +79,33 @@ For a new interactive brief with a heading choice, a separately approved model r
 **Verification.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='heading choice|choices under headings|heading-scoped' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs`. Check keyboard and Guidepup Virtual review, conflicting proposals, missing relationships, wrong or changing controls and independent ZIP replay on controlled pages. The [local wording retest](../unfamiliar-site-sessions.md#heading-choice-retest) records the remaining interruption separately.
 
 One separately authorized synthetic interpretation with Sonnet 5.5 medium preserved a two-word choice, two-word heading, explicit selection stop and prohibition. It took 3.313 seconds and used 1,538 input and 118 output tokens. Estimated cost was US$0.004256 against a US$0.05 local reserve. The provider determines billing. Review stopped before any visit. No participant details were sent, and no model was used in replay.
+
+## Dialog launchers
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Issue #172](https://github.com/coryj627/a11yquest/issues/172) · [Interactive guest policy](guest-permissions.md#interactive-guest-journeys)
+
+“Activate Preview Dialog” can name a button. Keep both words. “Open the Preview dialog” describes a desired dialog and needs clarification. A [named navigation link](#literal-navigation-names) retains its own location and link method. Never shorten a label, guess a title or turn a missing control into another action.
+
+**Review.** One guest decision may include earlier steps and end by opening a dialog. Accept an explicit “Stop when the dialog opens”. Keep all prohibitions. If another action follows the opening, explain the limit on that line before visiting. Retain the whole brief. Opening grants no authority to continue, confirm or dismiss. [Issue #174](https://github.com/coryj627/a11yquest/issues/174) tracks the separate question of evidence for a later action.
+
+**Interpretation.** Optional AI sharing remains a separate decision. A new interactive proposal can identify the possible button and the opening check. Require complete source quotes, the exact label including “Dialog” and the requested order and stop. Reject split, shortened or conflicting proposals. No model can supply a role, locator or proof of a visit.
+
+**Before activation.** Use Playwright’s accessibility snapshot and exact role locators to check the full ancestor path and find one enabled native button of type `button`. A competing control with the full or shortened name stops the visit. The button must be outside forms, pass the guest safety checks and declare `aria-haspopup="dialog"`. Its `aria-controls` must identify one existing, hidden dialog or alert dialog. A matching name alone cannot establish that relationship. A target created only after activation is outside this initial scope.
+
+**After activation.** The [browser check](../../../skills/a11yquest-playwright/scripts/dialog-launcher.mjs) keeps the original nodes in the current page. It requires one newly visible, named modal, the original relationship, a matching role and focus on a visible descendant. Use native modal state for a dialog element and `aria-modal="true"` for an ARIA modal. Check expansion when supplied. Stop on an unexpected navigation, changed relationship, replacement element, missing focus or an unverified result. Do not interact inside the dialog.
+
+**Independent replay.** Record the observed role and accessible name separately from the button label. The reader handoff retains the observed scope and opening check. Each guest and standalone Playwright ZIP re-establishes the exact button path, unique relationship, role, name and focus. Node references and DOM IDs stay out of the plan. Earlier scripts keep their bytes.
+
+Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='dialog launcher|launcher interpretation' web/interactive.test.mjs web/browser.test.mjs web/provider.test.mjs` with cached dependencies. Verify keyboard and Guidepup Virtual review, native and ARIA examples, conflicts, changes during activation, wrong scope, missing focus, stale names and fresh ZIP replay. Keep the [unchanged review](../unfamiliar-site-sessions.md#dialog-launcher-retest) separate from controlled findings.
+
+**Synthetic interpretation trials.** Each request was authorized separately for Sonnet 5.5 medium. The first proposal failed the exact source check. Rejected output was discarded, so the specific mismatch is unknown. After adding a complete quotation example, a different task asked for a navigation link and a later button with similar labels. The model retained both roles in the instructions, both labels, the location, the stop and the prohibition. The host checked the original words and cancelled the visit preview. The two tasks differ, so the comparison cannot isolate the effect of changing the prompt.
+
+| Trial | Result | Time | Input / output tokens | Estimated cost |
+|---|---|---:|---:|---:|
+| One button | Rejected at source check | 3.309 s | 1,701 / 110 | US$0.004502 |
+| Link and button | Accepted for local review | 2.295 s | 1,911 / 154 | US$0.005362 |
+
+The local reserve was US$0.05 per request. The provider determines billing. No retry, fallback, tool, participant text or site visit was involved. The second interpretation matched the simulated provider test that independently checked both controls on a controlled page.
 
 ## Reviewing an unavailable interaction
 

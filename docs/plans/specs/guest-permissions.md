@@ -25,6 +25,7 @@ New public journeys default to a fresh interactive Chromium browser. An operator
 | Follow a link | The exact observed address, link presentation and an identifying destination heading. No direct visit to bypass the link. |
 | Expand a button | A native non-submit button changing from collapsed to expanded. A later requested control must be independently located. |
 | [Pick a choice under a heading](guided-discovery.md#choices-under-headings) | One heading labels the actual section. A single matching checkbox, radio or tab changes selection there. A tab must also reveal its own panel. Replay verifies the same heading, scope, control and change. |
+| [Open a dialog from a named button](guided-discovery.md#dialog-launchers) | One non-submit button owns the previously hidden dialog. Its exact modal opens with focus inside. Opening is the last action. A new guest must verify the same scope, dialog role, name and focus. |
 | Check or uncheck | An enabled native checkbox starting in the opposite state. The browser's checked role, native state and a follow-up read must agree. An indeterminate state or a click that resets the control stops the visit. |
 
 The [compiler](../../../skills/a11yquest-playwright/scripts/generate.mjs) uses interactive guest policy 2 only after reconstruction from the completed receipts. Replay needs its own single-use grant bound to the generated script. A saved journey grants no access. The original document-only guest policy 1 and prepared scripts keep their existing bytes.

@@ -73,7 +73,9 @@ export function checkText(step) {
     case 'results': return 'Check that the results page names the search term.';
     case 'value': return 'The value of “' + step.control.name + '” is “' + step.value + '”.';
     case 'expanded': return 'The “' + step.shows.name + '” menu opens and its controls appear.';
-    case 'dialog': return 'The “' + step.shows.name + '” dialog opens.';
+    case 'dialog': return step.scopePath ? 'The ' + (step.shows.role === 'alertdialog' ? 'alert dialog' : 'dialog') +
+      ' “' + step.shows.name + '” opens and focus moves inside. No control inside is activated.'
+      : 'The “' + step.shows.name + '” dialog opens.';
     case 'closure': return 'The “' + step.hides.name + '” dialog closes and the original page heading returns.';
   }
 }
@@ -83,6 +85,9 @@ export function checkText(step) {
 export function requirement(intent) {
   let text = intent.wording;
   switch (intent.kind) {
+    case 'launcher':
+      text = 'Activate the button “' + intent.name + '”. Check that its dialog opens and focus moves inside.';
+      break;
     case 'choice':
       text = 'Pick “' + intent.name + '” under the “' + intent.choiceHeading + '” heading. ' +
         'Check that it becomes selected. For a tab, also check that its panel appears.';
@@ -136,7 +141,10 @@ export const explanation = {
   choiceScope: 'The browser could not verify which choice belongs to the requested heading. Check both names. Keep the heading if the location matters.',
   choiceWidget: 'The matching item cannot be selected safely. This step needs a radio button, checkbox or tab with a related panel. The browser stopped before acting.',
   choiceState: 'The browser could not verify a change from unselected to selected. The option may already be selected or its panel may be unavailable.',
-  controlType: 'Is this a link name or do you want to open a dialog? For a link, include the full name and location, such as “Activate Calendar Dialog under Widgets in the side navigation”. If you need to open a dialog, keep that step. This guest browser cannot do it.',
+  afterDialog: 'The browser can check that a dialog opens and focus moves inside. It cannot take the next action inside the dialog. Keep that step if you need it.',
+  launcher: 'The browser could not verify which dialog this button opens. It stopped before pressing the button.',
+  modal: 'The browser could not verify that the expected dialog opened with focus inside. It did not activate anything in the dialog.',
+  controlType: 'Is this a link name or do you want to open a dialog? For a link, include the full name and location, such as “Activate Calendar Dialog under Widgets in the side navigation”. To open a dialog, name the button you want to activate, such as “Activate Preview Dialog”. Keep any required dialog name in your instructions.',
   competingControl: 'The browser found another control that could match in the requested area. It stopped before choosing one.',
   navigation: 'Is this the starting address or a link name? Use the same address as above, or name the link and its location, such as “Go to News using the header navigation”. Keep any other steps and checks.',
   destination: 'The destination is outside this visit or would leave you on the same page.',

@@ -1103,3 +1103,29 @@ test('keyboard and Virtual review a heading choice, explain a missing scope and 
   await heading('Revision 1 saved');
   assert.deepEqual(net.requests, ['/', '/']);
 });
+
+test('keyboard and Virtual review a dialog launcher and explain the limit on a following action', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  const request = 'Activate Preview Dialog';
+  net.body = '<button type="button" aria-haspopup="dialog" aria-controls="notes" onclick="notes.showModal()">Preview Dialog</button>' +
+    '<dialog aria-label="Reading notes" id="notes"><button>Proceed</button></dialog>';
+  await input.fill(start);
+  await brief.fill(request + '\nActivate Proceed');
+  await press('Review new site');
+  await heading('Check your instructions');
+  assert.match(await read('Edit brief'), /cannot take the next action[\s\S]*No page was requested[\s\S]*Activate Proceed/);
+  await press('Edit brief');
+  await expect(brief).toHaveValue(request + '\nActivate Proceed');
+  await brief.fill(request + '\nStop when the dialog opens');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /button “Preview Dialog”[\s\S]*focus moves inside[\s\S]*cannot press/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /Preview Dialog[\s\S]*Reading notes[\s\S]*focus moves inside/);
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  assert.deepEqual(net.requests, ['/']);
+});

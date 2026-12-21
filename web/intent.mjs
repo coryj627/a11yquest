@@ -186,7 +186,21 @@ export function headingChoice(source) {
   return { kind: 'choice', name, choiceHeading };
 }
 
+// "Open the Preview dialog" describes an outcome. Only an activation
+// request can name a possible launcher. Keep the entire literal label.
+export function dialogLauncher(source) {
+  const match = /^(?:please )?(?:activate|click) (?:the )?(.+)$/i.exec(source);
+  if (!match) return;
+  const name = unquote(match[1]);
+  if (/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ’'&-]* dialog$/iu.test(name) &&
+      !/\b(?:and|or|then|also|instead|never|not|without|unless|using|via|under|beneath|from|in|by|stop|focus|hover|press|activate|click|open|follow|select|button|menu|link|cancel|proceed|continue)\b/i.test(name)) {
+    return { kind: 'launcher', name };
+  }
+}
+
 function interactiveClause(part) {
+  const launcher = dialogLauncher(part);
+  if (launcher) return [launcher];
   const choice = headingChoice(part);
   if (choice) return [choice];
   if (/^(?:please )?(?:pick|choose|select) .*\bheading\b/i.test(part)) return [{ kind: 'unknown' }];
@@ -294,6 +308,8 @@ export function requirements(brief, interactiveStart) {
       issue ??= { problem: 'arrival', problemLine: arrivalLine };
     } else if (arrivalLine && !navigation) {
       issue ??= { problem: 'stop', problemLine: stopLine };
+    } else if (last.kind === 'launcher' && /^stop when (?:the )?dialog opens$/i.test(stop)) {
+      last.endpoint = 'modal';
     } else if (last.kind === 'choice' && lower(stop) === 'stop when ' + lower(last.name) + ' is selected') {
       last.endpoint = 'selected';
     } else if (last.kind === 'expand' && reveal) {
@@ -332,11 +348,14 @@ export function permitsSoleHeading(route, environment) {
 // Only an operator supplies the isolated host and its separate cart opt-in.
 export function capability(route, environment, simulateCart, interactive) {
   if (interactive) {
+    let launched = false;
     for (const item of route.actions) {
+      if (launched) return { problem: 'afterDialog', problemLine: item.line };
+      launched = item.kind === 'launcher';
       if (item.kind === 'dialog' || (!item.navigation && ['link', 'open'].includes(item.kind) && / dialog$/i.test(item.name))) {
         return { problem: 'controlType', problemLine: item.line };
       }
-      if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand', 'choice'].includes(item.kind) ||
+      if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand', 'choice', 'launcher'].includes(item.kind) ||
           item.results || !item.name) return { problem: 'wording', problemLine: item.line };
       if (unsafeGuestAction(item.name) || (item.choiceHeading && unsafeGuestAction(item.choiceHeading)) || forbidden(item, route.forbid)) {
         return { problem: 'permission', problemLine: item.line };
@@ -375,7 +394,12 @@ export function resolve(intent, observation, route, environment, previous, conte
   const selection = kind === 'choice' && context?.interactive ? locateChoice(intent, headings, controls) : undefined;
   if (kind === 'choice' && !selection) return { reason: 'unsupported' };
   if (selection?.reason) return selection;
-  const roles = { choice: ['tab', 'radio', 'checkbox'], focus: ['button', 'link'], hover: ['button', 'link'], check: ['checkbox'], uncheck: ['checkbox'],
+  if (kind === 'launcher') {
+    const shorter = navigationBase(name);
+    if (!context?.interactive || controls.some(c => c.name && (lower(c.name) === lower(shorter) ||
+        (lower(c.name) === lower(name) && c.role !== 'button')))) return { reason: 'competingControl' };
+  }
+  const roles = { launcher: ['button'], choice: ['tab', 'radio', 'checkbox'], focus: ['button', 'link'], hover: ['button', 'link'], check: ['checkbox'], uncheck: ['checkbox'],
     quantity: ['combobox'], next: ['button'], add: ['button'],
     query: ['searchbox'], search: ['button'], select: ['combobox'], enter: ['textbox', 'searchbox'],
     open: ['button', 'link'], link: ['link'], button: ['button'], expand: ['button'], dialog: ['button'], cancel: ['button'] };
@@ -413,7 +437,8 @@ export function resolve(intent, observation, route, environment, previous, conte
       decision.protectedAnchor = true;
     }
     if (item.role === 'checkbox' && item.checked !== (kind === 'uncheck')) return { reason: 'state' };
-    if (item.role === 'button' && !['focus', 'hover'].includes(kind) && item.expanded !== false) {
+    if (kind === 'launcher' && item.within.some(s => unsafeGuestAction(s.name))) return { reason: 'permission' };
+    if (item.role === 'button' && !['focus', 'hover', 'launcher'].includes(kind) && item.expanded !== false) {
       return { reason: 'unsupported' };
     }
     decision.interactive = true;
@@ -501,7 +526,9 @@ export function proposal(intent, decision, choice) {
   if (decision.effect) step.effect = decision.effect;
   if (within) step.within = within;
   if (item.presentation) step.presentation = item.presentation;
-  if (step.choice) {
+  if (intent.kind === 'launcher') {
+    step.check = 'dialog';
+  } else if (step.choice) {
     step.check = 'selected';
   } else if (decision.interactive && step.input !== 'click') {
     step.check = item.role === 'checkbox' ? 'checked' : step.input;

@@ -1,4 +1,5 @@
 import { choiceRoles, locateChoice, prepareChoice, verifyChoice } from './heading-choice.mjs';
+import { prepareLauncher, verifyModal } from './dialog-launcher.mjs';
 import { prepareAction } from './discovered.mjs';
 
 const pointerPositions = new WeakMap();
@@ -43,6 +44,7 @@ export async function interactiveTarget(page, step, byRole, containers) {
   const target = byRole(scope, step.control).filter({ visible: true });
   if (await target.count() !== 1) throw new Error();
   const paths = [];
+/* modal */  let launchers = 0;
 /* choice */  const headings = [], controls = [];
 /* navigation */  let candidates = 0;
   function collect(nodes, within) {
@@ -52,6 +54,8 @@ export async function interactiveTarget(page, step, byRole, containers) {
 /* navigation */      if (step.navigation && navigationCandidate({ role, name, within }, step.navigation, step.control.name)) candidates++;
 /* choice */      if (step.choice && role === 'heading') headings.push({ name, level: node.level, within });
 /* choice */      if (step.choice && choiceRoles.has(role)) controls.push({ role, name, within });
+/* modal */      if (step.check === 'dialog' && choiceRoles.has(role) &&
+/* modal */          [step.control.name.toLowerCase(), navigationBase(step.control.name).toLowerCase()].includes(name.toLowerCase())) launchers++;
       if (role === step.control.role && name === step.control.name) paths.push(within);
       if (node.children) collect(node.children, containers.includes(role) ? [...within, { role, name }] : within);
     }
@@ -63,6 +67,7 @@ export async function interactiveTarget(page, step, byRole, containers) {
 /* choice */    if (found.reason || found.item.role !== step.control.role || found.choice.level !== step.choice.level ||
 /* choice */        found.choice.depth !== step.choice.depth || found.choice.heading !== step.choice.heading) throw new Error('choiceScope');
 /* choice */  }
+/* modal */  if (step.check === 'dialog' && launchers !== 1) throw new Error('competingControl');
   if (paths.filter(path => JSON.stringify(path) === JSON.stringify(step.scopePath)).length !== 1) throw new Error();
   return target;
 }
@@ -75,6 +80,7 @@ export async function prepareInteractive(page, target, step) {
     if (!await element.isVisible() || !await element.isEnabled()) throw new Error();
     const { input, control } = step;
     const checked = input === 'check';
+/* modal */    if (step.check === 'dialog') return await prepareLauncher(page, target, element);
 /* choice */    if (step.choice) return await prepareChoice(page, target, step, element);
     if (!await element.evaluate((el, action) => {
       if (!el.isConnected || el.closest('[inert], [aria-disabled="true" i]')) return false;
@@ -126,6 +132,7 @@ export async function prepareInteractive(page, target, step) {
 }
 
 export async function verifyInteractive(page, step, byRole, containers) {
+/* modal */  if (step.check === 'dialog') return verifyModal(page, step);
   const target = await interactiveTarget(page, step, byRole, containers);
   const timeout = 3000;
   if (!await target.isVisible() || !await target.isEnabled()) throw new Error();
