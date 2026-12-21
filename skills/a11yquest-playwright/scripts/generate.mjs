@@ -311,6 +311,7 @@ export function render(plan) {
     if (omissions) assert.equal(plan.styles.flatMap(Object.values).filter(v => v === 'withheld').length, plan.withheldStyles);
   }
   const inline = Object.hasOwn(plan, 'styleResponses');
+  let named = false;
   if (inline || Object.hasOwn(plan, 'inlineStyles')) {
     assert(styles && scripts && Number.isInteger(plan.inlineStyles) && plan.inlineStyles > 0 && plan.inlineStyles < 64);
     const marked = /^inline:[a-f0-9]{64}$/;
@@ -322,7 +323,10 @@ export function render(plan) {
       const before = count;
       for (const [key, value] of Object.entries(files)) {
         assert(digest.test(key) && typeof value === 'string');
-        if (marked.test(value)) count++;
+        if (/^inline:named:[a-f0-9]{64}$/.test(value)) {
+          named = true;
+          count++;
+        } else if (marked.test(value)) count++;
         else assert(digest.test(value));
       }
       assert(count > before);
@@ -370,6 +374,17 @@ export function render(plan) {
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withPassive(withFetch(withStorage(embed('interactive.mjs'))));
+      // Keep the approved bare-only runner byte-identical, including its narrower checks.
+      let inlinePolicy = inline ? embed('inline-styles.mjs') : '';
+      if (named) inlinePolicy = inlinePolicy.replace(/^\/\* named \*\//gm, '');
+      else if (inline) {
+        inlinePolicy = inlinePolicy.replace(/^\/\* named \*\/.*\n/gm, '')
+          .replace('headersDistinct }, url)', 'headersDistinct })')
+          .replace('inline, type, body, disposition)', 'inline, type, body)')
+          .replace('const value =\n          inline ?', 'const value = inline ?');
+        guard = guard.replace('inlineStyleProblem(response, url)', 'inlineStyleProblem(response)')
+          .replace("verifyStyle(inline, type, body, headers['content-disposition'])", 'verifyStyle(inline, type, body)');
+      }
       // Only a new visit can authorize the landing origin in its disposable context.
       if (!storage) {
         guard = guard.replace("sandbox allow-scripts allow-same-origin; worker-src 'none';", 'sandbox allow-scripts;');
@@ -377,7 +392,7 @@ export function render(plan) {
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
       const css = styles ? embed('static-styles.mjs') : '';
-      const sheets = inline ? css + embed('inline-styles.mjs')
+      const sheets = inline ? css + inlinePolicy
         : css.replace('links.filter(href => href.length', "links.filter(href => href.includes('?') && href.length");
       const resources = (sheets + (scripts ? embed('script-media.mjs') : '') +
         (inventory ? embed('menu-links.mjs') : '') +

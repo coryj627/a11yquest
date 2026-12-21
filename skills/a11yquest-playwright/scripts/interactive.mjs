@@ -134,7 +134,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* author */      let stage = 'headers';
 /* author */      try {
 /* inline */      if (inline) {
-/* inline */        const problem = inlineStyleProblem(response);
+/* inline */        const problem = inlineStyleProblem(response, url);
 /* author */        stage = problem ?? stage;
 /* inline */        requireScope(!problem, 'response', kind);
 /* inline */      } else
@@ -197,7 +197,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       }
 /* inline */      if (verifyStyle) {
 /* inline */        const body = Buffer.concat(parts);
-/* inline */        await verifyStyle(inline, type, body);
+/* inline */        await verifyStyle(inline, type, body, headers['content-disposition']);
 /* inline */        return { body, headers: safe };
 /* inline */      }
       return { body: Buffer.concat(parts), headers: safe };

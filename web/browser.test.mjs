@@ -1175,9 +1175,20 @@ test('keyboard and Virtual explain a blocked guest response without exposing res
   assert.match(message, /First unconfirmed instruction[\s\S]*Read article/);
   assert.doesNotMatch(message, /hidden-marker|private-marker|inlineDisposition|before sending it/);
   assert.deepEqual(net.requests, ['/', '/hidden-marker.css']);
-  net.scripts['/hidden-marker.css'] = { body: 'a{color:navy}',
-    headers: { 'content-type': 'text/css', 'content-disposition': 'inline' },
-    fields: { 'content-type': ['text/css'], 'content-disposition': ['inline'] } };
+  function respond(disposition) {
+    net.scripts['/hidden-marker.css'] = { body: 'a{color:navy}',
+      headers: { 'content-type': 'text/css', 'content-disposition': disposition },
+      fields: { 'content-type': ['text/css'], 'content-disposition': [disposition] } };
+  }
+  respond('inline; filename=private-marker.css');
+  await press('Edit brief');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const mismatch = await read('Start a new journey');
+  assert.match(mismatch, /could not match the suggested filename to the requested stylesheet/);
+  assert.doesNotMatch(mismatch, /hidden-marker|private-marker|inlineNameMismatch/);
+  respond('inline; filename=hidden-marker.css');
   net.article = '<h1>Read article</h1>';
   await press('Edit brief');
   await press('Review new site');

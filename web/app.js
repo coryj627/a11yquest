@@ -817,7 +817,8 @@ function explore(draft, interpretation) {
         const responseReason = {
           refresh: 'The response asked the browser to reload or open another page.',
           inlineDisposition: 'The site asked the browser to display the file inline, as part of the page. This file cannot use that instruction.',
-          inlineParameters: 'The site asked the browser to display the file inline with extra instructions. This visit blocks those instructions.',
+          inlineParameters: 'The site asked the browser to display the file inline with extra instructions this visit cannot verify.',
+          inlineNameMismatch: 'The browser could not match the suggested filename to the requested stylesheet.',
           dispositionFields: 'The browser could not verify a single instruction for handling this file.',
           attachmentDisposition: 'The site marked the file as a download. Downloads are blocked during a guest visit.',
           disposition: 'The site sent a file handling instruction that this visit blocks.',
