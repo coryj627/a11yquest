@@ -204,6 +204,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* prepared */    await restrictRequests(page, origin, run);
 /* classic *//* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
 /* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
+/* dismiss */    guard.forDialog(plan.steps.at(-2).nativeFrom);
 /* xhr */    guard.background.forOutcome(plan.xhrDigest);
 /* bag */    guard.background.blockMenuBag();
 /* data */    await guard.background.configureMenu(plan.menuData);

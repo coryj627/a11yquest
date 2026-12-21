@@ -1,4 +1,5 @@
 import { choiceRoles, locateChoice, prepareChoice, verifyChoice } from './heading-choice.mjs';
+import { dismissalTarget, prepareNativeDialog, verifyDismissal } from './dialog-action.mjs';
 import { prepareLauncher, verifyModal } from './dialog-launcher.mjs';
 import { prepareAction } from './discovered.mjs';
 
@@ -37,6 +38,7 @@ export function navigationCandidate({ role, name, within }, navigation, label) {
 // Shared by the authoring browser and the standalone test. Scope by the
 // rendered ancestor chain, including unnamed landmarks, on every read.
 export async function interactiveTarget(page, step, byRole, containers) {
+/* dismiss */  if (step.check === 'dismiss') return dismissalTarget(page, step, byRole, containers);
   if (page.frames().length !== 1 || await page.getByRole('dialog').or(page.getByRole('alertdialog')).count()) {
     throw new Error();
   }
@@ -80,6 +82,7 @@ export async function prepareInteractive(page, target, step) {
     if (!await element.isVisible() || !await element.isEnabled()) throw new Error();
     const { input, control } = step;
     const checked = input === 'check';
+/* dismiss */    if (step.nativeFrom !== undefined || step.check === 'dismiss') return await prepareNativeDialog(page, target, element, step);
 /* modal */    if (step.check === 'dialog') return await prepareLauncher(page, target, element);
 /* choice */    if (step.choice) return await prepareChoice(page, target, step, element);
     if (!await element.evaluate((el, action) => {
@@ -132,6 +135,7 @@ export async function prepareInteractive(page, target, step) {
 }
 
 export async function verifyInteractive(page, step, byRole, containers) {
+/* dismiss */  if (step.check === 'dismiss') return verifyDismissal(page);
 /* modal */  if (step.check === 'dialog') return verifyModal(page, step);
   const target = await interactiveTarget(page, step, byRole, containers);
   const timeout = 3000;

@@ -1652,3 +1652,40 @@ test('launcher interpretation keeps a navigation label and a later button distin
   assert.deepEqual(result.confirmed.map(step => step.shows.name), ['Map Dialog', 'Map key']);
   assert.deepEqual(net.requests, ['/', '/article']);
 });
+
+test('dialog action interpretation preserves the final request, stop and prohibition without granting a visit', async t => {
+  const { app, api, net, send } = await setup(t, { visit: false, guestMode: 'interactive' });
+  const open = { source: 'I want to activate Preview Dialog', kind: 'launcher', target: 'Preview Dialog', value: '' };
+  const close = { source: 'I would like to click Proceed', kind: 'dialogAction', target: 'Proceed', value: '' };
+  const stop = { source: 'Stop when the dialog closes', kind: 'stopAtDismissal', target: '', value: '' };
+  const parts = [open, close, stop, prohibition];
+  const tasks = parts.map(p => p.source);
+  const data = { url: start, brief: tasks.join('\n') };
+  assert.throws(() => interpret(tasks, { parts: [open, { ...close, target: 'Cancel' }, stop, prohibition] },
+    'Public', undefined, false, start), SourceMismatch);
+  for (const changed of [{ ...close, kind: 'open' }, { ...close, kind: 'link' },
+    { ...close, target: 'Confirm', source: 'Click Confirm' }, { ...close, source: 'Never click Proceed' },
+    { ...close, source: 'Click Proceed and accept terms' }]) {
+    const proposed = [open, changed, stop, prohibition];
+    assert.equal(interpret(proposed.map(p => p.source), { parts: proposed }, 'Public', undefined, false, start).brief, undefined);
+  }
+  assert.equal(interpret(tasks, { parts: [open, close, { ...stop, kind: 'stopAtDialog' }, prohibition] },
+    'Public', undefined, false, start).brief, undefined);
+  const preview = await app('interpretpreview', data);
+  assert.match(preview.body, /stopAtDismissal/);
+  assert.ok(!preview.body.includes(start));
+  api.data = reply({ parts });
+  const offer = await send(preview, data);
+  assert.ok(offer.accept, JSON.stringify(offer));
+  const visit = await app('interpretuse', { token: offer.accept });
+  assert.deepEqual(visit.remaining.map(i => i.kind), ['launcher', 'dialogAction']);
+  assert.equal(visit.stop, stop.source);
+  assert.deepEqual(visit.forbid, ['Submit']);
+  assert.deepEqual(net.lookups, []);
+  net.body = '<button type="button" aria-haspopup="dialog" aria-controls="demo" onclick="demo.showModal()">Preview Dialog</button>' +
+    '<dialog id="demo" aria-label="Demo"><button onclick="demo.close()">Proceed</button></dialog>';
+  const stopped = await app('exploreallow', { token: visit.token });
+  assert.equal(stopped.status, 'interrupted');
+  assert.equal(stopped.commands, 1);
+  assert.deepEqual(net.requests, ['/']);
+});

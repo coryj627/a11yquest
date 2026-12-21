@@ -4,7 +4,7 @@ import { modelContext } from '../skills/a11yquest-interview/scripts/share.mjs';
 import { consequential } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
 import { briefSteps, Problem } from './author.mjs';
 import { actionText } from './guided.js';
-import { capability, dialogLauncher, forbidden, headingChoice, linkEndpoint, navigationRequest, pageReference, requirements, unavailableInteraction } from './intent.mjs';
+import { capability, dialogAction, dialogLauncher, forbidden, headingChoice, linkEndpoint, navigationRequest, pageReference, requirements, unavailableInteraction } from './intent.mjs';
 import { SchemaMismatch, SourceMismatch } from './proposals.mjs';
 import { revise } from './revision.mjs';
 
@@ -70,7 +70,8 @@ const instructions = (publicLinks, scoped, launchers) => 'Interpret the ordered 
       'For example, for "I want to click Sample Dialog" use source "I want to click Sample Dialog", kind launcher, target "Sample Dialog", value "". ' +
       'A label ending in Dialog inside a navigation request remains a link with its location in source. Otherwise for activate or click on a label ending in Dialog, use launcher with the entire label as target. ' +
       'For a request to open a named dialog use dialog instead. Never infer its title from the launcher. For a stop when the dialog opens use stopAtDialog with both fields empty. ' +
-      'Keep any following action separate even if unsupported. '
+      'For a separate request to activate or click a button after the launcher use dialogAction with its exact label as target and empty value. ' +
+      'For a stop when the dialog closes use stopAtDismissal with both fields empty. Never infer a safe effect or change a label to Cancel. Keep any other action separate even if unsupported. '
     : '') +
   'For all other kinds leave both fields empty. Use askTarget, askValue, askMethod, askStop or unclear for material uncertainty. ' +
   'Never guess a label, remove a restriction or substitute a supported action.';
@@ -104,7 +105,7 @@ function formats(publicLinks, scoped = false, launchers = false) {
   return {
     brief: { system: instructions(publicLinks, scoped, launchers),
       schema: interpretationSchema([...kinds, ...linkStops.keys(), ...(scoped ? ['choice', 'stopAtSelection'] : []),
-        ...(launchers ? ['launcher', 'stopAtDialog'] : [])]) },
+        ...(launchers ? ['launcher', 'dialogAction', 'stopAtDialog', 'stopAtDismissal'] : [])]) },
     edit: { system: editInstructions(publicLinks), schema: interpretationSchema(kinds) },
   };
 }
@@ -173,7 +174,7 @@ export function interpretation(data, adapter, environment, parent, simulateCart,
   const prior = parent ? editContext(parent, data.request) : { clarifications: data.answers ?? [] };
   const packet = format(environment, parent, tasks, interactiveStart);
   const capabilities = packet === launchers
-    ? 'Same-site links and choices under headings. A verified button may open a related dialog as the final action. The browser must independently verify its name, role and focus inside. No action inside the dialog.'
+    ? 'Same-site links and choices under headings. Only the browser can verify a dialog opens with focus inside and whether a requested button only closes it and returns focus. No consent, confirmation or submission.'
     : packet === choices
     ? 'Same-site links and choices under headings. The browser must independently verify the section, control and change of selection.'
     : environment === 'Public' ? 'Only same-site document links are available. Verify link destinations only.'
@@ -210,7 +211,7 @@ function checkedParts(proposal, schema) {
     throw error;
   }
   for (const { kind, target, value } of proposal.parts) {
-    const needsTarget = named.includes(kind) || kind === 'launcher' || kind === 'choice' || kind === 'stopAtNamedHeading';
+    const needsTarget = named.includes(kind) || kind === 'dialogAction' || kind === 'launcher' || kind === 'choice' || kind === 'stopAtNamedHeading';
     assert(needsTarget ? target : ['select', 'quantity', 'stop'].includes(kind) || !target);
     assert(Boolean(value) === ['enter', 'select', 'menu', 'search', 'quantity', 'query', 'choice'].includes(kind));
   }
@@ -375,9 +376,11 @@ function checkPart(part, parent, environment, simulateCart, interactiveStart) {
       consequential.some(pattern => pattern.test(source)) ||
       /\b(?:apply|check ?out|sign in|log in|sign out|log out)\b/i.test(source)) return permission;
   if (kind === 'stopAtDialog') return /^stop when (?:the )?dialog opens$/i.test(source) ? undefined : conflict;
-  if (kind === 'launcher') {
+  if (kind === 'stopAtDismissal') return /^stop when (?:the )?dialog closes$/i.test(source) ? undefined : conflict;
+  if (kind === 'launcher' || kind === 'dialogAction') {
     const candidate = source.replace(/^(?:I want to|I would like to|I['’]d like to) /i, '');
-    if (dialogLauncher(candidate)?.name !== target) return conflict;
+    const request = kind === 'launcher' ? dialogLauncher(candidate) : dialogAction(candidate);
+    if (request?.name !== target) return conflict;
     part.wording = candidate;
     return;
   }
@@ -623,7 +626,11 @@ export function interpret(tasks, proposal, environment, parent, simulateCart, in
     const splitLauncher = packet === launchers && original.actions.some(action =>
       / dialog["”]?$/i.test(action.wording) && !parts.some(part =>
         part.line === action.line && part.source === action.wording && part.kind === 'launcher'));
-    if (missing || splitLauncher || (original.stop && / dialog opens$/i.test(original.stop) &&
+    const splitAction = packet === launchers && original.actions.some((action, index) =>
+      index > 0 && / dialog["”]?$/i.test(original.actions[index - 1].wording) && !parts.some(part =>
+        part.line === action.line && part.source === action.wording && part.kind === 'dialogAction'));
+    if (missing || splitLauncher || splitAction || (original.stop && / dialog closes$/i.test(original.stop) &&
+        !parts.some(part => part.kind === 'stopAtDismissal' && part.source === original.stop)) || (original.stop && / dialog opens$/i.test(original.stop) &&
         !parts.some(part => part.kind === 'stopAtDialog' && part.source === original.stop)) ||
         (original.stop && / is selected$/i.test(original.stop) &&
         !parts.some(part => part.kind === 'stopAtSelection' && part.source === original.stop))) {
@@ -657,8 +664,8 @@ export function interpret(tasks, proposal, environment, parent, simulateCart, in
       continue;
     }
     if (part.reason || kind === 'forbid') continue;
-    if (kind === 'stopAtSelection' || kind === 'stopAtDialog') {
-      const expected = kind === 'stopAtSelection' ? 'selected' : 'modal';
+    if (kind === 'stopAtSelection' || kind === 'stopAtDialog' || kind === 'stopAtDismissal') {
+      const expected = kind === 'stopAtSelection' ? 'selected' : kind === 'stopAtDismissal' ? 'dismiss' : 'modal';
       if (route.stop !== part.source || route.actions.at(-1)?.endpoint !== expected) part.reason = conflict;
       continue;
     }

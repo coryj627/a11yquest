@@ -74,8 +74,9 @@ export function checkText(step) {
     case 'value': return 'The value of “' + step.control.name + '” is “' + step.value + '”.';
     case 'expanded': return 'The “' + step.shows.name + '” menu opens and its controls appear.';
     case 'dialog': return step.scopePath ? 'The ' + (step.shows.role === 'alertdialog' ? 'alert dialog' : 'dialog') +
-      ' “' + step.shows.name + '” opens and focus moves inside. No control inside is activated.'
+      ' “' + step.shows.name + '” opens and focus moves inside.' + (step.nativeFrom === undefined ? ' No control inside is activated.' : '')
       : 'The “' + step.shows.name + '” dialog opens.';
+    case 'dismiss': return 'The “' + step.hides.name + '” dialog closes and focus returns to the button that opened it.';
     case 'closure': return 'The “' + step.hides.name + '” dialog closes and the original page heading returns.';
   }
 }
@@ -85,6 +86,9 @@ export function checkText(step) {
 export function requirement(intent) {
   let text = intent.wording;
   switch (intent.kind) {
+    case 'dialogAction':
+      text = 'Activate “' + intent.name + '” inside that dialog only if the button just closes it. Check that focus returns to the button that opened it.';
+      break;
     case 'launcher':
       text = 'Activate the button “' + intent.name + '”. Check that its dialog opens and focus moves inside.';
       break;
@@ -141,7 +145,9 @@ export const explanation = {
   choiceScope: 'The browser could not verify which choice belongs to the requested heading. Check both names. Keep the heading if the location matters.',
   choiceWidget: 'The matching item cannot be selected safely. This step needs a radio button, checkbox or tab with a related panel. The browser stopped before acting.',
   choiceState: 'The browser could not verify a change from unselected to selected. The option may already be selected or its panel may be unavailable.',
-  afterDialog: 'The browser can check that a dialog opens and focus moves inside. It cannot take the next action inside the dialog. Keep that step if you need it.',
+  afterDialog: 'The browser cannot take the next action inside the dialog. It can only use a button that just closes the dialog. Keep your full instructions.',
+  dismiss: 'The browser could not verify that the button only closes the dialog. It stopped before pressing it. Keep your full instructions.',
+  dismissed: 'The browser could not verify that the dialog closed and focus returned to the button that opened it.',
   launcher: 'The browser could not verify which dialog this button opens. It stopped before pressing the button.',
   modal: 'The browser could not verify that the expected dialog opened with focus inside. It did not activate anything in the dialog.',
   controlType: 'Is this a link name or do you want to open a dialog? For a link, include the full name and location, such as “Activate Calendar Dialog under Widgets in the side navigation”. To open a dialog, name the button you want to activate, such as “Activate Preview Dialog”. Keep any required dialog name in your instructions.',

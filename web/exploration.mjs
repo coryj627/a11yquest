@@ -287,7 +287,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           mkdirSync(folder, { mode: 0o700 });
           record('started', { permission, ...mode, menuData, environment, url, route, limits, until, edit, interpretation });
           commands++;
-          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy, menuData);
+          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy, menuData, route.actions.at(-2)?.nativeFrom);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;
@@ -353,7 +353,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           reason = 'ambiguousOutcome';
           alternatives = error.alternatives;
         } else if (error instanceof Problem) reason = sharing ? 'filterFailed' : 'filterUnavailable';
-        else if (['launcher', 'modal', 'choiceState', 'choiceScope', 'filterMissing', 'filterUnconfirmed', 'menuStart', 'menuOpen', 'menuArrival',
+        else if (['launcher', 'modal', 'dismiss', 'dismissed', 'choiceState', 'choiceScope', 'filterMissing', 'filterUnconfirmed', 'menuStart', 'menuOpen', 'menuArrival',
           'menuAmbiguous', 'menuMissing', 'menuChanged', 'menuLate'].includes(error.message)) reason = error.message;
         else if (phase || error.message === 'unconfirmed') reason = 'unconfirmed';
         else reason = browser ? 'changed' : 'unavailable';

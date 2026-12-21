@@ -7,6 +7,7 @@ import { setupFetch } from './setup-fetch.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
 import { consequential } from './consequential.mjs';
 
+/* dismiss */export const nativeDialogs = new WeakMap();
 // Also embedded in the standalone script. The browser stays offline. Only
 // the host can make a pinned, credential-free request for a checked target.
 export function unsafeGuestAction(text) {
@@ -28,6 +29,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   const stopped = controller.signal;
   const pins = new Map();
   let pending, expected, first, origin, attempts = 0, bytes = 0;
+/* dismiss */  let native;
 /* passive */  let sealedDocument;
   counts.requests = 0;
   function stop() {
@@ -178,6 +180,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       stopped.throwIfAborted();
       const request = route.request();
       const kind = request.resourceType();
+/* dismiss */      requireScope(!native?.locked, 'request', kind);
       if (['document', 'script', 'stylesheet'].includes(kind)) resource = kind;
       requireScope(request.frame() === page.mainFrame() && request.method() === 'GET' &&
         !request.redirectedFrom(), 'request', resource);
@@ -236,10 +239,19 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* scripts */      if (kind === 'document') scripts.document();
 /* scripts */      if (verifyScript) verifyScript(response);
 /* styles */      if (kind === 'document') styles.document(target.href, response.body);
+/* dismiss */      if (native && kind === 'document' && native.documents++ >= native.from) {
+/* dismiss */        response.headers['content-security-policy'] += ", script-src 'none'; connect-src 'none'";
+/* dismiss */        native.ready = true;
+/* dismiss */      }
       await route.fulfill({ status: 200, ...response });
     } catch { outside('unverified', resource); }
   });
   return {
+/* dismiss */    forDialog(from) {
+/* dismiss */      requireScope(!expected && !native && Number.isInteger(from) && from >= 0);
+/* dismiss */      native = { from, documents: 0 };
+/* dismiss */      nativeDialogs.set(page, native);
+/* dismiss */    },
     async begin() {
       stopped.throwIfAborted();
       requireScope(!expected && page.url() === 'about:blank');

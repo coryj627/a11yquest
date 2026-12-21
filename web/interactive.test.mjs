@@ -1847,11 +1847,11 @@ test('dialog launcher preserves the full label, earlier scopes, later instructio
   const lines = [headerLink, sideLink, choose, launch, 'Activate Proceed', 'Never submit'];
   const review = await preview(lines.join('\n'));
   assert.deepEqual(review.tasks, lines);
-  assert.deepEqual(review.remaining.map(i => i.kind), ['link', 'link', 'choice', 'launcher', 'open']);
+  assert.deepEqual(review.remaining.map(i => i.kind), ['link', 'link', 'choice', 'launcher', 'dialogAction']);
   assert.equal(review.remaining[3].name, 'Preview Dialog');
   assert.equal(review.remaining[4].name, 'Proceed');
-  assert.equal(review.problem, 'afterDialog');
-  assert.equal(review.problemLine, 5);
+  assert.equal(review.problem, undefined);
+  assert.equal(review.remaining[3].nativeFrom, 2);
   assert.deepEqual(review.forbid, ['Submit']);
   const good = await preview(modalBrief);
   assert.equal(good.problem, undefined);
@@ -1881,6 +1881,8 @@ test('dialog launcher verifies the named modal and focus again in a fresh ZIP', 
   const fresh = workspace(root);
   assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
   assert.deepEqual(fresh.handoff(saved.key).steps.at(-1).transition.shows, last.shows);
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.doesNotMatch(render(plan), /forDialog|nativeDialogs|nativeFrom/);
   const runCopy = async html => {
     const { cwd } = await extract(t, fresh, await fresh('export', saved));
     simulateDocuments(cwd, exhibits, html);
@@ -1951,5 +1953,104 @@ test('dialog launcher after a heading choice verifies a related alert dialog wit
   for (const html of [net.body.replace('role="alertdialog"', 'role="dialog"'), net.body.replace('dismiss.focus()', ''),
     net.body.replace('aria-modal="true"', ''), net.body.replace('Layout', 'Other')]) {
     await assert.rejects(runCopy(html), { code: 1, stdout: /^indeterminate / });
+  }
+});
+
+const finalAction = 'Activate Proceed';
+const closeBrief = [launch, finalAction, 'Stop when the dialog closes', 'Never submit'].join('\n');
+const nativeOpener = '<button type="button" aria-haspopup="dialog" aria-controls="help" commandfor="help" command="show-modal">Preview Dialog</button>';
+const nativeClose = '<button type="button" commandfor="help" command="close">Proceed</button>';
+const nativeModal = nativeOpener + '<dialog id="help" aria-label="Guide notes">' + nativeClose + '</dialog>';
+
+test('dialog action needs an exact final activation, a matching stop and unchanged restrictions', async t => {
+  const { preview, net } = setup(t);
+  const review = await preview(closeBrief);
+  assert.equal(review.problem, undefined);
+  assert.equal(review.remaining.at(-1).kind, 'dialogAction');
+  assert.equal(review.stop, 'Stop when the dialog closes');
+  assert.deepEqual(review.forbid, ['Submit']);
+  assert.equal((await preview(launch + '\nClick Close')).problem, undefined);
+  for (const bad of ['Activate Approve', 'Activate Submit', 'Activate Confirm', 'Activate Buy', 'Activate Allow cookies',
+    'Activate Proceed or Back', 'Activate Proceed\nOpen Elsewhere', 'Activate Proceed\nStop when the dialog opens',
+    'Activate Proceed\nNever activate Proceed', 'Activate Proceed\nStop on the results page', 'Follow Proceed link',
+    'Activate Proceed then submit', 'Activate Proceed under Terms', 'Activate Proceed\nActivate Proceed']) {
+    assert.ok((await preview(launch + '\n' + bad)).problem, bad);
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('dialog dismissal rechecks a five-action guest route and its focus return in a fresh ZIP', async t => {
+  const { net, app, preview, allow, root } = setup(t);
+  net.body = exhibits;
+  net.article = '<h1>Exhibits</h1>' + sidebar(calendar);
+  const page = '<h1>Calendar Dialog</h1>' + density(radio) + nativeModal + '<button type="button">Proceed</button>';
+  net.scripts = { '/calendar': { body: page } };
+  const review = await preview([headerLink, sideLink, choose, closeBrief].join('\n'));
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(review);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'destination', 'selected', 'dialog', 'dismiss']);
+  assert.deepEqual(result.confirmed.at(-1).within, { role: 'dialog', name: 'Guide notes' });
+  assert.deepEqual(net.requests, ['/', '/article', '/calendar']);
+  await assert.rejects(allow(review));
+  const saved = await app('approve', { token: result.approve });
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
+  assert.deepEqual(fresh.handoff(saved.key).steps.at(-1).transition.hides, result.confirmed[3].shows);
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.match(render(plan), /guard\.forDialog\(/);
+  for (const from of [undefined, null, true, -1, 1.5, 3]) {
+    const copy = structuredClone(plan);
+    copy.steps.at(-2).nativeFrom = from;
+    assert.throws(() => render(copy));
+  }
+  async function runCopy(body) {
+    const { cwd } = await extract(t, fresh, await fresh('export', saved));
+    simulateDocuments(cwd, exhibits, net.article, false, {}, { '/calendar': { body } });
+    return replayExtraction(cwd);
+  }
+  const log = await runCopy(page);
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.commandCount, 6);
+  assert.equal(log.requests, 3);
+  assert.equal(log.modelCalls, 0);
+  for (const changed of [page.replace('Guide notes', 'Other notes'), page.replace(nativeClose, ''),
+    page.replace(nativeClose, nativeClose + nativeClose), page.replace('command="close"', 'command="request-close"'),
+    page.replace('command="close"', 'onclick="help.close()"'), page.replace(nativeClose, '<form>' + nativeClose + '</form>'),
+    page.replace(nativeClose, '<p>Delete</p>' + nativeClose), page.replace('Layout', 'Other'),
+    page + '<script>document.addEventListener("click",()=>fetch("/write"))</script>']) {
+    await assert.rejects(runCopy(changed), { code: 1, stdout: /^indeterminate / });
+  }
+});
+
+test('dialog action stops before an unverified button even when the page calls it harmless', async t => {
+  const { net, explore } = setup(t);
+  for (const body of [
+    previewModal, nativeModal.replace(nativeClose, '<p>Delete</p>' + nativeClose),
+    nativeModal.replace(nativeClose, nativeClose.replace('button type', 'button aria-description="Grant permission" type')),
+    nativeModal.replace(nativeClose, nativeClose.replace('Proceed', '<label for="extra">Proceed</label>')) +
+      '<input id="extra" type="checkbox">',
+    nativeModal.replace('Guide notes', 'Accept terms'), nativeModal.replace(nativeClose, 'Approve this change' + nativeClose),
+    nativeModal.replace(nativeClose, '<p>Only a demo</p><form method="dialog">' + nativeClose + '</form>'),
+    nativeModal.replace(nativeClose, '<a href="/other">Proceed</a>'),
+    nativeModal.replace(nativeClose, '<button type="submit">Proceed</button>'),
+    nativeModal.replace(nativeClose, nativeClose.repeat(2)), nativeModal.replace(nativeClose, '<button>Back</button>') + nativeClose,
+    nativeModal.replace(nativeClose, '<section aria-label="More">' + nativeClose + '</section>'),
+    nativeModal.replace(nativeClose, nativeClose.replace('button type', 'button value="agree" type')),
+    nativeModal.replace(nativeClose, nativeClose.replace('commandfor="help"', 'commandfor="other"')),
+    nativeModal.replace(nativeClose, nativeClose.replace('command="close"', 'onclick="location.href=\'/other\'"')),
+    nativeModal.replace(nativeClose, nativeClose.replace('command="close"', 'command="request-close"')),
+    nativeModal.replace(nativeClose, nativeClose.replace('Proceed', 'Delete').replace('<button ', '<button aria-label="Proceed" ')),
+    nativeModal.replace('<dialog', '<dialog role="alertdialog"'), '<body onclick="fetch(\'/other\')">' + nativeModal,
+    nativeModal + '<script src="/app.js"></script>', nativeModal + '<script>fetch("/other")</script>',
+  ]) {
+    net.body = body;
+    const start = net.requests.length;
+    const result = await explore(closeBrief);
+    assert.equal(result.status, 'interrupted', body);
+    assert.ok(result.commands <= 2, body);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests.slice(start), ['/'], body);
   }
 });

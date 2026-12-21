@@ -185,6 +185,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     const check = { check: step.check };
     if (interactive) {
       check.input = step.input;
+      if (step.nativeFrom !== undefined) check.nativeFrom = step.nativeFrom;
       check.scopePath = step.scopePath;
       if (step.choice) check.choice = step.choice;
       if (step.navigation) check.navigation = step.navigation;
