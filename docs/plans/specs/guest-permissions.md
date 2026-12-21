@@ -114,7 +114,7 @@ The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) resto
 
 1. Keep the sandbox, content security policy, script source checks, byte limits and network controls. Use the current Playwright Chromium session to observe the initial document. Chromium’s audit must report one enforced `script-src` refusal of type `kEvalViolation`. An audit alone cannot identify the event that triggered the guest guard.
 2. Observe a trusted, enforced `securitypolicyviolation` for `eval` in the top document through a private Chromium world. Its reporting function is unavailable to site scripts. Require agreement on the source address and position after adjusting for zero-based audit coordinates. Match the source against a unique document or script response delivered by the guard. Bind the address, line, column and content digest into one SHA-256 value. Do not persist raw events, code, file names or coordinates.
-3. Require the guest’s separate evaluation signal exactly once. More than one enforced report stops the visit even when one attempt may have triggered multiple policies. See [the report comparison](#script-request-initiators). A generic stop message always stops the guest. The signal cannot substitute for either browser record. Reject mismatches, repetition, conflicting active violations and attempts after setup. An error in a script still stops the visit. The existing exclusions for images, fonts, media and style attributes remain unchanged.
+3. Require the guest’s separate evaluation signal exactly once. More than one enforced report stops the visit even when one attempt may have triggered multiple policies. See [the report comparison](#comparing-evaluation-reports). A generic stop message always stops the guest. The signal cannot substitute for either browser record. Reject mismatches, repetition, conflicting active violations and attempts after setup. An error in a script still stops the visit. The existing exclusions for images, fonts, media and style attributes remain unchanged.
 4. Remove the private observer from future documents and clear temporary source data before the first action. A clean visit with no refusal needs no recovery record. Otherwise all three observations must agree. Missing evidence or unavailable checks prevent recovery. Keep the ordinary restrictions on the destination and the script-free dialog step.
 
 **Proof of the requested result.** Require a unique matching link in the requested header navigation, its permitted destination and verified arrival. Continue only through the remaining independently observed actions, including any named section, choice, dialog opening, dismissal and focus return. A visible link, a caught error or a page message cannot complete the journey.
@@ -125,6 +125,35 @@ The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) resto
 
 - [Controlled browser cases](../../../web/interactive.test.mjs) compare a working header link with missing, ambiguous, unsafe and ineffective controls. An unrelated operation, fabricated signal, missing event, duplicate attempt or script failure must still stop. Check isolation, one-use authorization, all five actions and independent ZIP replay, including changed controls, code and arrival.
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) check the visit limit, interruption, plan review and separate run decision. Compare earlier runner bytes and reopen pre-change approvals. Keep the [public retest](../unfamiliar-site-sessions.md#blocked-evaluation-retest) separate from these controls and the pending human check.
+
+### Comparing evaluation reports
+
+**Decision for [#193](https://github.com/coryj627/a11yquest/issues/193).** Keep the stop at the second enforced evaluation report. Two different verified positions distinguish the reports. A repeated position cannot establish whether the browser blocked one call or several. Neither result establishes that the page recovered. The [author explanation](../web-authoring.md#explore-a-new-site) describes what the browser could verify and identifies the first unconfirmed instruction.
+
+**Controlled comparison.** The [offline experiment](../../../references/evaluation/evaluation-reports.test.mjs) used fresh contexts with the guest’s restriction on dynamic evaluation. It observed both Chromium audits and trusted events from an isolated world, including events that can arrive after the real guest stops. The test compared the policy text in memory. The table counts only enforced observations.
+
+| Controlled input | Audits | Trusted events | Reported positions |
+| --- | ---: | ---: | ---: |
+| One call under the host rule | 1 | 1 | 1 |
+| Two calls from a loop under the host rule | 2 | 2 | 1 |
+| Two calls from different positions | 2 | 2 | 2 |
+| One call under the host and a different page rule | 2 | 2 | 1 |
+| One call with two identical extra page rules | 3 | 3 | 1 |
+| One call with an extra report-only rule | 1 | 1 | 1 |
+
+Different policy text distinguished overlapping rules in the controlled case. The report-only rule produced a separate advisory audit and event. In a second pair the response headers, document and script bytes were identical. One fixture input added an identical copy of the host policy at runtime and made one call. The other made two calls at the same position under the host alone. Both produced two enforced audits and two trusted events with matching policy text at one position. The same ambiguity held for blocked string timers. No dynamic code ran.
+
+Pausing on exceptions in the offline experiment separated one caught evaluation error from two. A page could also throw an unrelated evaluation error, and neither blocked timer case produced such a pause. The guest never pauses for this check. These signals cannot reliably count attempts.
+
+**Guest evidence.** The [existing source observer](../../../skills/a11yquest-playwright/scripts/script-initiator.mjs) compares the first two enforced evaluation audits available at the stop. Each point must be in range for a parsed script in the document’s default context. Match its identity, address and source digest to the original inline text or external bytes delivered on the same frame and loader. An external delivery can reach Playwright before the browser reports its request. Keep both observations separately within the existing limits and require a unique match by the browser response.
+
+Return only “same” for one verified script and point, “different” for different verified addresses or coordinates, or “unknown” when the evidence is incomplete or ambiguous. Clear temporary evidence with the document. Never wait for more reports, combine them, change the site policy or grant another attempt. The [single refusal checks](#blocked-dynamic-evaluation), guest isolation, one-use permission and independent ZIP replay remain unchanged. The comparison is absent from generated runners and approvals.
+
+**Verification.** With cached dependencies run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='evaluation reports|blocked evaluation recovery|guest operation diagnostics|script initiator|script source diagnostics|explain inline script' web/interactive.test.mjs web/script-media.test.mjs web/browser.test.mjs references/evaluation/evaluation-reports.test.mjs`.
+
+- [Source checks](../../../web/script-media.test.mjs) cover both notification orders, missing evidence, conflicts, changed bytes and stale documents.
+- [Fresh guests and ZIPs](../../../web/interactive.test.mjs) check the stop, spent permission and replay rejection when the same document gains a second enforced rule. [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) check the explanation and first unconfirmed instruction.
+- The [separate public retest](../unfamiliar-site-sessions.md#evaluation-report-retest) found different verified positions. The [milestone plan](../unfamiliar-site-authoring.md#delivery-order) tracks [#195](https://github.com/coryj627/a11yquest/issues/195) to evaluate whether a bounded set of distinct refusals could be verified independently on both visits. Matching or uncertain reports remain unresolved.
 
 ### Inline stylesheet disposition
 
@@ -552,7 +581,7 @@ The first privacy check with titles in headings found them in private observatio
 
 **Limits.** In the controlled comparison a later script insertion and a dynamic import both supplied a script stack. A matched caller cannot establish which method was used, whether the file was required or whether it is safe to run. The evidence supports identifying a caller in these cases. It is insufficient to accept an undeclared script. Keep the refusal, including on independent replay.
 
-**Report comparison.** The [public retest](../unfamiliar-site-sessions.md#script-initiator-retest) stopped at a different check. In a separate offline comparison, one call at one position under two enforced policies and two calls at that position under one policy each produced two enforced audits, two trusted events and two guard signals. One call under one policy produced one of each. Enabling the observer left the counts unchanged. The explanation reports multiple notifications without counting attempts. [#193](https://github.com/coryj627/a11yquest/issues/193) tracks whether the two cases can be distinguished.
+**Report comparison.** The [public retest](../unfamiliar-site-sessions.md#script-initiator-retest) stopped at a different check. In a separate offline comparison, one call at one position under two enforced policies and two calls at that position under one policy each produced two enforced audits, two trusted events and two guard signals. One call under one policy produced one of each. Enabling the observer left the counts unchanged. The explanation reports multiple notifications without counting attempts. The [follow-up comparison](#comparing-evaluation-reports) under [#193](https://github.com/coryj627/a11yquest/issues/193) tested whether the two cases can be distinguished.
 
 **Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='script initiator|script source diagnostics|inline script|blocked evaluation recovery' web/script-media.test.mjs web/browser.test.mjs web/interactive.test.mjs`.
 

@@ -808,7 +808,10 @@ function explore(draft, interpretation) {
           fetchLate: 'The site tried to get more data after the starting page opened.',
           fetchChanged: 'The background requests changed when the starting page opened.',
           evaluation: state.evaluationRule === 'repeated'
-            ? 'The browser blocked the page from running text as code. The visit stopped because the browser sent multiple reports. One attempt can trigger several reports.'
+            ? 'The browser blocked the page from running text as code. The visit stopped after a second report. ' +
+              (state.evaluationReports === 'different' ? 'The reports point to different places in the code.'
+                : state.evaluationReports === 'same' ? 'Both reports point to the same place in the code. One attempt can trigger several reports.'
+                : 'The browser could not verify where both reports came from. One attempt can trigger several reports.')
             : 'The browser could not verify a single blocked attempt to run text as code during setup. It stopped the visit.',
           scriptChanged: 'The browser could not verify the scripts for this page.',
           scriptSource: 'The browser could not confirm that the original page listed this script. It stopped before using the file.',
