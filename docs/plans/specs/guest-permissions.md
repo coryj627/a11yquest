@@ -55,6 +55,30 @@ The guard checks the public address first. For parameterized background reads an
 - Replay the same menu ZIP against a protected setup path. It must stop before the first control without sending the protected request. The authoring diagnostic stays out of exported scripts and results. Compare prior runner bytes and reopen a saved approval.
 - Keep the [separate public reassessment](#author-selected-case) distinct from synthetic replay and participant evidence.
 
+### Guest response diagnostics
+
+[Issue #177](https://github.com/coryj627/a11yquest/issues/177) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Response diagnostic](../../../skills/a11yquest-playwright/scripts/response-diagnostic.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
+
+**Decision.** A [path stop](#request-path-diagnostics) can happen before dispatch. A response stop means the host sent the request and received a reply. Explain why that reply could not be used and keep the first unconfirmed instruction visible. Stop the guest and spend the visit decision as before. No automatic retries or extra requests.
+
+**Evidence.** The browser cannot tell which host check rejected a response. Only after the host guard rejects one, record the first failed rule in `responseRule` and the resource class in `resource` (page, stylesheet, script or menu data). Use the existing checks in their existing order. Report the category alone, without raw status codes, field values, filenames, addresses or response bodies. The failed visit keeps its ordinary private record.
+
+| Rule in the local receipt | Rejection |
+|---|---|
+| `refresh`, `inlineDisposition`, `attachmentDisposition`, `disposition`, `encoding` | The response carries a blocked refresh, file handling or encoding instruction. |
+| `redirectTarget`, `redirectLanding` | The initial redirect fails the allowed address or previously approved landing check. |
+| `menuHeaders`, `typeFields` | The changing menu fails the public response policy, or the menu or script lacks an unambiguous type declaration. |
+| `redirectStatus`, `accessDenied`, `notFound`, `rateLimit`, `status` | A direct success response was required. The host received a redirect, access refusal, missing resource, rate limit or another status. |
+| `location`, `missingType`, `mediaType` | A success response carries an unexpected destination or lacks the required file type and encoding. |
+
+A nonempty `Content-Disposition` stops the guest. A leading inline or attachment directive can explain that decision. It cannot prove a valid or unique field, the absence of parameters or safe handling. The [unchanged guest retest](../unfamiliar-site-sessions.md#response-diagnostic-retest) identified the inline category on a stylesheet. [#179](https://github.com/coryj627/a11yquest/issues/179) tracks a separate evaluation. This change grants no exception.
+
+**Verification.** With cached dependencies run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='guest response|complete unambiguous public response|checked file can be delivered|never widen the first navigation|a fresh revision grant|first path stop' web/interactive.test.mjs web/browser.test.mjs web/changing-menu.test.mjs web/menu-data.test.mjs`.
+
+- Exercise each rule, including conflicting failures and changed landing addresses. Check one-use authority and the absence of response markers in the result, private records and keyboard and Guidepup Virtual explanation.
+- After an interrupted guest writes temporary storage, verify a new guest starts empty and can save the controlled journey. The ZIP must independently verify the full route and reject a refused status, redirect, inline disposition or changed media type. Diagnostics remain outside the handoff, script, ZIP and run result.
+- Compare earlier runner bytes and reopen previous approvals. Retain both the original interruption and the separate diagnostic visit.
+
 ### Blocked background reads
 
 [Issue #136](https://github.com/coryj627/a11yquest/issues/136) · [Shared guard](../../../skills/a11yquest-playwright/scripts/setup-fetch.mjs) · [Browser and ZIP tests](../../../web/setup-fetch.test.mjs) · [Combined journey](../../../web/interactive.test.mjs)

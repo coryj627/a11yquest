@@ -814,6 +814,25 @@ function explore(draft, interpretation) {
           size: 'The site exceeded the download limit.', limit: 'The visit reached the request limit.',
           address: 'The site’s network addresses changed during the visit.',
         };
+        const responseReason = {
+          refresh: 'The response asked the browser to reload or open another page.',
+          inlineDisposition: 'The site asked the browser to display the file inline, as part of the page. This visit blocks files with that instruction.',
+          attachmentDisposition: 'The site marked the file as a download. Downloads are blocked during a guest visit.',
+          disposition: 'The site sent a file handling instruction that this visit blocks.',
+          encoding: 'The site sent an encoded response. This visit requires an unencoded response.',
+          redirectTarget: 'The redirect did not match the allowed starting address.',
+          redirectLanding: 'The redirect did not match the approved destination.',
+          menuHeaders: 'The response did not meet the requirements for public menu data.',
+          typeFields: 'The browser could not verify a single file type for this response.',
+          redirectStatus: 'The site returned a redirect where this visit requires a direct response.',
+          accessDenied: 'The site did not grant access to this request.',
+          notFound: 'The site reported that the requested resource was missing.',
+          rateLimit: 'The site reported too many requests.',
+          status: 'The site did not return the required success status.',
+          location: 'The response included a destination address where none was allowed.',
+          missingType: 'The site did not specify a file type.',
+          mediaType: 'The file type or character encoding did not match what the browser expected.',
+        }[state.responseRule];
         const pathReason = state.boundary === 'path' && {
           shoppingBag: 'The address matched the rule for shopping bags. A matching address alone cannot tell us whether the request would change the bag.',
           accountAccess: 'The address matched the rule for account access.',
@@ -827,15 +846,17 @@ function explore(draft, interpretation) {
         } else if (state.resource === 'xhr') {
           work.append(el('p', 'The browser blocked a request for more data. It could not verify that the page would work without it.'));
         } else if (rules[state.boundary]) {
-          const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page' }[state.resource];
-          work.append(el('p', (what ? what + ' blocked. ' : '') + (pathReason || rules[state.boundary])));
+          const what = { script: 'Script', stylesheet: 'Stylesheet', document: 'Page', fetch: responseReason && 'Menu response' }[state.resource];
+          work.append(el('p', (what ? what + ' blocked. ' : '') + (responseReason || pathReason || rules[state.boundary])));
         }
       }
       if (state.alternatives?.length > 1) {
         work.append(el('h2', 'Which heading did you mean?'), list(state.alternatives),
           el('p', 'Choose Edit brief to name the heading in your stopping point. A new visit needs your permission.'));
       }
-      if (state.uncertain) work.append(el('p', background
+      if (state.uncertain) work.append(el('p', state.responseRule
+        ? 'The browser sent the request and stopped before using the response. Check what happened before trying again.'
+        : background
         ? 'Earlier requests may have reached the site. Their effects are uncertain. Check before trying again.'
         : 'A request may have been sent. Its effect is uncertain. Check before trying again.'));
       if (state.lastView) {

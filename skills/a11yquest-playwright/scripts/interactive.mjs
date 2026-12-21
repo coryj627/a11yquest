@@ -5,6 +5,7 @@ import { legacyScript, scriptChecks } from './script-media.mjs';
 import { publicMenuHeaders } from './menu-links.mjs';
 import { setupFetch } from './setup-fetch.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
+import { diagnoseResponse } from './response-diagnostic.mjs';
 import { consequential } from './consequential.mjs';
 
 /* dismiss */export const nativeDialogs = new WeakMap();
@@ -126,12 +127,16 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     return documentBytes(url, addresses[0], stopped, counts, async response => {
       const { headers, statusCode } = response;
       const type = headers['content-type'] ?? '';
+/* author */      let stage = 'headers';
+/* author */      try {
       requireScope(!headers.refresh && !headers['content-disposition'] && !headers['content-encoding'], 'response');
       if (initial && [301, 302, 307, 308].includes(statusCode)) {
+/* author */        stage = 'redirectTarget';
         const redirect = wwwStart(start);
         requireScope(redirect && (headers.location === redirect || headers.location + '/' === redirect &&
           new URL(redirect).pathname === '/'), 'redirect');
         const target = publicAddress(headers.location);
+/* author */        stage = 'redirectLanding';
         requireScope(!landing || landing === target.href, 'redirect');
         return { redirect: target };
       }
@@ -142,16 +147,27 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         stylesheet: /^text\/css(?:\s*;\s*charset=utf-8)?$/i,
       };
 /* data */      if (kind === 'fetch') {
+/* author */        stage = 'menuHeaders';
 /* inventory */        if (background.menu?.changing) requireScope(publicMenuHeaders(headers), 'response', kind);
+/* author */        stage = 'typeFields';
 /* data */        const fields = response.headersDistinct?.['content-type'];
 /* data */        requireScope(typeof type === 'string' && (!fields || fields.length === 1), 'response', kind);
 /* data */      }
 /* scripts */      if (kind === 'script') {
+/* author */        stage = 'typeFields';
 /* scripts */        const fields = response.headersDistinct?.['content-type'];
 /* scripts */        requireScope(typeof type === 'string' && (!fields || fields.length === 1), 'response', kind);
 /* scripts */        if (!types.script.test(type)) types.script = legacyScript;
 /* scripts */      }
+/* author */      stage = 'format';
       requireScope(statusCode === 200 && !headers.location && types[kind].test(type), 'response');
+/* author */      } catch (error) {
+/* author */        if (!counts.responseRule && ['response', 'redirect'].includes(counts.boundary)) {
+/* author */          counts.resource = kind;
+/* author */          counts.responseRule = diagnoseResponse(stage, response);
+/* author */        }
+/* author */        throw error;
+/* author */      }
       const parts = [];
       let size = 0;
       for await (const chunk of response) {
