@@ -96,13 +96,35 @@ A nonempty `Content-Disposition` stops the guest except for [verified stylesheet
 
 The private receipt uses a fixed `operationRule` and an optional `operationPolicy`. The host observes the existing guest through Playwright’s Chromium session and `Audits.issueAdded`. Keep only the first recognized enforced policy kind in the current observation. Ignore report-only events and exclusions from the existing guard. Clear the observation on navigation and after confirmation. If audits are unavailable, retain the original stop with no policy claim. Never save raw audit events, console text, file details, code or addresses in the diagnostic.
 
-The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) restores the original guard calls for standalone replay. The ZIP has no audit dependency. Each run verifies the journey and enforces the same restrictions independently. A caught error or a plausible control provides no permission to proceed. [#189](https://github.com/coryj627/a11yquest/issues/189) tracks the separate recovery evaluation.
+The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) restores the original guard calls for standalone replay. The explanatory diagnostic stays local. Only a new approval that depends on [verified recovery](#blocked-dynamic-evaluation) requires Chromium policy evidence in the ZIP. A caught error or a plausible control provides no permission to proceed.
 
 **Verification.** With cached dependencies run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='operation diagnostics|active operations|script source diagnostics' web/interactive.test.mjs web/browser.test.mjs web/script-media.test.mjs`.
 
 - [Controlled guests](../../../web/interactive.test.mjs) distinguish browser events, incomplete responses, navigation checks, simulated messages and enforced policy refusals. Both `eval()` and `new Function()` produced the same refusal. A forged event and a guest without browser audits produced no policy claim.
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguish an unverified message from browser evidence and identify the first unconfirmed instruction. A fresh guest starts with empty storage. Its independent ZIP completes the original fixture and stops on added dynamic evaluation, a frame, a window request or a socket.
 - Compare runner bytes and reopen earlier approvals. Keep [the public retest](../unfamiliar-site-sessions.md#guest-operation-retest) separate from synthetic and participant evidence.
+
+### Blocked dynamic evaluation
+
+[Issue #189](https://github.com/coryj627/a11yquest/issues/189) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Evidence check](../../../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) · [Receipt verification](../../../web/discovered.mjs)
+
+**Decision.** Keep dynamic evaluation blocked. On a new, signed-out interactive journey that starts with an explicitly named header navigation link, the guest can check that link after one verified refusal on the opening document. The existing visit decision covers these checks. The author sees the condition before the visit and the observed block before saving. Recovery applies only to the requested route. It says nothing about other features on the page.
+
+**Before any author action**
+
+1. Keep the sandbox, content security policy, script source checks, byte limits and network controls. Use the current Playwright Chromium session to observe the initial document. Chromium’s audit must report one enforced `script-src` refusal of type `kEvalViolation`. An audit alone cannot identify the event that triggered the guest guard.
+2. Observe a trusted, enforced `securitypolicyviolation` for `eval` in the top document through a private Chromium world. Its reporting function is unavailable to site scripts. Require agreement on the source address and position after adjusting for zero-based audit coordinates. Match the source against a unique document or script response delivered by the guard. Bind the address, line, column and content digest into one SHA-256 value. Do not persist raw events, code, file names or coordinates.
+3. Require the guest’s separate evaluation signal exactly once. A generic stop message always stops the guest. The signal cannot substitute for either browser record. Reject mismatches, repetition, conflicting active violations and attempts after setup. An error in a script still stops the visit. The existing exclusions for images, fonts, media and style attributes remain unchanged.
+4. Remove the private observer from future documents and clear temporary source data before the first action. A clean visit with no refusal needs no recovery record. Otherwise all three observations must agree. Missing evidence or unavailable checks prevent recovery. Keep the ordinary restrictions on the destination and the script-free dialog step.
+
+**Proof of the requested result.** Require a unique matching link in the requested header navigation, its permitted destination and verified arrival. Continue only through the remaining independently observed actions, including any named section, choice, dialog opening, dismissal and focus return. A visible link, a caught error or a page message cannot complete the journey.
+
+**Approval and replay.** The private visit record binds the initial eligibility and, when used, the single refusal and its digest. The [standalone test](../../../skills/a11yquest-playwright/assets/journey.spec.mjs.in) requires fresh matching evidence before taking the first action. A missing refusal, changed location or changed source bytes stop that replay. Earlier approvals and visits without a verified refusal keep the original guard and do not gain the recovery path. The reader handoff carries the count only. The browser result does not establish screen reader behavior.
+
+**Verification.** With cached dependencies run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='blocked evaluation recovery' web/interactive.test.mjs web/browser.test.mjs`.
+
+- [Controlled browser cases](../../../web/interactive.test.mjs) compare a working header link with missing, ambiguous, unsafe and ineffective controls. An unrelated operation, fabricated signal, missing event, duplicate attempt or script failure must still stop. Check isolation, one-use authorization, all five actions and independent ZIP replay, including changed controls, code and arrival.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) check the visit limit, interruption, plan review and separate run decision. Compare earlier runner bytes and reopen pre-change approvals. Keep the [public retest](../unfamiliar-site-sessions.md#blocked-evaluation-retest) separate from these controls and the pending human check.
 
 ### Inline stylesheet disposition
 

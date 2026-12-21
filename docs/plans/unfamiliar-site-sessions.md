@@ -151,3 +151,11 @@ One fresh guest counted 39 requests and one block in 894 ms of browser work. Thr
 The [controlled checks](specs/guest-permissions.md#guest-operation-diagnostics) reproduced the same browser finding with both `eval()` and `new Function()`. A page can imitate a stop message. The public evidence does not establish which function was used, who produced the message, whether the page recovered or what caused the previous visits to stop. There was no AI transfer, retry, save or public replay.
 
 [#189](https://github.com/coryj627/a11yquest/issues/189) tracks whether recovery can be verified with dynamic evaluation still blocked. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original keyboard and VoiceOver check.
+
+### Blocked evaluation retest
+
+With [#189](https://github.com/coryj627/a11yquest/issues/189), automated review in Chrome 159 at 320 CSS pixels with forced colors preserved all five instructions in order. Focus reached “Allow this guest journey?” Guidepup Virtual read all five names and the restriction on the last action. Local review made no site requests.
+
+One fresh guest counted 40 requests and one block in 934 ms of browser work. Three stylesheet and 34 external script responses passed the inline checks. The guest withheld a further script response before delivery because the [original page had no matching entry](specs/guest-permissions.md#script-source-diagnostics). The visit ended during initial loading, before the first action. It could not establish recovery from a blocked evaluation. The evidence does not identify what requested the script or prove that an earlier visit stopped for the same reason.
+
+On a separate [controlled journey](specs/guest-permissions.md#blocked-dynamic-evaluation) the guest and an independent ZIP verified both destinations, the choice, dialog opening and dismissal after one blocked attempt. Twelve altered replays stopped. The public journey had no retry, AI transfer, save or replay. [#191](https://github.com/coryj627/a11yquest/issues/191) tracks the missing script entry. The original keyboard and VoiceOver check remains open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).

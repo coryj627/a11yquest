@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
+import { blockedEvaluation } from '../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
 import { run } from './artifacts.mjs';
@@ -2566,4 +2568,190 @@ test('guest operation diagnostics stay local across a fresh grant and independen
   assert.equal(log.modelCalls, 0);
   assert.doesNotMatch(JSON.stringify(log), absent);
   for (const extra of changed) await assert.rejects(replay(extra), { code: 1, stdout: /^indeterminate / });
+});
+
+const caughtEvaluation = 'try{new Function("document.title=1")()}catch(error){if(error.name!=="EvalError")throw error}';
+const setupScript = code => '<script>' + code + '</script>';
+const afterDenial = exhibits + setupScript(caughtEvaluation);
+
+test('blocked evaluation recovery requires the named header, link and actual arrival', async t => {
+  const { net, preview, allow, explore } = setup(t);
+  net.article = '<h1>Exhibits</h1>';
+  net.body = afterDenial;
+  const visit = await preview(headerLink);
+  assert.equal(visit.evaluationPolicy, 1);
+  assert.deepEqual(net.requests, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.equal(result.blockedEvaluation, 1);
+  assert.equal(result.blockedRequests, 0);
+  assert.deepEqual(result.confirmed[0].scopePath.map(s => s.role), ['banner', 'navigation']);
+  assert.equal(result.confirmed[0].check, 'destination');
+  assert.deepEqual(net.requests.splice(0), ['/', '/article']);
+  await assert.rejects(allow(visit));
+  const outside = afterDenial.replaceAll('header', 'main');
+  for (const markup of [outside, afterDenial + exhibits, afterDenial.replace('Exhibits', 'Other'),
+    afterDenial.replace('/article', '/checkout'), afterDenial.replace('/article', 'https://other.example.org/'),
+    afterDenial.replace('<a ', '<a onclick="return false" ')]) {
+    net.body = markup;
+    const denied = await explore(headerLink);
+    assert.equal(denied.status, 'interrupted');
+    assert.equal(denied.approve, undefined);
+    assert.deepEqual(net.requests.splice(0), ['/']);
+  }
+  net.body = afterDenial;
+  net.article = '<h1>Another page</h1>';
+  assert.equal((await explore(headerLink)).status, 'interrupted');
+  assert.deepEqual(net.requests, ['/', '/article']);
+});
+
+test('blocked evaluation recovery keeps one grant, empty storage and all five checks through a fresh ZIP', async t => {
+  const { app, net, root, preview, allow } = setup(t);
+  const request = [headerLink, sideLink, choose, closeBrief].join('\n');
+  net.body = exhibits + '<script defer src="/setup.js"></script>';
+  net.article = '<h1>Exhibits</h1>' + sidebar(calendar);
+  const page = '<h1>Calendar Dialog</h1>' + density(radio) + nativeModal;
+  const state = 'if(localStorage.length||sessionStorage.length||document.cookie)document.querySelector("a").remove();' +
+    'localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes";';
+  const file = { headers: { 'content-type': 'text/javascript', 'content-disposition': 'inline' },
+    fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] },
+    body: state + caughtEvaluation + ';/* private-marker */' };
+  net.scripts = { '/calendar': { body: page }, '/setup.js': file };
+  const visit = await preview(request);
+  assert.deepEqual(net.requests, []);
+  const result = await allow(visit);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.equal(result.blockedEvaluation, 1);
+  assert.equal(result.inlineScripts, 1);
+  assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'destination', 'selected', 'dialog', 'dismiss']);
+  assert.deepEqual(net.requests.splice(0), ['/', '/setup.js', '/article', '/calendar']);
+  await assert.rejects(allow(visit));
+  const saved = await app('approve', { token: result.approve });
+  assert.equal(saved.blockedEvaluation, 1);
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  assert.equal((await fresh('open', saved)).blockedEvaluation, 1);
+  assert.equal(fresh.handoff(saved.key).blockedEvaluation, 1);
+  assert.doesNotMatch(JSON.stringify([result, saved, fresh.handoff(saved.key)]), /private-marker|evaluationDigest|setup\.js/);
+  async function replay({ first = net.body, second = net.article, third = page, script = file } = {}) {
+    const { cwd } = await extract(t, fresh, await fresh('export', saved));
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), /private-marker|setup\.js/);
+    simulateDocuments(cwd, first, second, false, {}, { '/calendar': { body: third }, '/setup.js': script });
+    return replayExtraction(cwd);
+  }
+  const log = await replay();
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.blockedEvaluation, 1);
+  assert.equal(log.modelCalls, 0);
+  for (const change of [
+    { first: net.body.replaceAll('header', 'main') },
+    { first: net.body.replace('/article', '/wrong') },
+    { first: net.body + setupScript(caughtEvaluation) },
+    { first: net.body + setupScript('window.open()') },
+    { script: { ...file, body: file.body + ' ' } },
+    { second: net.article.replace('Exhibits', 'Something else') },
+    { second: net.article.replace('Widgets', 'Something else') },
+    { second: net.article + setupScript(caughtEvaluation) },
+    { third: page.replace('Compact', 'Other') },
+    { third: page.replace('command="show-modal"', 'command="hide-popover"') },
+    { third: page.replace('Proceed', 'Other') },
+    { third: page + '<script src="/setup.js"></script>' },
+  ]) {
+    assert.notDeepEqual({ first: net.body, second: net.article, third: page, script: file, ...change },
+      { first: net.body, second: net.article, third: page, script: file });
+    await assert.rejects(replay(change), { code: 1, stdout: /^indeterminate / }, JSON.stringify(change));
+  }
+});
+
+test('blocked evaluation recovery cannot excuse other stops, fabricated signals or repeated attempts', async t => {
+  const { app, net, explore } = setup(t);
+  net.article = '<h1>Exhibits</h1>';
+  const fake = "dispatchEvent(new SecurityPolicyViolationEvent('securitypolicyviolation'," +
+    "{effectiveDirective:'script-src',blockedURI:'eval',disposition:'enforce'}))";
+  for (const code of [
+    fake, "console.warn('a11yQuest:blocked-evaluation')", 'eval("1")',
+    'for(let i=0;i<2;i++){' + caughtEvaluation + '}',
+    ...[fake, 'throw Error("private-marker")', "console.warn('a11yQuest:scope-stop')",
+      "console.warn('a11yQuest:blocked-evaluation')", 'window.open()', 'console.warn=()=>{};window.open()',
+      'document.forms[0].requestSubmit()', 'document.forms[0].submit("extra")',
+      "new WebSocket('wss://other.example.org/private-marker')", 'new Worker("/private-marker.js")',
+      'document.body.append(document.createElement("iframe"))', "fetch('/private-marker',{method:'POST'})",
+      "try{eval('1')}catch{}", "document.head.append(Object.assign(document.createElement('base'),{href:'/'}))",
+    ].map(operation => caughtEvaluation + ';' + operation),
+  ]) {
+    net.body = '<form></form>' + exhibits + setupScript(code);
+    const result = await explore(headerLink);
+    assert.equal(result.reason, 'boundary', code);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests.splice(0), ['/'], code);
+  }
+  net.body = afterDenial;
+  assert.equal((await explore('Follow Exhibits')).reason, 'boundary');
+  assert.deepEqual(net.requests.splice(0), ['/']);
+  net.article += setupScript(caughtEvaluation);
+  assert.equal((await explore(headerLink)).reason, 'boundary');
+  assert.deepEqual(net.requests.splice(0), ['/', '/article']);
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('blocked evaluation recovery needs exactly one matched audit, trusted event and stop before sealing', async () => {
+  async function trial(sequence, expected, column = 6, bytes = 'sample') {
+    const session = new EventEmitter();
+    session.send = async method => method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'one' } : {};
+    const reject = () => { throw new Error('refused'); };
+    const proof = await blockedEvaluation(null, session, reject, expected);
+    proof.source(start, Buffer.from(bytes));
+    const detail = { violatedDirective: 'script-src', isReportOnly: false, contentSecurityPolicyViolationType: 'kEvalViolation',
+      sourceCodeLocation: { url: start, lineNumber: 1, columnNumber: column } };
+    let result;
+    for (const item of sequence) {
+      if (item === 'audit' || item === 'report') session.emit('Audits.issueAdded', { issue: { details: {
+        contentSecurityPolicyIssueDetails: { ...detail, isReportOnly: item === 'report' },
+      } } });
+      if (item === 'signal') proof.reported();
+      if (item === 'seal') result = await proof.seal();
+      if (item === 'event' || item === 'different') session.emit('Runtime.bindingCalled', {
+        name: 'reportRefusal', payload: JSON.stringify([start, item === 'event' ? 2 : 3, column + 1]),
+      });
+    }
+    return result;
+  }
+  const valid = ['audit', 'event', 'signal', 'seal'];
+  const digest = await trial(valid);
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  assert.equal(await trial(['audit', 'signal', 'event', 'seal'], digest), digest);
+  assert.equal(await trial(['seal']), undefined);
+  for (const sequence of [
+    ['audit', 'seal'], ['event'], ['signal'], ['audit', 'event', 'seal'], ['audit', 'signal', 'seal'],
+    ['report', 'event', 'signal', 'seal'], ['audit', 'different', 'signal', 'seal'],
+    ['audit', 'audit'], ['audit', 'event', 'event'], ['audit', 'signal', 'signal'],
+    [...valid, 'event'], [...valid, 'audit'], [...valid, 'signal'],
+  ]) await assert.rejects(trial(sequence), /refused/);
+  await assert.rejects(trial(['seal'], digest), /refused/);
+  await assert.rejects(trial(valid, digest, 7), /refused/);
+  await assert.rejects(trial(valid, digest, 6, 'changed'), /refused/);
+});
+
+test('blocked evaluation recovery binds the original document and cannot be added to a clean ZIP', async t => {
+  const { net, app, explore } = setup(t);
+  net.article = '<h1>Exhibits</h1>';
+  for (const first of [exhibits, afterDenial]) {
+    net.body = first;
+    const result = await explore(headerLink);
+    assert.equal(result.status, 'complete');
+    const saved = await app('approve', { token: result.approve });
+    async function replay(body) {
+      const { cwd } = await extract(t, app, await app('export', saved));
+      const script = readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8');
+      assert.equal(script.includes('reportRefusal'), first === afterDenial);
+      simulateDocuments(cwd, body, net.article);
+      return replayExtraction(cwd);
+    }
+    const log = await replay(first);
+    assert.equal(log.unassisted.outcome, 'completed');
+    assert.equal(log.blockedEvaluation, first === afterDenial ? 1 : undefined);
+    await assert.rejects(replay(first === afterDenial ? exhibits : afterDenial), { code: 1, stdout: /^indeterminate / });
+    if (first === afterDenial) await assert.rejects(replay(first + ' '), { code: 1, stdout: /^indeterminate / });
+  }
 });

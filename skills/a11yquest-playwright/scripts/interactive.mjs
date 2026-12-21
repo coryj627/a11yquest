@@ -8,6 +8,7 @@ import { legacyScript, scriptChecks } from './script-media.mjs';
 import { publicMenuHeaders } from './menu-links.mjs';
 import { setupFetch } from './setup-fetch.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
+import { blockedEvaluation } from './blocked-evaluation.mjs';
 import { observePolicy } from './operation-diagnostic.mjs';
 import { diagnoseResponse } from './response-diagnostic.mjs';
 import { consequential } from './consequential.mjs';
@@ -98,9 +99,19 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* storage */  page.on('console', msg => {
 /* storage */    if (msg.type() === 'warning' && msg.text() === 'Service Worker registration blocked by Playwright') stopOperation('serviceWorkerSignal');
 /* storage */  });
+/* denial */  let evaluation, evaluationDigest, auditSession;
+/* denial */  page.on('console', msg => {
+/* denial */    if (msg.text() !== 'a11yQuest:blocked-evaluation') return;
+/* denial */    if (evaluation) evaluation.reported();
+/* denial */    else stopOperation('pageSignal');
+/* denial */  });
   await context.addInitScript(() => {
-    const block = () => console.warn('a11yQuest:scope-stop');
+/* denial */    const warn = console.warn.bind(console);
+    const block = () => warn('a11yQuest:scope-stop');
+/* denial */    const refused = console.warn.bind(console, 'a11yQuest:blocked-evaluation');
     addEventListener('securitypolicyviolation', event => {
+/* denial */      if (event.isTrusted && event.disposition === 'enforce' && event.effectiveDirective === 'script-src' &&
+/* denial */          event.blockedURI === 'eval') return refused();
       if (!['img-src', 'font-src', 'media-src', 'style-src-attr'].includes(event.effectiveDirective)) block();
     });
 /* fetch */    // Capture before page scripts can replace logging or cancel the default error report.
@@ -133,7 +144,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   });
   await context.setOffline(true);
   await context.routeWebSocket('**/*', socket => { stopOperation('socket'); return socket.close().catch(() => {}); });
-/* author */  await observePolicy(page, evidence);
+/* author */  auditSession = await observePolicy(page, evidence);
 
   async function read(url, kind, initial = false) {
     stopped.throwIfAborted();
@@ -301,10 +312,25 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* dismiss */        response.headers['content-security-policy'] += ", script-src 'none'; connect-src 'none'";
 /* dismiss */        native.ready = true;
 /* dismiss */      }
+/* denial */      if (evaluation && (kind === 'document' || kind === 'script')) evaluation.source(target.href, response.body);
       await route.fulfill({ status: 200, ...response });
     } catch { outside('unverified', resource); }
   });
   return {
+/* denial */    async forHeader(digest) {
+/* denial */      requireScope(!expected && !evaluation, 'evaluation');
+/* denial */      evaluation = await blockedEvaluation(page, auditSession, rule => {
+/* denial */        if (!stopped.aborted) counts.evaluationRule = rule;
+/* denial */        outside('evaluation', 'script');
+/* denial */      }, digest);
+/* denial */      stopped.throwIfAborted();
+/* denial */    },
+/* denial */    async sealEvaluation() {
+/* denial */      evaluationDigest = await evaluation?.seal();
+/* denial */      stopped.throwIfAborted();
+/* denial */      if (evaluationDigest) counts.blockedEvaluation = 1;
+/* denial */    },
+/* denial */    get evaluationDigest() { return evaluationDigest; },
 /* dismiss */    forDialog(from) {
 /* dismiss */      checkOperation('dialogSetup', !expected && !native && Number.isInteger(from) && from >= 0);
 /* dismiss */      native = { from, documents: 0 };

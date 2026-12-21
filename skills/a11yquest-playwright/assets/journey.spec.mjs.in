@@ -211,6 +211,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* styles */    guard.styles.expect(plan.styles);
 /* inline */    guard.css.expect(plan.styleResponses);
 /* scripts */    guard.scripts.expect(plan.scripts);
+/* denial */    await guard.forHeader(plan.evaluationDigest);
     stage = 'starting state';
     const context = page.context();
     if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();
@@ -237,6 +238,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* interactive */      expectedURL = await guard.begin();
 /* interactive */      const response = await page.goto(expectedURL);
 /* fetch */      await guard.background.ready(plan.fetchDigests);
+/* denial */      await guard.sealEvaluation();
       expect(response?.ok()).toBe(true);
     }, async () => {
 /* classic */      await expect(page).toHaveURL(plan.start);

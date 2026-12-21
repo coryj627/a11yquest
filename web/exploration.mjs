@@ -74,6 +74,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     // A later page or an unrelated action cannot establish the effect of
     // missing data on this page. Never infer filtering from selection alone.
     if (interactive && !revision && route.actions.length === 1 && only.requireFilter) mode.xhrPolicy = 1;
+    if (interactive && !revision && only?.kind === 'link' && only.navigation?.area === 'header') mode.evaluationPolicy = 1;
     const menu = interactive && !revision && menuRequest(route.actions);
     if (menu) mode.xhrPolicy = 3;
     if (menu && ['focus', 'hover'].includes(only.kind)) mode.menuWait = 1;
@@ -156,6 +157,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       try {
         if (commands) record('finished', interactive && !interrupted
           ? { ...result, styles: browser.guard.styles.pins, scripts: browser.guard.scripts.pins,
+              ...(result.blockedEvaluation && { evaluationDigest: browser.guard.evaluationDigest }),
               ...(result.inlineStyles && { styleResponses: browser.guard.css.pins }),
               ...(result.withheldXHR && { xhrDigest: browser.guard.background.xhrDigest }),
               ...(result.withheldFetches && { fetchDigests: browser.guard.background.digests }) } : result);
@@ -288,7 +290,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           mkdirSync(folder, { mode: 0o700 });
           record('started', { permission, ...mode, menuData, environment, url, route, limits, until, edit, interpretation });
           commands++;
-          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy, menuData, route.actions.at(-2)?.nativeFrom);
+          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy, menuData, route.actions.at(-2)?.nativeFrom, mode.evaluationPolicy);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;
