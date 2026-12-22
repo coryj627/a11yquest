@@ -133,7 +133,9 @@ export async function bundle(revision, attempts, exportLabel) {
           : plan.menuData ? '. Allow the reviewed guest actions, same-site scripts and styles, and one menu file. A missing or changed menu file stops the run.'
           : '. Allow only the reviewed guest actions and same-site scripts and styles. Unexpected actions stop the run.'),
       plan.storagePolicy && 'The site can use temporary storage across pages. Each run starts empty and discards this storage when it ends. No browser storage is included in this ZIP.',
-      plan.evaluationDigest && 'The browser blocked one attempt to run text as code during setup. Replay must block the same attempt, verify the header link and its destination, and check every remaining action.',
+      plan.evaluationDigests?.length === 2
+        ? 'The browser blocked text from running as code in two places during setup. Replay must verify both blocks in order, the header link, its destination and every remaining action.'
+        : (plan.evaluationDigest || plan.evaluationDigests) && 'The browser blocked one attempt to run text as code during setup. Replay must block the same attempt, verify the header link and its destination, and check every remaining action.',
       plan.inlineScripts && 'The site marked a script for use within the page. Replay checks its declaration and the addresses, types and contents of all external scripts on that page. Changed file handling instructions stop the run.',
       (plan.usesLegacyScripts ?? plan.scripts?.some(Boolean)) && 'Some pages used an older JavaScript media type. Replay checks the addresses, types and contents of the external scripts on those pages. Changes stop the run.',
       plan.fetchDigests?.length && 'The browser blocked background traffic while the first page opened. Content may differ. Replay must block exactly the same background requests and verify every step again.',

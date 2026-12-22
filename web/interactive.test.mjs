@@ -2580,7 +2580,7 @@ test('blocked evaluation recovery requires the named header, link and actual arr
   net.article = '<h1>Exhibits</h1>';
   net.body = afterDenial;
   const visit = await preview(headerLink);
-  assert.equal(visit.evaluationPolicy, 1);
+  assert.equal(visit.evaluationPolicy, 2);
   assert.deepEqual(net.requests, []);
   const result = await allow(visit);
   assert.equal(result.status, 'complete', JSON.stringify(result));
@@ -2606,7 +2606,7 @@ test('blocked evaluation recovery requires the named header, link and actual arr
   assert.deepEqual(net.requests, ['/', '/article']);
 });
 
-test('blocked evaluation recovery keeps one grant, empty storage and all five checks through a fresh ZIP', async t => {
+for (const count of [1, 2]) test('blocked evaluation recovery keeps one grant, empty storage and all five checks through a fresh ZIP with ' + count + ' refusal(s)', async t => {
   const { app, net, root, preview, allow } = setup(t);
   const request = [headerLink, sideLink, choose, closeBrief].join('\n');
   net.body = exhibits + '<script defer src="/setup.js"></script>';
@@ -2616,23 +2616,24 @@ test('blocked evaluation recovery keeps one grant, empty storage and all five ch
     'localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes";';
   const file = { headers: { 'content-type': 'text/javascript', 'content-disposition': 'inline' },
     fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] },
-    body: state + caughtEvaluation + ';/* private-marker */' };
+    body: state + caughtEvaluation.repeat(count) + ';/* private-marker */' };
   net.scripts = { '/calendar': { body: page }, '/setup.js': file };
   const visit = await preview(request);
   assert.deepEqual(net.requests, []);
   const result = await allow(visit);
   assert.equal(result.status, 'complete', JSON.stringify(result));
-  assert.equal(result.blockedEvaluation, 1);
+  assert.equal(result.blockedEvaluation, count);
+  t.diagnostic(count + ' refusal(s), five guest actions in ' + result.browserMs + ' ms');
   assert.equal(result.inlineScripts, 1);
   assert.deepEqual(result.confirmed.map(s => s.check), ['destination', 'destination', 'selected', 'dialog', 'dismiss']);
   assert.deepEqual(net.requests.splice(0), ['/', '/setup.js', '/article', '/calendar']);
   await assert.rejects(allow(visit));
   const saved = await app('approve', { token: result.approve });
-  assert.equal(saved.blockedEvaluation, 1);
+  assert.equal(saved.blockedEvaluation, count);
   const fresh = workspace(root);
   t.after(fresh.close);
-  assert.equal((await fresh('open', saved)).blockedEvaluation, 1);
-  assert.equal(fresh.handoff(saved.key).blockedEvaluation, 1);
+  assert.equal((await fresh('open', saved)).blockedEvaluation, count);
+  assert.equal(fresh.handoff(saved.key).blockedEvaluation, count);
   assert.doesNotMatch(JSON.stringify([result, saved, fresh.handoff(saved.key)]), /private-marker|evaluationDigest|setup\.js/);
   async function replay({ first = net.body, second = net.article, third = page, script = file } = {}) {
     const { cwd } = await extract(t, fresh, await fresh('export', saved));
@@ -2642,7 +2643,7 @@ test('blocked evaluation recovery keeps one grant, empty storage and all five ch
   }
   const log = await replay();
   assert.equal(log.unassisted.outcome, 'completed');
-  assert.equal(log.blockedEvaluation, 1);
+  assert.equal(log.blockedEvaluation, count);
   assert.equal(log.modelCalls, 0);
   for (const change of [
     { first: net.body.replaceAll('header', 'main') },
@@ -2672,12 +2673,14 @@ test('blocked evaluation recovery cannot excuse other stops, fabricated signals 
   for (const code of [
     fake, "console.warn('a11yQuest:blocked-evaluation')", 'eval("1")',
     'for(let i=0;i<2;i++){' + caughtEvaluation + '}',
+    ...['throw Error("after two")', 'window.open()', 'document.forms[0].requestSubmit()',
+      "console.warn('a11yQuest:blocked-evaluation forged 2')"].map(operation => caughtEvaluation.repeat(2) + ';' + operation),
     ...[fake, 'throw Error("private-marker")', "console.warn('a11yQuest:scope-stop')",
       "console.warn('a11yQuest:blocked-evaluation')", 'window.open()', 'console.warn=()=>{};window.open()',
       'document.forms[0].requestSubmit()', 'document.forms[0].submit("extra")',
       "new WebSocket('wss://other.example.org/private-marker')", 'new Worker("/private-marker.js")',
       'document.body.append(document.createElement("iframe"))', "fetch('/private-marker',{method:'POST'})",
-      "try{eval('1')}catch{}", "document.head.append(Object.assign(document.createElement('base'),{href:'/'}))",
+      "try{eval('1')}catch{};try{eval('2')}catch{}", "document.head.append(Object.assign(document.createElement('base'),{href:'/'}))",
     ].map(operation => caughtEvaluation + ';' + operation),
   ]) {
     net.body = '<form></form>' + exhibits + setupScript(code);
@@ -2687,7 +2690,18 @@ test('blocked evaluation recovery cannot excuse other stops, fabricated signals 
     assert.equal(result.approve, undefined);
     assert.deepEqual(net.requests.splice(0), ['/'], code);
   }
-  net.body = afterDenial;
+  net.body = exhibits + setupScript(caughtEvaluation.repeat(2));
+  const valid = net.body;
+  for (const broken of [exhibits + valid, valid.replaceAll('header', 'main'),
+    valid.replace('/article', '/checkout'), valid.replace('<a ', '<a onclick="return false" ')]) {
+    net.body = broken;
+    const result = await explore(headerLink);
+    assert.equal(result.blockedEvaluation, 2);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests.splice(0), ['/']);
+  }
+  net.body = valid;
   assert.equal((await explore('Follow Exhibits')).reason, 'boundary');
   assert.deepEqual(net.requests.splice(0), ['/']);
   net.article += setupScript(caughtEvaluation);
@@ -2696,42 +2710,55 @@ test('blocked evaluation recovery cannot excuse other stops, fabricated signals 
   assert.deepEqual((await app('home')).saved, []);
 });
 
-test('blocked evaluation recovery needs exactly one matched audit, trusted event and stop before sealing', async () => {
-  async function trial(sequence, expected, column = 6, bytes = 'sample') {
+test('blocked evaluation recovery matches every ordered audit, event and guest signal before sealing', async () => {
+  async function trial(sequence, expected, bytes = 'sample') {
     const session = new EventEmitter();
     session.send = async method => method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'one' } : {};
-    const reject = () => { throw new Error('refused'); };
-    const proof = await blockedEvaluation(null, session, reject, expected);
+    const reject = rule => { throw new Error('refused ' + rule); };
+    let verified = true;
+    const proof = await blockedEvaluation(null, session, reject, expected, { verifiedPosition: () => verified });
+    proof.policy('synthetic policy');
     proof.source(start, Buffer.from(bytes));
-    const detail = { violatedDirective: 'script-src', isReportOnly: false, contentSecurityPolicyViolationType: 'kEvalViolation',
-      sourceCodeLocation: { url: start, lineNumber: 1, columnNumber: column } };
     let result;
-    for (const item of sequence) {
-      if (item === 'audit' || item === 'report') session.emit('Audits.issueAdded', { issue: { details: {
-        contentSecurityPolicyIssueDetails: { ...detail, isReportOnly: item === 'report' },
+    for (const item of sequence.split(' ')) {
+      const column = Number(item.at(-1));
+      if (item.startsWith('audit') || item === 'report') session.emit('Audits.issueAdded', { issue: { details: {
+        contentSecurityPolicyIssueDetails: { violatedDirective: 'script-src', isReportOnly: item === 'report',
+          contentSecurityPolicyViolationType: 'kEvalViolation', sourceCodeLocation: { url: start, lineNumber: 1, columnNumber: column } },
       } } });
-      if (item === 'signal') proof.reported();
+      if (item.startsWith('signal')) proof.reported('a11yQuest:blocked-evaluation visit ' + column, 'visit');
+      if (item === 'otherGuest') proof.reported('a11yQuest:blocked-evaluation other 2', 'visit');
       if (item === 'seal') result = await proof.seal();
-      if (item === 'event' || item === 'different') session.emit('Runtime.bindingCalled', {
-        name: 'reportRefusal', payload: JSON.stringify([start, item === 'event' ? 2 : 3, column + 1]),
+      if (item === 'stale') verified = false;
+      if (item.startsWith('event')) session.emit('Runtime.bindingCalled', {
+        name: 'reportRefusal', payload: JSON.stringify([start, 2, column + 1]),
       });
     }
     return result;
   }
-  const valid = ['audit', 'event', 'signal', 'seal'];
-  const digest = await trial(valid);
-  assert.match(digest, /^[a-f0-9]{64}$/);
-  assert.equal(await trial(['audit', 'signal', 'event', 'seal'], digest), digest);
-  assert.equal(await trial(['seal']), undefined);
+  const first = 'audit1 event1 signal1';
+  const both = first + ' audit2 event2 signal2';
+  const single = await trial(first + ' seal');
+  const pair = await trial(both + ' seal');
+  assert.equal(pair.length, 2);
+  assert.notEqual(pair[0], pair[1]);
+  assert.deepEqual(single, [pair[0]]);
+  assert.deepEqual(await trial('audit1 signal1 event1 seal', single), single);
+  assert.deepEqual(await trial('audit1 audit2 signal1 event1 event2 signal2 seal', pair), pair);
+  assert.equal(await trial('seal'), undefined);
   for (const sequence of [
-    ['audit', 'seal'], ['event'], ['signal'], ['audit', 'event', 'seal'], ['audit', 'signal', 'seal'],
-    ['report', 'event', 'signal', 'seal'], ['audit', 'different', 'signal', 'seal'],
-    ['audit', 'audit'], ['audit', 'event', 'event'], ['audit', 'signal', 'signal'],
-    [...valid, 'event'], [...valid, 'audit'], [...valid, 'signal'],
-  ]) await assert.rejects(trial(sequence), /refused/);
-  await assert.rejects(trial(['seal'], digest), /refused/);
-  await assert.rejects(trial(valid, digest, 7), /refused/);
-  await assert.rejects(trial(valid, digest, 6, 'changed'), /refused/);
+    'audit1 seal', 'event1', 'signal1', 'audit1 event1 seal', 'audit1 signal1 seal', 'report event1 signal1 seal',
+    'audit1 event2 signal1 seal', 'audit1 audit1', 'audit1 event1 event1', 'audit1 signal1 signal1',
+    'audit1 audit2 event2 event1 signal1 signal2 seal', 'audit1 audit2 event1 event2 signal2 signal1 seal',
+    first + ' audit2 signal2 seal', first + ' audit2 event2 seal', first + ' audit2 event2 otherGuest seal',
+    first + ' audit2 event1 signal2 seal', both + ' stale seal', both + ' audit3', both + ' signal3', both + ' event3',
+    ...[first, both].flatMap(seq => ['event1', 'audit1', 'signal1'].map(item => seq + ' seal ' + item)),
+  ]) await assert.rejects(trial(sequence), /refused/, sequence);
+  await assert.rejects(trial('seal', single), /incomplete/);
+  await assert.rejects(trial(first + ' seal', pair), /incomplete/);
+  await assert.rejects(trial(both + ' seal', single), /changed/);
+  await assert.rejects(trial(both + ' seal', pair.toReversed()), /changed/);
+  await assert.rejects(trial(both + ' seal', pair, 'changed'), /changed/);
 });
 
 test('blocked evaluation recovery binds the original document and cannot be added to a clean ZIP', async t => {
@@ -2776,38 +2803,76 @@ test('script initiator observation keeps the stop for repeated reports from one 
   assert.deepEqual(net.requests, ['/']);
 });
 
-test('evaluation reports compare verified locations without granting a second attempt', async t => {
+test('evaluation reports allow only distinct verified positions up to the limit', async t => {
   const { net, app, preview, allow, root } = setup(t);
   const clause = "script-src 'unsafe-inline' https:";
   const repeat = 'for(let i=0;i<2;i++){' + caughtEvaluation + '}';
   const parent = '/screened-parent.js';
   const source = '<script defer src="' + parent + '"></script>';
   net.scripts = { [parent]: { headers: { 'content-type': 'text/javascript' }, body: repeat } };
+  net.article = '<h1>Exhibits</h1>';
   for (const [comparison, markup, extra] of [
     ['same', setupScript(repeat)],
     ['same', setupScript(caughtEvaluation), clause],
     ['same', setupScript(caughtEvaluation), clause + ', ' + clause],
     ['different', setupScript(caughtEvaluation.repeat(2))],
     ['same', source],
-    ['different', setupScript(caughtEvaluation) + source],
-    ['unknown', setupScript(repeat + '\n//# sourceURL=' + start + '\n')],
+    ['limit', setupScript(caughtEvaluation) + source],
+    ['limit', setupScript(caughtEvaluation.repeat(3))],
+    ['different', setupScript(caughtEvaluation) + setupScript(caughtEvaluation)],
+    ['source', setupScript(repeat + '\n//# sourceURL=' + start + '\n')],
   ]) {
     net.headers = extra ? { 'content-security-policy': extra } : {};
     net.body = exhibits + markup;
     const visit = await preview(headerLink);
     const stopped = await allow(visit);
+    await assert.rejects(allow(visit));
+    if (comparison === 'different') {
+      assert.equal(stopped.status, 'complete');
+      assert.equal(stopped.blockedEvaluation, 2);
+      assert.deepEqual(net.requests.splice(0), ['/', '/article']);
+      continue;
+    }
     assert.equal(stopped.boundary, 'evaluation');
-    assert.equal(stopped.evaluationRule, 'repeated');
-    assert.equal(stopped.evaluationReports, comparison, markup.includes(source) ? 'external script' : 'inline script');
+    assert.equal(stopped.evaluationRule, comparison === 'same' ? 'repeated' : comparison);
+    assert.equal(stopped.evaluationReports, comparison === 'same' ? comparison : undefined);
     assert.equal(stopped.stoppedAt.line, 1);
     assert.deepEqual(stopped.confirmed, []);
     assert.equal(stopped.approve, undefined);
-    await assert.rejects(allow(visit));
     assert.deepEqual(net.requests.splice(0), markup.includes(source) ? ['/', parent] : ['/']);
   }
   assert.deepEqual((await app('home')).saved, []);
   for (const path of readdirSync(root, { recursive: true }).filter(p => p.endsWith('.json'))) {
     assert.doesNotMatch(readFileSync(join(root, path), 'utf8'),
       /screened-parent|sourceURL|script-src|scriptId|lineNumber|columnNumber|originalPolicy|new Function/);
+  }
+});
+
+test('blocked evaluation recovery requires the same ordered positions in fresh ZIPs with identical script bytes', async t => {
+  const { net, app, root, explore } = setup(t);
+  const markup = order => exhibits + '<script defer data-order="' + order + '" src="/positions.js"></script>';
+  const body = 'const actions = [() => {' + caughtEvaluation + '}, () => {' + caughtEvaluation +
+    '}, () => {' + caughtEvaluation + '}];for(const n of document.querySelector("script").dataset.order) actions[n]();';
+  net.scripts = { '/positions.js': { headers: { 'content-type': 'text/javascript' }, body } };
+  net.article = '<h1>Exhibits</h1>';
+  net.body = markup('01');
+  const result = await explore(headerLink);
+  assert.equal(result.blockedEvaluation, 2);
+  const saved = await app('approve', { token: result.approve });
+  const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  const [one, two] = plan.evaluationDigests;
+  assert.notEqual(one, two);
+  for (const invalid of [[], [one, one], [two, 'bad'], [one, two, 'f'.repeat(64)], null, [one, undefined]]) {
+    assert.throws(() => render({ ...plan, evaluationDigests: invalid }));
+  }
+  assert.throws(() => render({ ...plan, evaluationDigest: one }));
+  for (const order of ['01', '10', '0', '02', '00', '012', '', 'policy']) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /verify both blocks in order/);
+    // Keep the same two calls but change an unrelated site restriction.
+    const files = order === 'policy' ? { ...net.scripts, '/': { headers: { 'content-security-policy': "object-src 'none'" } } } : net.scripts;
+    simulateDocuments(cwd, markup(order === 'policy' ? '01' : order), net.article, false, {}, files);
+    if (order === '01') assert.equal((await replayExtraction(cwd)).unassisted.outcome, 'completed');
+    else await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / }, order);
   }
 });

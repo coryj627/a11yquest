@@ -244,19 +244,29 @@ function validateGuest(plan) {
     publicAddress(step.url).origin === start.origin), 'Only reviewed public document links are supported.');
 }
 
+export function verifyEvaluationDigests(digests) {
+  assert(Array.isArray(digests) && [1, 2].includes(digests.length) && new Set(digests).size === digests.length);
+  for (const value of digests) assert(typeof value === 'string' && /^[a-f0-9]{64}$/.test(value));
+}
+
 export function render(plan) {
-  const template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
+  let template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
   // Keep prepared scripts byte-identical so saved approvals still verify.
   const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
   const interactive = plan.guestPolicy === 2;
   const scripts = Object.hasOwn(plan, 'scripts');
   const storage = Object.hasOwn(plan, 'storagePolicy');
-  const recovery = Object.hasOwn(plan, 'evaluationDigest');
+  const legacyRefusal = Object.hasOwn(plan, 'evaluationDigest');
+  const recovery = legacyRefusal || Object.hasOwn(plan, 'evaluationDigests');
   if (recovery) {
     const first = plan.steps[0];
     assert(interactive && storage && scripts && first.navigation?.area === 'header' &&
-      first.control.role === 'link' && first.input === 'click' && first.check === 'destination' &&
-      typeof plan.evaluationDigest === 'string' && /^[a-f0-9]{64}$/.test(plan.evaluationDigest));
+      first.control.role === 'link' && first.input === 'click' && first.check === 'destination');
+    if (legacyRefusal) {
+      assert(!Object.hasOwn(plan, 'evaluationDigests'));
+      verifyEvaluationDigests([plan.evaluationDigest]);
+      template = template.replace('plan.evaluationDigests', 'plan.evaluationDigest');
+    } else verifyEvaluationDigests(plan.evaluationDigests);
   }
   if (storage) assert(interactive && scripts && plan.storagePolicy === 1);
   const styles = Object.hasOwn(plan, 'styles');
@@ -391,11 +401,25 @@ export function render(plan) {
         .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withRecovery(withPassive(withFetch(withStorage(embed('interactive.mjs')))))
+        .replace('}, digest, initiators);', '}, digest);')
         .replace('stopOperation(event)', "outside('operation')")
         .replace(/stopOperation\('[a-zA-Z]+'\)/g, 'outside()')
         .replace(/checkOperation\('[a-zA-Z]+', /g, 'requireScope(');
-      if (recovery) guard = embed('blocked-evaluation.mjs') + '\n' + guard;
-      else guard = guard.replace("() => warn('a11yQuest:scope-stop')", "() => console.warn('a11yQuest:scope-stop')");
+      if (recovery && !legacyRefusal) guard = guard.replace(/^\/\* pair \*\//gm, '');
+      else guard = guard.replace(/^\/\* pair \*\/.*\n/gm, '')
+        .replace('context.addInitScript(key =>', 'context.addInitScript(() =>')
+        .replace('}, refusalKey);', '});');
+      if (legacyRefusal) {
+        // Prior approvals bind the exact single-refusal runner, including its observer.
+        guard = embed('../assets/blocked-evaluation-v1.mjs.in') + '\n' +
+          guard.replaceAll('evaluationDigests', 'evaluationDigest').replace('= evaluationDigest.length;', '= 1;')
+            .replace("!msg.text().startsWith('a11yQuest:blocked-evaluation')", "msg.text() !== 'a11yQuest:blocked-evaluation'")
+            .replace('evaluation.reported(msg.text(), refusalKey)', 'evaluation.reported()')
+            .replace("'a11yQuest:blocked-evaluation', key", "'a11yQuest:blocked-evaluation'")
+            .replace('refused(++ordinal)', 'refused()');
+      } else if (recovery) {
+        guard = embed('script-initiator.mjs') + '\n' + embed('blocked-evaluation.mjs') + '\n' + guard;
+      } else guard = guard.replace("() => warn('a11yQuest:scope-stop')", "() => console.warn('a11yQuest:scope-stop')");
       assert(!/stopOperation|checkOperation|observePolicy/.test(guard));
       // Keep the approved bare-only runner byte-identical, including its narrower checks.
       let inlinePolicy = inline || scriptFile ? '\n' + embed('inline-disposition.mjs') : '';

@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { observeScriptRequests } from './script-initiator.mjs';
 
 // Installed only in a private Chromium world on the starting document. This
 // binding cannot perform browser actions and is never exposed to page scripts.
@@ -12,77 +13,90 @@ function observeRefusal() {
   }, true);
 }
 
-// A header link is only a candidate for verification. A page message cannot
-// replace either the browser audit or the matching trusted violation event.
-export async function blockedEvaluation(page, session, reject, expected) {
-  let audit, event, signal, sealed = false;
+// Chromium can deliver both audits before either event. Track three ordered
+// streams. A console signal cannot create an entry or replace a trusted event.
+export async function blockedEvaluation(page, session, reject, expected, observer) {
+  const replay = !session;
   const sources = new Map();
+  const audits = [];
+  let policyDigest, events = 0, signals = 0, sealed = false;
   function location(url, line, column) {
     const bytes = sources.get(url);
-    if (!bytes || !Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(column) || column < 1) return;
-    return hash('sha256', JSON.stringify([url, line, column, bytes]));
+    if (!policyDigest || !bytes || !Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(column) || column < 1) return;
+    return hash('sha256', JSON.stringify([url, line, column, bytes, policyDigest]));
   }
   const worldName = 'a11yQuest-refusal';
   try {
-    if (!session) {
-      // Authoring already attempted to attach. Only a standalone replay starts here.
+    if (replay) {
       if (!expected) return reject('unavailable');
       session = await page.context().newCDPSession(page);
       await session.send('Audits.enable');
+      observer = await observeScriptRequests(session);
+      page.once('close', () => observer?.clear());
     }
     session.on('Audits.issueAdded', ({ issue }) => {
       const detail = issue.details.contentSecurityPolicyIssueDetails;
       if (!detail || ['img-src', 'font-src', 'media-src', 'style-src-attr'].includes(detail.violatedDirective)) return;
       if (sealed && detail.contentSecurityPolicyViolationType !== 'kEvalViolation') return;
-      const source = detail.sourceCodeLocation;
       if (sealed) return reject('late');
       if (detail.isReportOnly !== false || detail.contentSecurityPolicyViolationType !== 'kEvalViolation' ||
           detail.violatedDirective !== 'script-src') return reject('conflict');
-      if (audit) return reject('repeated');
-      if (!source) return reject('source');
-      // Chromium reports zero-based locations here and one-based DOM positions.
-      audit = location(source.url, source.lineNumber + 1, source.columnNumber + 1);
-      if (!audit) return reject('source');
-      if (expected && expected !== audit) reject('changed');
+      const index = audits.length;
+      if (index >= 2) return reject('limit');
+      const point = detail.sourceCodeLocation;
+      // Chromium audit coordinates are zero-based. Trusted DOM events are one-based.
+      const digest = point && location(point.url, point.lineNumber + 1, point.columnNumber + 1);
+      if (digest && audits.some(a => a.digest === digest)) return reject('repeated');
+      if (!digest || !observer?.verifiedPosition(index, point)) return reject('source');
+      if (expected && expected[index] !== digest) return reject('changed');
+      audits.push({ point, digest });
     });
     await session.send('Runtime.enable');
     await session.send('Page.enable');
     await session.send('Runtime.addBinding', { name: 'reportRefusal', executionContextName: worldName });
     session.on('Runtime.bindingCalled', ({ name, payload }) => {
       if (name !== 'reportRefusal') return;
-      if (sealed || event || !audit) return reject('unmatched');
+      if (sealed || !audits[events]) return reject('unmatched');
       let point;
       try { point = JSON.parse(payload); } catch { return reject('unmatched'); }
-      if (!Array.isArray(point) || point.length !== 3) return reject('unmatched');
-      event = location(...point);
-      if (event !== audit) reject('unmatched');
+      if (!Array.isArray(point) || point.length !== 3 || location(...point) !== audits[events].digest) return reject('unmatched');
+      events++;
     });
     const { identifier } = await session.send('Page.addScriptToEvaluateOnNewDocument', {
       worldName, source: '(' + observeRefusal.toString() + ')()',
     });
     return {
+      policy(value) {
+        if (sealed) return;
+        if (policyDigest || typeof value !== 'string' || !value) return reject('conflict');
+        policyDigest = hash('sha256', value);
+      },
       source(url, body) {
         if (sealed) return;
-        if (audit && sources.has(url)) return reject('source');
+        if (audits.length && sources.has(url)) return reject('source');
         sources.set(url, sources.has(url) ? null : hash('sha256', body));
+        if (replay) observer?.delivering(url, body);
       },
-      reported() {
-        if (sealed || signal || !audit) return reject('unmatched');
-        signal = true;
+      reported(message, key) {
+        if (sealed || !audits[signals] || message !== 'a11yQuest:blocked-evaluation ' + key + ' ' + (signals + 1)) {
+          return reject('unmatched');
+        }
+        signals++;
       },
       async seal() {
-        // A protocol round trip drains earlier evidence before the first action.
-        // No observer is installed on the destination or on a script-free step.
         await session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
         sealed = true;
         sources.clear();
-        if (!audit && !event && !signal && !expected) return;
-        if (!audit || audit !== event || !signal || (expected && expected !== audit)) return reject('incomplete');
-        return audit;
+        // Later conflicting deliveries can invalidate an initially valid source.
+        if (audits.some(({ point }, i) => !observer.verifiedPosition(i, point))) return reject('source');
+        if (replay) observer?.clear();
+        if (audits.length !== events || events !== signals || (expected && expected.length !== events)) return reject('incomplete');
+        const digests = audits.map(a => a.digest);
+        audits.length = 0;
+        if (digests.length) return digests;
       },
     };
   } catch {
-    // No permission to rely on an unobserved refusal.
     reject('unavailable');
   }
 }

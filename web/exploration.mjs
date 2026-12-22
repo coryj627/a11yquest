@@ -74,7 +74,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     // A later page or an unrelated action cannot establish the effect of
     // missing data on this page. Never infer filtering from selection alone.
     if (interactive && !revision && route.actions.length === 1 && only.requireFilter) mode.xhrPolicy = 1;
-    if (interactive && !revision && only?.kind === 'link' && only.navigation?.area === 'header') mode.evaluationPolicy = 1;
+    if (interactive && !revision && only?.kind === 'link' && only.navigation?.area === 'header') mode.evaluationPolicy = 2;
     const menu = interactive && !revision && menuRequest(route.actions);
     if (menu) mode.xhrPolicy = 3;
     if (menu && ['focus', 'hover'].includes(only.kind)) mode.menuWait = 1;
@@ -157,7 +157,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       try {
         if (commands) record('finished', interactive && !interrupted
           ? { ...result, styles: browser.guard.styles.pins, scripts: browser.guard.scripts.pins,
-              ...(result.blockedEvaluation && { evaluationDigest: browser.guard.evaluationDigest }),
+              ...(result.blockedEvaluation && { evaluationDigests: browser.guard.evaluationDigests }),
               ...(result.inlineStyles && { styleResponses: browser.guard.css.pins }),
               ...(result.withheldXHR && { xhrDigest: browser.guard.background.xhrDigest }),
               ...(result.withheldFetches && { fetchDigests: browser.guard.background.digests }) } : result);
