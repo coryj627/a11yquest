@@ -35,7 +35,8 @@ export function directImport(doc, input, caller) {
       if (call.arguments.length === 1 && argument.type === 'StringLiteral') literal = argument;
     });
 /* author */    // Keep the already parsed source available only for the synchronous refusal explanation.
-/* author */    doc.explainImport = () => scriptLoadingOperation(tree, types, code, caller, input, atPoint);
+/* author */    doc.explainImport = () => scriptLoadingOperation(tree, importParser('playwright/lib/transform/babelBundle'),
+/* author */      code, caller, input, atPoint, doc.url);
     if (computed) return { rule: 'computed' };
     if (calls !== 1) return { rule: 'position' };
     if (!literal) return { rule: 'computed' };

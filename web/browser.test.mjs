@@ -1405,3 +1405,29 @@ test('keyboard and Virtual explain a direct import on review and separate replay
   assert.match(await read('Allow one run'), /directly requested another script/);
   assert.deepEqual(net.requests, ['/', '/parent-marker.js', '/child-marker.js']);
 });
+
+test('keyboard and Virtual explain script insertion without disclosing the file or carrying over a reason', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  const file = body => ({ body, headers: { 'content-type': 'text/javascript', 'content-disposition': 'inline' },
+    fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] } });
+  net.body = '<label hidden><input type="checkbox">Coastal</label><script src="/parent-marker.js"></script>';
+  await input.fill(start);
+  await brief.fill('Check the Coastal checkbox');
+  for (const value of ['"/child-marker.js"', 'address']) {
+    net.scripts = { '/parent-marker.js': file('function add(address){const s=document.createElement("script");s.src=' +
+      value + ';document.head.appendChild(s)}add("/child-marker.js")'), '/child-marker.js': file('void 0;') };
+    if (value === 'address') await press('Edit brief');
+    await press('Review new site');
+    await heading('Allow this guest journey?');
+    assert.deepEqual(net.requests, []);
+    await press('Allow guest journey');
+    await heading('Exploration stopped');
+    const speech = await read('Start a new journey');
+    assert.match(speech, /add an element to the page[\s\S]*stopped before using the response[\s\S]*First unconfirmed instruction[\s\S]*Coastal/);
+    assert.equal(speech.includes('could not confirm which element requested it'), value !== 'address');
+    assert.equal(speech.includes('argument passed to a function'), value === 'address');
+    assert.doesNotMatch(speech, /parent-marker|child-marker|insertionRule|importOperation|columnNumber/);
+    assert.deepEqual(net.requests.splice(0), ['/', '/parent-marker.js', '/child-marker.js']);
+  }
+});

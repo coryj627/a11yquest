@@ -166,7 +166,11 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* author */    if (!stopped.aborted && proof.rule && proof.rule !== 'caller') {
 /* author */      counts.importRule = proof.rule;
 /* author */      if (proof.rule === 'position' || proof.rule === 'computed') {
-/* author */        try { counts.importOperation = explain(); } catch { counts.importOperation = 'unknown'; }
+/* author */        try {
+/* author */          const { operation, insertionRule } = explain();
+/* author */          counts.importOperation = operation;
+/* author */          if (insertionRule) counts.insertionRule = insertionRule;
+/* author */        } catch { counts.importOperation = 'unknown'; }
 /* author */      }
 /* author */    }
 /* dependency */    return proof.digest;

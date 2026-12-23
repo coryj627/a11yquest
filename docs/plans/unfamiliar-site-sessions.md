@@ -213,3 +213,13 @@ One fresh signed-out guest counted 40 requests and one stop in 776 ms of browser
 A further script marked for inline use had no matching entry in the original document. The guest verified the requesting external script. Chromium’s reported position matched an [`appendChild` call](specs/guest-permissions.md#script-loading-operations). The call site could not establish the element’s contents or the intended file. The guest withheld the response before delivery and stopped during initial loading. The evidence cannot establish that earlier visits encountered this file.
 
 Dynamic evaluation remained blocked. The first instruction stayed unconfirmed. Zero of five actions were verified. There was no retry, AI transfer, save or public replay. [#203](https://github.com/coryj627/a11yquest/issues/203) tracks the script dependency question. Keep the original human keyboard and VoiceOver check open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+### Script insertion retest
+
+For [#203](https://github.com/coryj627/a11yquest/issues/203), automated keyboard review in Chrome 159 at 320 CSS pixels with forced colors preserved the five original instructions in order. Focus reached “Allow this guest journey?” Guidepup Virtual read the five control names, the limits on imports and blocked evaluations, and the final restriction. Local review made no site requests.
+
+One fresh signed-out guest counted 39 requests and one stop in 965 ms of browser work. Three stylesheet and 35 script responses passed the inline checks. Dynamic evaluation stayed blocked. At the end of setup, the counts of [browser audits, trusted events and guest signals](specs/guest-permissions.md#recovery-after-distinct-evaluation-refusals) did not all agree. The evidence cannot identify the missing report or establish whether it would arrive later. [#205](https://github.com/coryj627/a11yquest/issues/205) tracks that question.
+
+This visit recorded no script insertion refusal. It cannot resolve the [earlier interruption](#stylesheet-stage-retest). In a [separate offline comparison](specs/guest-permissions.md#script-insertion-evidence), two different elements produced the same caller and requested address. Both responses were withheld.
+
+The first instruction stayed unconfirmed. Zero of five actions were verified. There was no retry, AI transfer, save or public replay. Keep the original keyboard and VoiceOver task open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).

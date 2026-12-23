@@ -108,7 +108,7 @@ The description applies to the affected file only. Earlier requests may have rea
 - [Controlled guests](../../../web/interactive.test.mjs) distinguished preflight and response checks, lookup, connection, interrupted and completed local writes, stream failure, browser delivery and an unknown stage. Check both ordinary and versioned stylesheets. Overlapping failures preserved the first request’s stage. A script failure and cancellation carried no stylesheet stage.
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) checked focus and the unsent, uncertain and locally completed write messages at 320 CSS pixels. An unverified load alone gives no evidence of a site action outside the journey.
 - A later clean visit and independent ZIP carried no failed stage. Earlier approved runners retained identical bytes. Separate lookup, connection and browser delivery failures reproduced the earlier counts with distinct stages.
-- In the [unchanged public visit](../unfamiliar-site-sessions.md#stylesheet-stage-retest), the earlier stylesheet failure did not recur. Its cause remains unknown. The first stop instead identified an [element insertion call](#script-loading-operations). [#203](https://github.com/coryj627/a11yquest/issues/203) tracks the remaining question about that request.
+- In the [unchanged public visit](../unfamiliar-site-sessions.md#stylesheet-stage-retest), the earlier stylesheet failure did not recur. Its cause remains unknown. The first stop instead identified an [element insertion call](#script-loading-operations). [The insertion comparison](#script-insertion-evidence) explains why that evidence alone cannot identify the element.
 
 ### Guest operation diagnostics
 
@@ -619,7 +619,7 @@ The first privacy check with titles in headings found them in private observatio
 
 **Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='direct import|inline script|script initiator|script source diagnostics|blocked evaluation recovery keeps one grant' web/script-media.test.mjs web/interactive.test.mjs web/browser.test.mjs`.
 
-- [Controlled guests and independent ZIPs](../../../web/script-media.test.mjs) started with empty storage and cookies. A checkbox revealed by the imported script worked. Twelve changed or missing document, script, relationship or action cases stopped on replay. In 16 unsupported cases the host requested the file but Chromium received only the document and parent. Separate checks covered duplicate requests, stale evidence, a second child and a child requesting a further file.
+- [Controlled guests and independent ZIPs](../../../web/script-media.test.mjs) started with empty storage and cookies. A checkbox revealed by the imported script worked. Thirteen changed or missing document, script, relationship or action cases stopped on replay. In 16 unsupported cases the host requested the file but Chromium received only the document and parent. Separate checks covered duplicate requests, stale evidence, a second child and a child requesting a further file.
 - A header journey verified the import, two distinct evaluation refusals, the requested link and arrival independently. A changed destination stopped replay. [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) checked the single guest decision, review, saved result and separate run. Older runner comparisons and reopened approvals preserved the earlier checks.
 
 ### Script loading operations
@@ -649,6 +649,35 @@ These descriptions identify syntax. They cannot establish the runtime contents o
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguished a page insertion call from an uncertain location on the next attempt. The first instruction remained unconfirmed. A later verified attempt could be saved without retaining the explanation.
 - ZIPs from before this change reopened and ran with their original checks, including direct imports with and without two verified evaluation refusals. Replacing the approved import with an insertion stopped both replays.
 - The [unchanged public visit](../unfamiliar-site-sessions.md#script-loading-operation-retest) stopped on a stylesheet. The earlier script operation remains unknown. The [subsequent visit](../unfamiliar-site-sessions.md#stylesheet-stage-retest) under [#201](https://github.com/coryj627/a11yquest/issues/201) identified an `appendChild` call. It cannot establish which operation ran on the earlier visit.
+
+### Script insertion evidence
+
+[#203](https://github.com/coryj627/a11yquest/issues/203) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Source check](../../../skills/a11yquest-playwright/scripts/script-loading-operation.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
+
+**Decision.** Keep an undeclared script requested through `appendChild` blocked. A verified caller and an exact address do not establish which element initiated the request. The host has already requested the file when it checks the response. Withhold the response from Chromium and stop. Do not try the request again.
+
+**Evidence.** Two [isolated pages](../../../web/script-media.test.mjs) used identical HTML, parent script bytes and child address. The parent created a script element, set its address directly and called `appendChild`. At one viewport width the page had bound that method to insert another element with the same address. Each page showed one matching element. Only one had connected the element created by the parent. Chromium reported the same request type, address, caller and location in both cases. In a third case, two elements referenced the same address and Chromium reported one request with the same caller. Its request event gave no link to the inserted node. Even a creation stack for a node cannot supply that link. The comparison inspected the page only to establish the test outcome.
+
+**Explanation on refusal.** Start from the [verified location](#script-loading-operations) in the already parsed parent. Only one matching insertion call qualifies. Use the existing parser's scope information to trace its argument. Never run the source, inspect the live page for proof, search another scope by name or fetch another file. Each category describes the code the guest could inspect. None establishes which branch ran.
+
+| Evidence at the call | What remains unverified |
+| --- | --- |
+| Indirect creation, alias or unsupported argument | Which element the script created |
+| Multiple writes to the variable or address | Which value reached the call |
+| No direct address write between creation and insertion | Where the address came from |
+| Function parameter, other variable or expression | Which address the code received or calculated |
+| A literal resolves to another address using the document URL | Why the requested file differs |
+| Additional references or different scopes | How the element reached the call |
+| One matching literal and a direct reference | Which element actually requested the file |
+| Analysis unavailable | How the element obtained its address |
+
+Conflicting or duplicate browser requests cannot establish a unique caller. The one-use guest decision, request and time limits, scope, [direct import rules](#direct-script-imports), response checks, script error stops, evaluation block and script-free steps stay in force. Each fresh guest must verify its own actions and arrivals. The explanation exists only for that interruption. Keep source, paths, identifiers and positions out of the message. Keep the explanation out of saved plans, handoffs and ZIPs.
+
+**Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='script insertion|direct import|script loading operation|script initiator|inline script|blocked evaluation recovery keeps one grant' web/script-media.test.mjs web/interactive.test.mjs web/browser.test.mjs`.
+
+- [Controlled guests](../../../web/script-media.test.mjs) withheld the file in all three comparison cases and fourteen additional cases. The browser received only the document and original script. Independent replay completed for the approved direct import and stopped on thirteen changes, including replacement by the matching insertion. An interrupted grant could not be reused. The next guest started with empty storage and cookies.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguished an unlinked literal from a parameter on the next visit. Both messages retained the first unconfirmed instruction without disclosing either file.
+- [Public retest](../unfamiliar-site-sessions.md#script-insertion-retest) records the first stop separately.
 
 ### Script source diagnostics
 
