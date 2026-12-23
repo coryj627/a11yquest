@@ -1,3 +1,9 @@
+// A private label is one line of display text. Direction overrides could
+// change how the adjacent revision number reads.
+export function validPrivateName(value) {
+  return typeof value === 'string' && value.length <= 100 && !/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value);
+}
+
 // A domain on its own isn't an absolute URL. Expand only that shorthand
 // before review. Leave paths and explicit schemes to the address policy.
 export function startingAddress(input) {

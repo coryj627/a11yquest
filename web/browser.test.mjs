@@ -62,14 +62,19 @@ test('keyboard authoring, real execution, revision, history and download at narr
   await expect(page.getByRole('textbox', { name: 'Starting URL' })).toBeFocused();
   await activate('Use Test topics example ' + site.url);
   await expect(page.getByRole('textbox', { name: 'Steps to follow' })).toBeFocused();
+  await key('Tab');
+  await expect(page.getByLabel('Journey name (optional)')).toBeFocused();
+  await page.keyboard.type('Meadow <West>');
   await activate('Review plan');
   await title('Clarify step 1');
+  await expect(page.locator('#identity')).toHaveText('Private name — Meadow <West> · Revision 1');
   await key('Tab');
   await key('Space');
   await activate('Replace this step');
   await title('Review your plan');
   await activate('Approve and save plan');
   await title('Allow one Playwright run?');
+  await expect(page.locator('#title')).toHaveAccessibleDescription(/Meadow <West> · Revision 1/);
   assert.equal(visits, 0);
   await activate('Allow one run');
   await title('Journey results');
@@ -77,6 +82,8 @@ test('keyboard authoring, real execution, revision, history and download at narr
   await expect(page.getByText('Attempt 1 · Playwright · Completed')).toBeVisible();
   await activate('Revise journey');
   await title('Revise your journey');
+  await expect(page.locator('#identity')).toHaveText('Private name — Meadow <West> · Revision 2');
+  await expect(page.getByLabel('Journey name (optional)')).toHaveCount(0);
   await key('Tab');
   await key('Tab');
   await key('ControlOrMeta+a');
@@ -90,6 +97,7 @@ test('keyboard authoring, real execution, revision, history and download at narr
   await title('Journey results');
   await activate('Review export');
   await title('Review your export');
+  await expect(page.locator('#title')).toHaveAccessibleDescription(/Meadow <West> · Revision 2/);
   const filename = await page.locator('#downloadName').innerText();
   assert.match(filename, /^test-topics-revision-2-[a-f0-9]{10}\.zip$/);
   await expect(button('Download journey ZIP')).toHaveAccessibleDescription(filename);
@@ -107,12 +115,13 @@ test('keyboard authoring, real execution, revision, history and download at narr
   const contents = process.platform === 'win32'
     ? execFileSync('tar', ['-xOf', path]) : execFileSync('unzip', ['-p', path]);
   assert.ok(!contents.includes('Choose Product'));
+  assert.ok(!contents.includes('Meadow'));
   assert.ok(contents.includes('"value": "Product"'));
   await expect(page.getByRole('status')).toContainText(filename);
   assert.equal(visits, 1);
   await activate('Saved journeys');
   await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Test topics · Revision/ })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /Meadow <West> · Revision [12] Test topics/ })).toHaveCount(2);
   await key('Escape');
   await expect(button('Saved journeys')).toBeFocused();
   await activate('Help');
@@ -156,11 +165,17 @@ test('short, narrow editor keeps examples separate and the step instruction in v
   await expect(brief).toHaveAccessibleDescription(/one action per line/);
   await expect(hint).toBeInViewport({ ratio: 1 });
   await key('Tab');
+  const name = page.getByRole('textbox', { name: 'Journey name (optional)' });
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription(/local workspace.*site, AI or the ZIP/);
+  await page.keyboard.type('Meadow <West>');
+  await key('Tab');
   const load = page.getByRole('button', { name: /Use Story pitch example/ });
   await expect(load).toBeFocused();
-  await expect(load).toHaveAccessibleDescription(/replaces both fields/);
+  await expect(load).toHaveAccessibleDescription(/replaces the URL and steps/);
   await key('Enter');
   await expect(url).toHaveValue(story.url);
+  await expect(name).toHaveValue('Meadow <West>');
   await expect(brief).toBeFocused();
   await expect(brief).toHaveValue(example);
   assert.equal(await brief.evaluate(input => input.scrollTop), 0);
@@ -169,6 +184,7 @@ test('short, narrow editor keeps examples separate and the step instruction in v
   const edit = 'Open the pitch form\nChange Topic to Product question\nCancel';
   await page.keyboard.type(edit + '\nCheck for the closed dialog');
   await expect(hint).toBeInViewport({ ratio: 1 });
+  await key('Tab');
   await key('Tab');
   await key('Tab');
   await key('Tab');
@@ -420,6 +436,67 @@ async function guestEditor(t, saves = 0, host) {
   }
   return { net, page, key, button, brief, input, press, heading };
 }
+
+test('keyboard and Virtual distinguish similar private journey names through a guest edit and export', async t => {
+  const { net, page, key, brief, input, press, heading } = await guestEditor(t, 3);
+  const read = await reader(page);
+  const name = page.getByRole('textbox', { name: 'Journey name (optional)' });
+  const check = async (title, label, revision) => {
+    await heading(title);
+    const identity = label + ' · Revision ' + revision;
+    await expect(page.locator('#title')).toHaveAccessibleDescription(new RegExp(identity));
+    await expect(page.locator('#identity')).toBeVisible();
+    assert.ok(!(await page.title()).includes('Meadow'));
+  };
+  const north = 'Meadow North', south = 'Meadow South';
+  net.body = '<a href="/article">Article</a><a href="/news">News</a>';
+  net.onRequest = () => { if (net.requests.at(-1) === '/news') net.body = '<h1>News</h1>'; };
+  const save = async (label, revision) => {
+    await check('Allow the starting visit?', label, revision);
+    await press('Allow starting visit');
+    await press('Allow this action');
+    await check('Review your new plan', label, revision);
+    assert.ok((await read('Approve and save plan')).includes(label));
+    await press('Approve and save plan');
+    await check('Revision ' + revision + ' saved', label, revision);
+  };
+  for (const label of [north, south]) {
+    await expect(name).toHaveValue('');
+    await input.fill(start);
+    await brief.fill('Follow Article. Stop when the linked page opens.');
+    await key('Tab');
+    await expect(name).toBeFocused();
+    await page.keyboard.type(label);
+    await press('Review new site');
+    if (label === north) {
+      await press('Return without visiting');
+      await expect(brief).toBeFocused();
+      await expect(name).toHaveValue(north);
+      await press('Review new site');
+    }
+    await save(label, 1);
+    if (label === north) await press('Start a new journey');
+  }
+  await press('Saved journeys');
+  const library = page.getByRole('dialog');
+  await expect(library.getByRole('button', { name: /Meadow South · Revision 1/ })).toBeFocused();
+  const spoken = await read('Close saved journeys');
+  assert.match(spoken, /Meadow South[\s\S]*Revision 1[\s\S]*Meadow North[\s\S]*Revision 1/);
+  await key('Tab');
+  await expect(library.getByRole('button', { name: /Meadow North · Revision 1/ })).toBeFocused();
+  await key('Enter');
+  await check('Revision 1 saved', north, 1);
+  await press('Revise journey');
+  await check('Revise your journey', north, 1);
+  await page.getByLabel('What should change?').fill('Open News instead');
+  await press('Review change');
+  await save(north, 2);
+  await press('Review export');
+  await check('Review your export', north, 2);
+  assert.match(await read('Download journey ZIP'), /Meadow North[\s\S]*Revision 2[\s\S]*journey-revision-2-[a-f0-9]{10}\.zip/);
+  await expect(page.locator('#downloadName')).not.toContainText('Meadow');
+  assert.deepEqual(net.requests, ['/', '/article', '/', '/article', '/', '/news']);
+});
 
 for (const guestMode of ['interactive', 'restricted']) {
   test('keyboard and Virtual distinguish a verified click in ' + guestMode + ' mode', async t => {

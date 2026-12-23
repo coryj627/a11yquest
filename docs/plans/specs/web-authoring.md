@@ -10,11 +10,22 @@ The ordered progress list identifies the current stage. Check marks on the list 
 
 The [authoring module](../../../web/author.mjs) compares complete lines with observed actions reachable after the preceding step. It ignores case, leading numbering, repeated spaces and trailing periods or exclamation marks. It never interprets arbitrary prose as a selector or permission. Ask for explicit replacement if a line has no unique match. Preserve clarified text with the private review. Fail closed on unknown sites, missing inputs, unsafe text or unsupported actions. Use a maximum of 32 actions and 4,000 characters. The authoritative definition contains only prepared data.
 
+## Private journey names
+
+[Issue #124](https://github.com/coryj627/a11yquest/issues/124) · [Milestone 6 plan](../unfamiliar-site-authoring.md) · [Author guide](../web-authoring.md#name-a-journey)
+
+- Use one optional text input after the steps. Trim the ends and treat an empty name as absent. Apply the native 100-character limit and [validate the same limit locally](../../../web/guided.js). Reject control characters, direction overrides, line separators and malformed Unicode. Render the label as text. Keep it out of the document title and URL.
+- Keep the name through examples, corrections and declined visits. Include the proposed revision on review and the selected revision on saved and export screens. Associate the visible label with the focused heading even when the progress sidebar is hidden. Keep the site and steps available in the saved list. Names can repeat. Open by review key.
+- The [workspace](../../../web/workspace.mjs) separates the label from the first prepared preview or new guest visit before interpreting instructions or opening a browser. An accepted AI suggestion can carry the label only on the local decision to review a visit. Bind it to that visit ID and approval ticket. Approval still accepts only the token. Save the label once in the first private record, outside the reviewed definition. On restart, index it by the original journey ID. Ordinary edits inherit it without another question. Existing unnamed records need no migration.
+- Keep the name out of provider messages, exploration receipts, execution, reader planning and the entire [ZIP](#download). Preserve the public filename rules, revision number, stable code, export screening and separate execution permissions.
+
+Verify two similar synthetic names on the same site with [keyboard and Guidepup Virtual](../../../web/browser.test.mjs) at 320 CSS pixels in forced colors. Decline a visit, save both, reopen the earlier journey, revise it and identify the revision in the export preview. Check [prepared tickets saved in reverse order](../../../web/workspace.test.mjs), [guest receipts and extracted ZIPs](../../../web/discovered.test.mjs) and [simulated provider messages and replay](../../../web/provider.test.mjs) across restart.
+
 ## Examples at high zoom
 
 [Issue #37](https://github.com/coryj627/a11yquest/issues/37) · [Author guide and verification](../web-authoring.md#examples-and-steps-at-high-zoom)
 
-- Leave the new journey fields empty. Show examples outside the controls. Use the same prepared data for the native disclosure and the example buttons. Previewing must preserve the draft. Each load button identifies the example and describes the replacement of both fields.
+- Leave the new journey fields empty. Show examples outside the controls. Use the same prepared data for the native disclosure and the example buttons. Previewing must preserve the draft. Each load button identifies the example and describes the replacement of the URL and steps.
 - Keep the one-action-per-line instruction directly above the textarea and include it in the accessible description alongside any error. Native focus alone can scroll the instruction off screen. Reserve space for it with scroll margins and use nearest-edge scrolling on focus. Start a loaded example at the first line. Preserve the error link's selection when correcting a later line.
 - Check the empty form, loaded example, edits, open preview, error, correction and final review by keyboard. At a narrow width and high zoom, verify the instruction remains in view on entry and return, without horizontal page scrolling. Check the exposed names and descriptions with a screen reader and repeat the original keyboard task without hints.
 

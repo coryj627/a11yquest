@@ -53,6 +53,7 @@
       <span id="position" hidden></span>
       <div id="status" role="status"></div>
       <h1 id="title" tabindex="-1" aria-describedby="position">Describe your journey</h1>
+      <p id="identity" hidden></p>
       <div id="error" tabindex="-1" hidden></div>
       <div id="work"></div>
       <noscript>Enable JavaScript to save your plan and run the local tests.</noscript>
@@ -75,9 +76,14 @@
       <label for="brief">Steps to follow</label>
       <p id="briefHint"><strong>Write one action per line.</strong> <span>Press <kbd>Enter</kbd> for a new line.</span></p>
       <textarea id="brief" aria-describedby="briefHint" rows="4" maxlength="4000" autocomplete="off" required></textarea>
+      <div id="naming">
+        <label for="privateName">Journey name (optional)</label>
+        <p id="privateNameHint" class="hint">Up to 100 characters. This name stays in your local workspace. It won’t go to the site, AI or the ZIP.</p>
+        <input type="text" id="privateName" aria-describedby="privateNameHint" maxlength="100" autocomplete="off" spellcheck="false" dir="auto">
+      </div>
       <section aria-labelledby="sitesTitle" class="examples">
         <h2 id="sitesTitle">Prepared sites</h2>
-        <p id="exampleHint" class="hint">Using an example replaces both fields. You can edit the result.</p>
+        <p id="exampleHint" class="hint">Using an example replaces the URL and steps. You can edit the result.</p>
         <div class="row" id="examples"></div>
         <details>
           <summary>Preview example steps</summary>
