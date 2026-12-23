@@ -1236,6 +1236,7 @@ test('keyboard and Virtual explain inline script verification without exposing f
   await heading('Exploration stopped');
   const parent = await read('Start a new journey');
   assert.match(parent, /script the browser had already checked on this page requested the file[\s\S]*First unconfirmed instruction/);
+  assert.match(parent, /could not confirm that the code making the request named this file directly/);
   assert.doesNotMatch(parent, /parent-marker|hidden-marker|externalScript|scriptInitiator/);
   net.body = '<script defer src="' + path + '"></script>' + label;
   await press('Edit brief');
@@ -1325,4 +1326,31 @@ for (const count of [1, 2]) test('keyboard and Virtual explain blocked evaluatio
   await heading('Allow one Playwright run?');
   assert.match(await read('Allow one run'), message);
   assert.deepEqual(net.requests, ['/', '/article']);
+});
+
+test('keyboard and Virtual explain a direct import on review and separate replay', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  const file = body => ({ body, headers: { 'content-type': 'text/javascript', 'content-disposition': 'inline' },
+    fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] } });
+  net.scripts = { '/parent-marker.js': file('import("/child-marker.js")'),
+    '/child-marker.js': file('document.querySelector("label").hidden=false') };
+  net.body = '<label hidden><input type="checkbox">Coastal</label><script src="/parent-marker.js"></script>';
+  await input.fill(start);
+  await brief.fill('Check the Coastal checkbox');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /one extra same-site script/);
+  assert.deepEqual(net.requests, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  const review = await read('Approve and save plan');
+  assert.match(review, /directly requested another script[\s\S]*same page, request and files[\s\S]*Coastal/);
+  assert.doesNotMatch(review, /parent-marker|child-marker|directImports|importRule/);
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Review Playwright run');
+  await heading('Allow one Playwright run?');
+  assert.match(await read('Allow one run'), /directly requested another script/);
+  assert.deepEqual(net.requests, ['/', '/parent-marker.js', '/child-marker.js']);
 });

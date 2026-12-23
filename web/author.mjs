@@ -105,7 +105,7 @@ function strategy(site, selected) {
   if (selected.length === 3) return 'pitch';
 }
 
-export function describe({ draft, name, observations, reader, checks, landing, source, withheldStyles, inlineStyles, scripts, evaluationDigest, evaluationDigests, inlineScripts, usesLegacyScripts, fetchDigests, xhrDigest, withheldBag }) {
+export function describe({ draft, name, observations, reader, checks, landing, source, withheldStyles, inlineStyles, scripts, evaluationDigest, evaluationDigests, inlineScripts, directImports, usesLegacyScripts, fetchDigests, xhrDigest, withheldBag }) {
   const { start, stop, revision } = draft.definition.journey;
   const steps = route(draft.definition).map(({ instruction, outcome, variable }, i) => {
     const { control, within, url } = observations[i];
@@ -125,6 +125,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
     ...(withheldStyles && { withheldStyles }),
     ...(inlineStyles && { inlineStyles }),
     ...(inlineScripts && { inlineScripts }),
+    ...(directImports && { directImports }),
     ...((evaluationDigests || evaluationDigest) && { blockedEvaluation: evaluationDigests?.length ?? 1 }),
     ...((usesLegacyScripts ?? scripts?.some(Boolean)) && { usesLegacyScripts: true }),
     url: start.url, account: draft.account, environment: draft.environment,

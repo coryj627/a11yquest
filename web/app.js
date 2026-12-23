@@ -639,6 +639,7 @@ function explore(draft, interpretation) {
           : state.menuDataPolicy
           ? 'The site sees your network address and requests for pages, scripts, styles and one reviewed menu file. A missing or changed file stops the visit. Other sites, sign-in, submissions and purchases are blocked.'
           : 'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
+        'The browser may run one extra same-site script per page if a listed script names it directly and the browser verifies the request.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
         ...(state.evaluationPolicy ? ['The browser blocks attempts to run text as code. On the starting page, it can check your header link and destination after up to two verified blocks at different places in the code. A repeated or unclear report stops the visit.'] : []),
         ...(state.menuWait ? ['After focus or hover the browser can wait up to three seconds for the menu. It won’t repeat the action.'] : []),
@@ -908,6 +909,15 @@ function explore(draft, interpretation) {
             unknown: 'The browser could not tell what requested the file.',
           }[state.scriptInitiator];
           if (requestedBy) work.append(el('p', requestedBy));
+          const importReason = scriptReason && {
+            parent: 'The browser could not link the requesting script to one entry on the original page.',
+            size: 'The requesting script was too large for the browser to check its instructions.',
+            position: 'The browser could not confirm that the code making the request named this file directly.',
+            computed: 'The requesting script did not give a fixed file address.',
+            address: 'The browser could not match the written file address to the request.',
+            unavailable: 'The browser could not read the instructions in the requesting script.',
+          }[state.importRule];
+          if (importReason) work.append(el('p', importReason));
         }
       }
       if (state.alternatives?.length > 1) {
@@ -1077,7 +1087,8 @@ function resourceNotice(data) {
     'It cannot tell whether the blocked request would have added more items.'));
   if (data.blockedEvaluation === 2) work.append(el('p', 'The browser blocked text from running as code in two places while the first page opened. Other page features may be missing. Replay must verify both blocks in the same order and check each step again.'));
   else if (data.blockedEvaluation) work.append(el('p', 'The browser blocked one attempt to run text as code while the first page opened. Other page features may be missing. Replay must verify the same block and check each step again.'));
-  if (data.inlineScripts) work.append(el('p', 'The site marked a script for use within the page. The browser checked that the page listed the file and ignored the display instruction. Replay must verify the same external scripts on that page.'));
+  if (data.directImports) work.append(el('p', 'A script listed on the page directly requested another script. The browser checked the exact address in its code. Replay must verify the same page, request and files before checking your steps.'));
+  else if (data.inlineScripts) work.append(el('p', 'The site marked a script for use within the page. The browser checked that the page listed the file and ignored the display instruction. Replay must verify the same external scripts on that page.'));
   if (data.inlineStyles) work.append(el('p', 'The site marked a stylesheet for use within the page. The browser checked the file and ignored the display instruction. Replay must verify the same stylesheets on that page.'));
   if (!data.withheldStyles) return;
   const number = data.withheldStyles;

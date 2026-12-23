@@ -313,6 +313,9 @@ export function render(plan) {
   if (xhr) assert(background && plan.fetchDigests.includes(plan.xhrDigest) &&
     (menu || plan.steps.length === 1 && plan.steps[0].filterList), 'A denied XHR requires an opening page check.');
   const scriptFile = Object.hasOwn(plan, 'inlineScripts');
+  const dependencies = Object.hasOwn(plan, 'directImports');
+  if (dependencies) assert(scriptFile && storage && !legacyRefusal && Number.isInteger(plan.directImports) &&
+    plan.directImports > 0 && plan.directImports <= plan.inlineScripts);
   if (scriptFile) assert(scripts && typeof plan.usesLegacyScripts === 'boolean' &&
     Number.isInteger(plan.inlineScripts) && plan.inlineScripts > 0 && plan.inlineScripts < 64);
   else assert(!Object.hasOwn(plan, 'usesLegacyScripts'));
@@ -322,7 +325,14 @@ export function render(plan) {
       plan.scripts.every(files => files === null || (files && Object.getPrototypeOf(files) === Object.prototype &&
         Object.keys(files).length > 0 && Object.entries(files).every(([key, value]) =>
           digest.test(key) && typeof value === 'string' &&
-          (digest.test(value) || (scriptFile && /^inline:[a-f0-9]{64}$/.test(value)))))));
+          (digest.test(value) || (scriptFile && /^inline:[a-f0-9]{64}$/.test(value)) ||
+            (dependencies && /^inline:import:[a-f0-9]{64}$/.test(value)))))));
+    if (dependencies) {
+      const pages = plan.scripts.filter(files => files && Object.values(files).some(v => v.startsWith('inline:import:')));
+      assert.equal(pages.length, plan.directImports);
+      for (const files of pages) assert(Object.keys(files).length >= 2 &&
+        Object.values(files).filter(v => v.startsWith('inline:import:')).length === 1);
+    }
     if (scriptFile) assert.equal(plan.scripts.flatMap(files => Object.values(files ?? {}))
       .filter(value => value.startsWith('inline:')).length, plan.inlineScripts);
   }
@@ -395,6 +405,7 @@ export function render(plan) {
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
       const embed = file => withInline(withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8'))))
+        .replace(/^\/\* dependency \*\/([^\n]*\n)/gm, (_, line) => dependencies ? line : '')
         .replace(/^\/\* scriptFile \*\/([^\n]*\n)/gm, (_, line) => scriptFile ? line : '')
         .replace(/^\/\* disposition \*\/([^\n]*\n)/gm, (_, line) => inline || scriptFile ? line : '')
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
@@ -420,6 +431,16 @@ export function render(plan) {
       } else if (recovery) {
         guard = embed('script-initiator.mjs') + '\n' + embed('blocked-evaluation.mjs') + '\n' + guard;
       } else guard = guard.replace("() => warn('a11yQuest:scope-stop')", "() => console.warn('a11yQuest:scope-stop')");
+      if (dependencies) {
+        // A fresh observer is required even without evaluation recovery.
+        guard = guard.replace('observeScriptRequests(auditSession)', 'observeScriptRequests(await context.newCDPSession(page))');
+        if (!recovery) guard = embed('script-initiator.mjs') + '\n' + guard;
+        guard = "import { createRequire } from 'node:module';\nconst importParser = createRequire(import.meta.url);\n" +
+          embed('script-source-diagnostic.mjs') + embed('direct-import.mjs') + guard;
+      } else if (scriptFile) {
+        guard = guard.replace('const importDigest = await styles.declaredScript', 'await styles.declaredScript')
+          .replace('scriptDigest, importDigest };', 'scriptDigest };');
+      }
       assert(!/stopOperation|checkOperation|observePolicy/.test(guard));
       // Keep the approved bare-only runner byte-identical, including its narrower checks.
       let inlinePolicy = inline || scriptFile ? '\n' + embed('inline-disposition.mjs') : '';

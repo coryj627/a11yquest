@@ -41,6 +41,11 @@ export function scriptChecks(requireScope, counts) {
 /* scriptFile */        if (response.scriptDigest) {
 /* scriptFile */          value = 'inline:' + hash('sha256', value + '\n' + response.scriptDigest);
 /* scriptFile */          delete response.scriptDigest;
+/* dependency */          if (response.importDigest) {
+/* dependency */            value = 'inline:import:' + hash('sha256', value + '\n' + response.importDigest);
+/* dependency */            counts.directImports = (counts.directImports ?? 0) + 1;
+/* dependency */          }
+/* dependency */          delete response.importDigest;
 /* scriptFile */        }
         if (doc.reviewed) check(doc.reviewed[key] === value);
 /* scriptFile */        if (value.startsWith('inline:')) counts.inlineScripts = (counts.inlineScripts ?? 0) + 1;

@@ -9,6 +9,7 @@ import { publicMenuHeaders } from './menu-links.mjs';
 import { setupFetch } from './setup-fetch.mjs';
 import { diagnosePath } from './path-diagnostic.mjs';
 import { blockedEvaluation } from './blocked-evaluation.mjs';
+import { directImport } from './direct-import.mjs';
 import { observeScriptRequests } from './script-initiator.mjs';
 import { observePolicy } from './operation-diagnostic.mjs';
 import { diagnoseResponse } from './response-diagnostic.mjs';
@@ -152,8 +153,13 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   await context.setOffline(true);
   await context.routeWebSocket('**/*', socket => { stopOperation('socket'); return socket.close().catch(() => {}); });
 /* author */  auditSession = await observePolicy(page, evidence);
-/* author */  const initiators = await observeScriptRequests(auditSession);
-/* author */  page.once('close', () => initiators?.clear());
+/* dependency */  const initiators = await observeScriptRequests(auditSession);
+/* dependency */  page.once('close', () => initiators?.clear());
+/* dependency */  styles.directImport = (doc, input) => {
+/* dependency */    const proof = directImport(doc, input, initiators?.importCaller(doc, input));
+/* author */    if (!stopped.aborted && proof.rule && proof.rule !== 'caller') counts.importRule = proof.rule;
+/* dependency */    return proof.digest;
+/* dependency */  };
 
   async function read(url, kind, initial = false) {
     stopped.throwIfAborted();
@@ -238,9 +244,9 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       }
 /* scriptFile */      if (kind === 'script' && inline) {
 /* dismiss *//* scriptFile */        requireScope(!native?.ready, 'scriptSource', kind);
-/* scriptFile */        await styles.declaredScript(url.href);
+/* scriptFile */        const importDigest = await styles.declaredScript(url.href);
 /* scriptFile */        const scriptDigest = hash('sha256', headers['content-disposition']);
-/* scriptFile */        return { body: Buffer.concat(parts), headers: safe, scriptDigest };
+/* scriptFile */        return { body: Buffer.concat(parts), headers: safe, scriptDigest, importDigest };
 /* scriptFile */      }
 /* inline */      if (verifyStyle) {
 /* inline */        const body = Buffer.concat(parts);
@@ -323,7 +329,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* dismiss */      }
 /* pair */      if (evaluation && kind === 'document') evaluation.policy(response.headers['content-security-policy']);
 /* denial */      if (evaluation && (kind === 'document' || kind === 'script')) evaluation.source(target.href, response.body);
-/* author */      if (kind === 'document' || kind === 'script') initiators?.delivering(target.href, response.body);
+/* dependency */      if (kind === 'document' || kind === 'script') initiators?.delivering(target.href, response.body);
       await route.fulfill({ status: 200, ...response });
     } catch { outside('unverified', resource); }
   });
@@ -378,7 +384,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* scripts */      scripts.confirm();
 /* styles */      styles.confirm();
 /* inline */      css.confirm();
-/* author */      initiators?.clear();
+/* dependency */      initiators?.clear();
 /* author */      evidence.policy = undefined;
     },
 /* fetch */    background,

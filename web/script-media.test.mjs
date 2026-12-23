@@ -560,7 +560,7 @@ test('script initiator distinguishes parser, preload, import and matching code w
     ['unknown', '<meta charset="windows-1252"><script>\n/* Evening ☁ */\n' + insert + '\n</script>'],
     ['externalScript', external, insert],
     ['externalScript', external, 'debugger;setTimeout(()=>{' + insert + '},0)'],
-    ['externalScript', external, load],
+    ['externalScript', external, 'const child="' + asset + '";import(child)'],
     ['module', external.replace('<script ', '<script type="module" '), 'import "' + asset + '";'],
     ['module', '<script type="module">import "' + asset + '";</script>'],
     ['unknown', external, insert + '\n//# sourceURL=' + start + 'parent.js'],
@@ -596,25 +596,27 @@ test('script initiator gives no attribution on conflicting, incomplete, repeated
     function request(type, url, requestId, extra) {
       session.emit('Network.requestWillBeSent', { ...context, type, requestId, request: { url, method: 'GET' }, ...extra });
     }
+    const original = Buffer.from(tag);
     function supply(type, url, requestId, body) {
       const early = change === 'early' && type === 'Script';
       if (early) observer.delivering(url, Buffer.from(body));
-      request(type, url, requestId);
-      if (!early && (change !== 'noDelivery' || type === 'Document')) observer.delivering(url, Buffer.from(body));
+      request(type, url, requestId, type === 'Script' && change !== 'noParser' ?
+        { initiator: { type: 'parser', url: start } } : {});
+      if (!early && (change !== 'noDelivery' || type === 'Document')) observer.delivering(url, body);
       if (change === 'doubleDelivery' && type === 'Script') observer.delivering(url, Buffer.from(body));
       if (change !== 'noResponse' || type === 'Document') session.emit('Network.responseReceived',
         { ...context, type, requestId, response: { url, status: 200, fromDiskCache: change === 'cache' } });
     }
-    supply('Document', start, 'doc', tag);
-    supply('Script', source, 'outer', 'sample');
-    const frame = { scriptId: '7', url: source };
+    supply('Document', start, 'doc', original);
+    supply('Script', source, 'outer', Buffer.from('sample'));
+    const frame = { scriptId: '7', url: source, lineNumber: 0, columnNumber: 1 };
     const parsed = { ...frame, startLine: 0, endLine: 0, startColumn: 0, endColumn: 6,
       hash: hash('sha256', change === 'bytes' ? 'different' : 'sample'),
       executionContextAuxData: { frameId: 'main', isDefault: change !== 'isolated' },
       scriptLanguage: 'JavaScript', hasSourceURL: change === 'alias' };
     if (change !== 'noParse') session.emit('Debugger.scriptParsed', parsed);
     if (change === 'duplicateSource') request('Script', source, 'another');
-    if (change === 'nextDocument') supply('Document', start, 'next', tag);
+    if (change === 'nextDocument') supply('Document', start, 'next', Buffer.from(tag));
     if (change === 'wrongId') frame.scriptId = '8';
     if (change === 'wrongAddress') frame.url = start + 'other.js';
     if (reports) {
@@ -644,10 +646,16 @@ test('script initiator gives no attribution on conflicting, incomplete, repeated
     request('Script', target, 'inner', extra);
     if (change === 'duplicateTarget') request('Script', target, 'other', extra);
     if (change === 'sealed') observer.clear();
+    const document = { url: start, body: original };
+    assert.deepEqual(observer.importCaller(document, target), !change || change === 'early'
+      ? { url: source, body: Buffer.from('sample'), line: 0, column: 1 } : undefined, change);
+    assert.equal(observer.importCaller({ ...document, body: Buffer.from(original) }, target), undefined);
+    assert.equal(observer.importCaller({ ...document, url: start + 'another' }, target), undefined);
     return observer.explain(target);
   }
   assert.equal(await trial(), 'externalScript');
   assert.equal(await trial('early'), 'externalScript');
+  assert.equal(await trial('noParser'), 'externalScript');
   assert.equal(await trial('early', true), 'same');
   assert.equal(await trial('different', true), 'different');
   for (const change of ['advisory', 'outside', 'sealed', 'wrongId', 'wrongAddress', 'alias', 'bytes', 'isolated',
@@ -677,4 +685,156 @@ test('script initiator remains unknown without browser evidence, and never repla
   assert.equal(counts.scriptSourceRule, 'missing');
   assert.equal(counts.scriptInitiator, 'unknown');
   assert.deepEqual(net.requests, ['/', asset]);
+});
+
+const parentFile = '/assets/parent.js';
+const importer = '<script src="' + parentFile + '"></script>';
+const literal = 'import("./swallow.js")';
+const parentScript = code => marked('inline', 'text/javascript', code);
+const importPage = label + importer;
+
+test('direct import needs a verified parent, literal position and the requested control through fresh ZIPs', async t => {
+  const { net, app, root, preview, allow } = setup(t);
+  const first = 'if(localStorage.length||sessionStorage.length||document.cookie)document.querySelector("label").remove();' +
+    'localStorage.seen="yes";sessionStorage.seen="yes";document.cookie="seen=yes";\n';
+  net.body = importPage;
+  net.scripts = { [parentFile]: parentScript(first + literal), [asset]: marked(filename) };
+  const grant = await preview();
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(grant);
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.equal(result.directImports, 1);
+  assert.equal(result.inlineScripts, 2);
+  assert.equal(result.confirmed[0].check, 'checked');
+  assert.deepEqual(net.requests, ['/', parentFile, asset]);
+  await assert.rejects(allow(grant));
+  const saved = await app('approve', { token: result.approve });
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  assert.equal((await fresh('open', saved)).directImports, 1);
+  assert.equal(fresh.handoff(saved.key).directImports, 1);
+  const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.equal(record.plan.directImports, 1);
+  assert.throws(() => render({ ...record.plan, directImports: 2 }));
+  assert.throws(() => render({ ...record.plan, directImports: undefined }));
+  const privateFields = /swallow\.js|parent\.js|synthetic-marker|columnNumber|filename=/;
+  assert.doesNotMatch(JSON.stringify([result, record, fresh.handoff(saved.key)]), privateFields);
+  async function replay(html = importPage, scripts = net.scripts) {
+    const { cwd } = await extract(t, fresh, await fresh('export', saved));
+    assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /direct import/);
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), /swallow\.js|parent\.js|synthetic-marker/);
+    simulateDocuments(cwd, html, '', false, {}, scripts);
+    return replayExtraction(cwd);
+  }
+  const log = await replay();
+  assert.equal(log.unassisted.outcome, 'completed');
+  assert.equal(log.directImports, 1);
+  assert.equal(log.modelCalls, 0);
+  assert.doesNotMatch(JSON.stringify(log), privateFields);
+  for (const [html, files] of [
+    [importPage + ' '], [label], [label + tag], [label + importer + tag],
+    [importPage.replace('Nesting', 'Another')], [importPage.replace(parentFile, '/other.js')],
+    [importPage, { ...net.scripts, [parentFile]: parentScript(first + 'void 0;') }],
+    [importPage, { ...net.scripts, [parentFile]: parentScript(first + ' ' + literal) }],
+    [importPage, { ...net.scripts, [parentFile]: parentScript(first + insertScript.slice(8, -9)) }],
+    [importPage, { ...net.scripts, [asset]: marked(filename, 'text/javascript', reveal + ' ') }],
+    [importPage, { ...net.scripts, [asset]: marked() }],
+    [importPage, { ...net.scripts, [asset]: { ...marked(), status: 404 } }],
+  ]) await assert.rejects(replay(html, files), { code: 1, stdout: /^indeterminate / });
+});
+
+test('direct import withholds ambiguous, computed and unrelated requests before Chromium receives the response', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const insert = insertScript.slice(8, -9);
+  const name = JSON.stringify(asset);
+  const modulePage = importPage.replace('<script ', '<script type="module" ');
+  const cases = [
+    [importPage, 'const path=' + name + ';import(path)', 'computed'],
+    [importPage, 'import("/assets/" + "swallow.js")', 'computed'],
+    [importPage, 'import(' + String.fromCharCode(96) + asset + String.fromCharCode(96) + ')', 'computed'],
+    [importPage, 'import("/assets/\\u0073wallow.js")', 'address'],
+    [importPage, 'import("/assets/../assets/swallow.js")', 'address'],
+    [importPage, 'import("' + start.slice(0, -1) + ':443' + asset + '")', 'address'],
+    [importPage, 'const unused=()=>' + literal + ';' + insert, 'position'],
+    [importPage, '/* ' + literal + ' */' + insert, 'position'],
+    [importPage, 'const note=' + JSON.stringify(literal) + ';' + insert, 'position'],
+    [modulePage, 'import ' + name + ';', undefined],
+    [importPage, literal + '\n//# sourceURL=' + start + 'assets/parent.js', undefined],
+    [importPage, ' '.repeat(65536) + literal, 'size'],
+    [importPage + '<template>' + importer + '</template>', literal, 'parent'],
+    [importPage + '<template><script src="' + parentFile + '#copy"></script></template>', literal, 'parent'],
+    [importPage + '<template>' + tag + '</template>', literal, undefined],
+    ['<script type="importmap">{"imports":{"/alternate.js":' + name + '}}</script>' + importPage,
+      'import("/alternate.js")', 'address'],
+  ];
+  for (const [html, code, rule] of cases) {
+    net.body = html;
+    net.scripts = { [parentFile]: parentScript(code), [asset]: marked(filename) };
+    const page = await browser.newPage({ offline: true, acceptDownloads: false, serviceWorkers: 'block' });
+    const delivered = [];
+    page.on('response', r => delivered.push(new URL(r.url()).pathname));
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    const closed = page.waitForEvent('close', { timeout: 5000 });
+    await page.goto(await guard.begin()).catch(() => {});
+    await closed;
+    assert.throws(() => guard.confirm());
+    assert.equal(counts.boundary, 'scriptSource');
+    assert.equal(counts.importRule, rule, code.slice(0, 75));
+    assert.equal(counts.directImports, undefined);
+    assert.deepEqual(delivered, ['/', parentFile]);
+    assert.deepEqual(net.requests.splice(0), ['/', parentFile, asset]);
+    assert.doesNotMatch(JSON.stringify(counts), /parent\.js|swallow\.js|columnNumber|scriptId|\/assets\//);
+  }
+});
+
+test('direct import keeps one level, the script restrictions and independent action evidence', async t => {
+  const { explore, net, app } = setup(t);
+  net.body = importPage;
+  for (const [parent, child, reason] of [
+    [literal, 'void 0;', 'missing'],
+    [literal, 'throw Error("synthetic-marker")', 'boundary'],
+    [literal, reveal + 'window.open()', 'boundary'],
+    [literal, 'import("/third.js")', 'boundary'],
+    [literal + ';import("/third.js")', reveal, 'boundary'],
+    ['import("https://elsewhere.example.org/child.js")', reveal, 'boundary'],
+    ['import("/checkout.js")', reveal, 'boundary'],
+    ['import("/child.js?x=1")', reveal, 'boundary'],
+  ]) {
+    net.scripts = { [parentFile]: parentScript(parent), [asset]: parentScript(child), '/third.js': marked() };
+    const result = await explore();
+    assert.equal(result.reason, reason, parent + ' ' + child);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.ok(net.requests.splice(0).every(p => ['/', parentFile, asset, '/third.js'].includes(p)));
+  }
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('direct import and blocked evaluation each require fresh proof in the same header ZIP', async t => {
+  const { app, net, explore } = setup(t);
+  const blocked = 'try{eval("1")}catch{}';
+  net.body = '<header><nav><a hidden href="/article">Exhibits</a></nav></header>' +
+    importer.replace('<script ', '<script type="module" ');
+  net.article = '<h1>Exhibits</h1>';
+  net.scripts = { [parentFile]: parentScript(blocked.repeat(2) + '\nawait ' + literal),
+    [asset]: parentScript('document.querySelector("a").hidden=false') };
+  const result = await explore('Go to Exhibits using the header navigation');
+  assert.equal(result.status, 'complete', JSON.stringify(result));
+  assert.equal(result.directImports, 1);
+  assert.equal(result.blockedEvaluation, 2);
+  const saved = await app('approve', { token: result.approve });
+  for (const article of [net.article, '<h1>Wrong</h1>']) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, net.body, article, false, {}, net.scripts);
+    if (article !== net.article) await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
+    else {
+      const log = await replayExtraction(cwd);
+      assert.equal(log.directImports, 1);
+      assert.equal(log.blockedEvaluation, 2);
+      assert.equal(log.unassisted.outcome, 'completed');
+    }
+  }
 });

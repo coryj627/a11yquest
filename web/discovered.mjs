@@ -116,6 +116,12 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.equal(finish.storagePolicy, source.storagePolicy);
   assert.equal(finish.scriptPolicy, source.scriptPolicy);
   assert.equal(Array.isArray(finish.scripts), source.scriptPolicy === 1);
+  if (finish.directImports !== undefined) {
+    assert(source.storagePolicy === 1 && Number.isInteger(finish.directImports) &&
+      finish.directImports > 0 && finish.directImports <= finish.inlineScripts);
+    assert.equal(finish.scripts.flatMap(files => Object.values(files ?? {}))
+      .filter(value => value.startsWith('inline:import:')).length, finish.directImports);
+  }
   if (finish.inlineScripts !== undefined) {
     assert(source.scriptPolicy && Number.isInteger(finish.inlineScripts) && finish.inlineScripts > 0 &&
       finish.inlineScripts < finish.requests);
@@ -284,11 +290,12 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     ...(finish.withheldStyles && { withheldStyles: finish.withheldStyles }),
     ...(finish.inlineStyles && { inlineStyles: finish.inlineStyles, styleResponses: finish.styleResponses }),
     ...(source.scriptPolicy && { scripts: finish.scripts }),
+    ...(finish.directImports && { directImports: finish.directImports }),
     ...(finish.inlineScripts && { inlineScripts: finish.inlineScripts, usesLegacyScripts: Boolean(finish.legacyScripts) }),
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, evaluationDigest, evaluationDigests, inlineScripts, usesLegacyScripts, withheldStyles, inlineStyles, styleResponses, fetchDigests, xhrDigest, withheldBag, menuData }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, evaluationDigest, evaluationDigests, inlineScripts, directImports, usesLegacyScripts, withheldStyles, inlineStyles, styleResponses, fetchDigests, xhrDigest, withheldBag, menuData }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -309,6 +316,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   }
   if (source.scriptPolicy) plan.scripts = scripts;
   if (inlineScripts) Object.assign(plan, { inlineScripts, usesLegacyScripts });
+  if (directImports) plan.directImports = directImports;
   if (source.stylePolicy) plan.styles = styles;
   if (inlineStyles) Object.assign(plan, { inlineStyles, styleResponses });
   if (source.stylePolicy === 2) plan.stylePolicy = 2;
