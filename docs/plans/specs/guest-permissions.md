@@ -733,6 +733,31 @@ Conflicting or duplicate browser requests cannot establish a unique caller. The 
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguished an unlinked literal from a parameter on the next visit. Both messages retained the first unconfirmed instruction without disclosing either file.
 - [Public retest](../unfamiliar-site-sessions.md#script-insertion-retest) records the first stop separately.
 
+### Script addresses supplied through parameters
+
+[#209](https://github.com/coryj627/a11yquest/issues/209) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Controlled guests and ZIPs](../../../web/script-media.test.mjs) · [Browser observer](../../../skills/a11yquest-playwright/scripts/script-initiator.mjs)
+
+**Decision.** Keep withholding the response when a verified script adds an undeclared script through a function parameter. A reviewed list can establish which bytes were expected at an address. In this comparison it could not establish which element asked for them or what address the function received. The guest stops before the first unverified action. No new inventory setting, permission or author input is available.
+
+**Comparison.** Declare the expected relationship in the isolated test before opening a page. Pin the document and parent addresses and bytes, both call locations in the parent, the child GET address, status, media type, disposition and content digest. Hold the child response at the simulated host. Compare the original document and response with Chromium’s request, call stack and parsed parent identity from `Network.requestWillBeSent` and `Debugger.scriptParsed`. The [existing check](#script-insertion-evidence) also verifies the caller against the original declaration and delivered source. An address supplied at runtime does not satisfy the [direct import rule](#direct-script-imports).
+
+| Isolated case | Reviewed evidence before delivery | Browser result |
+| --- | --- | --- |
+| The function adds the element it created | Exact match | Response withheld |
+| A different element requests the same file | Exact match | Response withheld |
+| The function receives another address and a replacement element requests the reviewed file | Exact match | Response withheld |
+| Change just the request, the calling function, the response bytes, the document bytes or the parent bytes | Each of the five changes differs in its own field | Response withheld in all five |
+
+The fixture varied the viewport to select each branch. Only the comparison inspected the argument and the connected element to establish what actually happened. Each case had one element declaring the same integrity value. The first three had the same file bytes, too. A matching digest cannot distinguish them. The child never reached Chromium, so there was no browser integrity verdict on that response. The guest used no extra request, page-supplied inventory, filename inference or model call.
+
+**Operator cost.** Even one dependency would require three addresses and content digests, two source positions and the response details from a trusted source. Changes as small as one space in the document or parent would require renewed review. The author cannot supply the missing browser evidence by editing a step. The [interruption message](../../../web/app.js) tells them to keep their wording. The list exists only in the test.
+
+**Verification.** With cached dependencies run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='parameter dependency|script insertion|direct import|script loading operation|script initiator|script source diagnostics|script verification|blocked evaluation recovery keeps one grant' web/script-media.test.mjs web/interactive.test.mjs web/browser.test.mjs`.
+
+- Each isolated guest received only the page and parent. Inactive or conflicting declarations could not establish the relationship. Duplicate, ambiguous or stale requests still fail the existing source and timing checks. Keep the one-use decision, original request and time limits, isolation, blocked evaluation, script errors and script-free steps.
+- The same approved journey used a direct import at 800 CSS pixels and a function parameter at 420. The [isolated replay fixture](../../../references/playwright/document-transport.mjs) varied only the viewport. Two fresh ZIP runs received identical page and script bytes. The narrow run stopped on the source check without confirming an action. The wider run independently verified the checkbox. The existing ZIP checks also stopped on changed or missing files. Earlier approvals keep their original checks.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) verified the source explanation, the first unconfirmed action and the absence of a save option or file details. The [public retest](../unfamiliar-site-sessions.md#parameter-dependency-retest) remains separate from the controlled comparisons. [#211](https://github.com/coryj627/a11yquest/issues/211) proposes testing recovery with the script still blocked.
+
 ### Script source diagnostics
 
 [#185](https://github.com/coryj627/a11yquest/issues/185) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Source checks](../../../skills/a11yquest-playwright/scripts/static-styles.mjs) · [Reasons](../../../skills/a11yquest-playwright/scripts/script-source-diagnostic.mjs)
