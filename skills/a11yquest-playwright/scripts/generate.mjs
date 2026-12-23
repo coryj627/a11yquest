@@ -395,7 +395,11 @@ export function render(plan) {
   let network = restrictRequests.toString();
   if (mode === 'public') {
     validateGuest(plan);
-    let guest = readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8');
+    // The stylesheet progress argument and its observers belong only to authoring.
+    // Keep every previously approved runner byte-identical.
+    const forReplay = source => source.replace(/^\/\* author \*\/.*\n/gm, '')
+      .replace(/, (?:false, )?styleProgress\)/g, ')');
+    let guest = forReplay(readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8'));
     if (!data) {
       const menuAccept = "url.search && url.pathname.endsWith('.json') ? 'application/json' : ";
       assert(guest.includes(menuAccept), 'Preserve the approved guest request headers.');
@@ -404,12 +408,12 @@ export function render(plan) {
     if (!styles) guest = guest.replace('url.pathname + url.search', 'url.pathname')
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
     if (interactive) {
-      const embed = file => withInline(withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8'))))
+      const embed = file => forReplay(withInline(withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8'))))
         .replace(/^\/\* dependency \*\/([^\n]*\n)/gm, (_, line) => dependencies ? line : '')
         .replace(/^\/\* scriptFile \*\/([^\n]*\n)/gm, (_, line) => scriptFile ? line : '')
         .replace(/^\/\* disposition \*\/([^\n]*\n)/gm, (_, line) => inline || scriptFile ? line : '')
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
-        .replace(/^import .+\n/gm, '').replace(/^\/\* author \*\/.*\n/gm, '');
+        .replace(/^import .+\n/gm, ''));
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withRecovery(withPassive(withFetch(withStorage(embed('interactive.mjs')))))
         .replace('}, digest, initiators);', '}, digest);')

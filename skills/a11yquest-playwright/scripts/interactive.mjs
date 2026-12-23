@@ -45,10 +45,13 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     controller.abort();
     context.close().catch(() => {});
   }
-  function outside(category = 'operation', resource) {
+  function outside(category = 'operation', resource, styleProgress) {
     if (!stopped.aborted) {
       counts.blockedRequests++;
       counts.boundary = category;
+/* author */      if (category === 'unverified' && resource === 'stylesheet') {
+/* author */        counts.stylesheetStage = styleProgress?.stage ?? 'unknown';
+/* author */      }
 /* author */      if (category === 'path') counts.pathRule ??= 'publicAddress';
 /* author */      if (category === 'scriptSource' && native?.ready) counts.scriptSourceRule = 'disabled';
       if (resource) counts.resource = resource;
@@ -169,20 +172,23 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* dependency */    return proof.digest;
 /* dependency */  };
 
-  async function read(url, kind, initial = false) {
+  async function read(url, kind, initial = false, styleProgress) {
     stopped.throwIfAborted();
     requireScope(++attempts <= 64, 'limit', kind);
 /* author */    diagnosePath(counts, requireScope, kind, url, null, () => {
     requireScope(!unsafeGuestAction(url.pathname), 'path', kind);
 /* author */    });
 /* inline */    const verifyStyle = kind === 'stylesheet' && css.request(url);
+/* author */    if (styleProgress) styleProgress.stage = 'lookup';
     if (!pins.has(url.hostname)) pins.set(url.hostname, destination(url.hostname));
     const addresses = await pins.get(url.hostname);
     stopped.throwIfAborted();
     const current = await destination(url.hostname);
     stopped.throwIfAborted();
     requireScope(addresses.join(',') === current.join(','), 'address');
+/* author */    if (styleProgress) styleProgress.stage = 'connection';
     return documentBytes(url, addresses[0], stopped, counts, async response => {
+/* author */      if (styleProgress) styleProgress.stage = 'reading';
       const { headers, statusCode } = response;
       const type = headers['content-type'] ?? '';
 /* disposition */      const inline = (kind === 'stylesheet' || kind === 'script') && Object.hasOwn(headers, 'content-disposition');
@@ -243,6 +249,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         parts.push(chunk);
       }
       checkOperation('incomplete', response.complete);
+/* author */      if (styleProgress) styleProgress.stage = 'verification';
       const safe = { 'content-type': type, 'x-content-type-options': 'nosniff',
         'x-dns-prefetch-control': 'off', 'referrer-policy': 'no-referrer' };
       if (kind === 'document') {
@@ -262,17 +269,20 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* inline */        return { body, headers: safe };
 /* inline */      }
       return { body: Buffer.concat(parts), headers: safe };
-    });
+    }, styleProgress);
   }
 
   await context.route('**/*', async route => {
     let resource = 'request';
+/* author */    // Keep concurrent requests separate. Only outside() can publish the first failure.
+/* author */    let styleProgress;
     try {
       stopped.throwIfAborted();
       const request = route.request();
       const kind = request.resourceType();
 /* dismiss */      requireScope(!native?.locked, 'request', kind);
       if (['document', 'script', 'stylesheet'].includes(kind)) resource = kind;
+/* author */      if (kind === 'stylesheet') styleProgress = { stage: 'unknown' };
       requireScope(request.frame() === page.mainFrame() && request.method() === 'GET' &&
         !request.redirectedFrom(), 'request', resource);
 /* passive */      if (sealedDocument) requireScope(request.isNavigationRequest() && pending && request.url() === pending,
@@ -298,16 +308,21 @@ export async function protectInteractive(page, start, counts, signal, landing) {
           const base = publicAddress(parsed.origin + parsed.pathname);
           requireScope(base.href + parsed.search === request.url() && !unsafeGuestAction(base.pathname), 'path', resource);
 /* author */          });
+/* author */          styleProgress.stage = 'declaration';
           await styles.withhold(request.url());
+/* author */          styleProgress.stage = 'unknown';
           counts.withheldStyles = (counts.withheldStyles ?? 0) + 1;
           return await route.abort('blockedbyclient');
         }
 /* end omit */
 /* styles */        requireScope(/\.css$/i.test(parsed.pathname) || styles.listed(parsed.href), 'stylePath', resource);
+/* author */        styleProgress.stage = 'declaration';
 /* styles */        const url = await styles.authorize(request.url());
-/* styles */        const file = await read(url, kind);
+/* author */        styleProgress.stage = 'unknown';
+/* styles */        const file = await read(url, kind, false, styleProgress);
 /* styles */        stopped.throwIfAborted();
 /* styles */        styles.loaded(url, file.body);
+/* author */        styleProgress.stage = 'delivery';
 /* styles */        return await route.fulfill({ status: 200, ...file });
 /* styles */      }
       requireScope(!parsed.search, 'query', resource);
@@ -325,7 +340,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
           (kind === 'stylesheet' && /\.css$/i.test(target.pathname)), 'type', resource);
       }
 /* scripts */      const verifyScript = kind === 'script' && scripts.request(target);
-      response ??= await read(target, kind);
+      response ??= await read(target, kind, false, styleProgress);
       stopped.throwIfAborted();
 /* scripts */      if (kind === 'document') scripts.document();
 /* scripts */      if (verifyScript) verifyScript(response);
@@ -338,8 +353,9 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* pair */      if (evaluation && kind === 'document') evaluation.policy(response.headers['content-security-policy']);
 /* denial */      if (evaluation && (kind === 'document' || kind === 'script')) evaluation.source(target.href, response.body);
 /* dependency */      if (kind === 'document' || kind === 'script') initiators?.delivering(target.href, response.body);
+/* author */      if (styleProgress) styleProgress.stage = 'delivery';
       await route.fulfill({ status: 200, ...response });
-    } catch { outside('unverified', resource); }
+    } catch { outside('unverified', resource, styleProgress); }
   });
   return {
 /* denial */    async forHeader(digest) {
