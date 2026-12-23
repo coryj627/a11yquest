@@ -251,7 +251,6 @@ export function verifyEvaluationDigests(digests) {
 
 export function render(plan) {
   let template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
-  // Keep prepared scripts byte-identical so saved approvals still verify.
   const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
   const interactive = plan.guestPolicy === 2;
   const scripts = Object.hasOwn(plan, 'scripts');
@@ -399,6 +398,9 @@ export function render(plan) {
   let network = restrictRequests.toString();
   if (mode === 'public') {
     validateGuest(plan);
+    // Offline public scripts embed the original guard with no permitted
+    // origin. They never use its prepared-site HTTP forwarding path.
+    network = readFileSync(new URL('../assets/public-network-v1.mjs.in', import.meta.url), 'utf8').trimEnd();
     // Resource progress and its observers belong only to authoring.
     // Keep every previously approved runner byte-identical.
     const forReplay = source => source.replace(/^\/\* author \*\/.*\n/gm, '')

@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 import { finalize, preview } from '../../skills/a11yquest-interview/scripts/review.mjs';
 import { modelContext, reportSummary } from '../../skills/a11yquest-interview/scripts/share.mjs';
 import { compile, compileGuest, render } from '../../skills/a11yquest-playwright/scripts/generate.mjs';
+import { restrictRequests } from '../../skills/a11yquest-playwright/scripts/network.mjs';
+import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { start } from './document-transport.mjs';
 import { definitions } from '../ilts-04/revisions.js';
 import { site } from './site.mjs';
@@ -305,9 +307,51 @@ test('guest network policy stops third-party subrequests, redirects, writes and 
     ],
   };
   const [{ report }] = await run(generate(data, 'restricted'));
+  assert.equal(report.unassisted.outcome, 'completed');
   assert.equal(report.blockedRequests, 4);
-  assert.deepEqual(requests, ['/', '/redirect', '/background']);
-  assert.deepEqual(thirdParty.requests, []);
+  assert.deepEqual({ requests, thirdParty: thirdParty.requests },
+    { requests: ['/', '/redirect', '/background'], thirdParty: [] });
+});
+
+test('prepared shutdown disposes a pending read with its guest and cannot dispatch a cancellation handler',
+  { timeout: 15000 }, async t => {
+    const reached = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const other = await site(t, () => 'Unexpected');
+    const { url, requests } = await site(t, async path => {
+      if (path === '/background') {
+        reached.resolve();
+        await release.promise;
+      }
+      return 'Ready';
+    });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const page = await context.newPage();
+    const counts = { blockedRequests: 0 };
+    await restrictRequests(page, new URL(url).origin, counts);
+    await page.goto(url);
+    const seen = [];
+    page.on('request', request => seen.push(request.url()));
+    try {
+      await page.evaluate(external => {
+        fetch('/background').catch(() => {
+          fetch('/late');
+          fetch(external);
+        });
+      }, other.url);
+      await reached.promise;
+      assert.deepEqual(seen, [url + 'background']);
+      assert.deepEqual(requests, ['/', '/background']);
+      // Force shutdown while route.fetch is pending. No timers or retries.
+      await context.close();
+      assert.ok(page.isClosed());
+    } finally {
+      release.resolve();
+    }
+    assert.deepEqual(seen, [url + 'background']);
+    assert.deepEqual({ requests, other: other.requests }, { requests: ['/', '/background'], other: [] });
 });
 
 test('operator limits and screened observations fail closed', () => {
@@ -353,9 +397,14 @@ function buttonTask(url, label) {
   };
 }
 
-test('public guest generation is explicit, limited to documents and leaves prepared script bytes intact', () => {
+test('public guest generation is explicit, limited to documents and independent of prepared shutdown', () => {
   assert.equal(hash('sha256', render({}).replaceAll('\r\n', '\n')),
-    '9968abd65f5ae695eff30363e1669a1acf2a9f3a123ee033c937dc53902e7d0a');
+    '93a03d3d575b058b51d7b046a7abf2b54568a740cf2e47b947e0a838dc6a8a96');
+  const document = { guestPolicy: 1, environment: 'Public', start,
+    steps: [{ control: { role: 'link', name: 'Read article' }, input: 'click', url: start + 'article',
+      shows: { role: 'heading', name: 'Article' } }] };
+  assert.equal(hash('sha256', render(document).replaceAll('\r\n', '\n')),
+    '0c58e656d966c5def8b83971c5b000e6b82382cf07097a6bd2592854fafb2e5e');
   assert.throws(() => compileGuest(...inputs(pitch())), /document links/);
   for (const url of ['http://127.0.0.1/', 'https://internal.local/', start + '?data=private']) {
     const data = buttonTask(url, 'Read article');

@@ -1336,6 +1336,8 @@ function results(s) {
   }
   resourceNotice(s);
   if (s.blocked) work.append(el('p', s.blocked));
+  else if (s.needsReview) work.append(el('p', 'The saved test no longer matches this version of a11yQuest. ' +
+    'Choose Revise journey on the latest version, review the steps and save a new revision before running or exporting. Your earlier results stay here.', 'lead'));
   else if (!s.attempts.length) work.append(el('p', 'No attempts yet. Your plan is saved and can be exported without running.'));
   if (s.attempts.length) work.append(el('h2', 'Attempt history'));
   for (const [index, a] of s.attempts.entries()) {
@@ -1371,6 +1373,7 @@ function results(s) {
   work.append(routeBox);
   route(s, routeBox.lastChild);
   if (s.busy) return actions(button('Refresh results', () => openSaved(s.key)));
+  if (s.needsReview) return actions(edit(s), button('Start a new journey', () => editor()));
   const buttons = [button('Review Playwright run', () => permit(s))];
   if (s.virtual) buttons.push(button('Review virtual reader run', () => permit(s, true)));
   if (!s.discovered || s.canRevise) buttons.push(edit(s));

@@ -130,7 +130,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
   let timedOut = false;
   const deadline = setTimeout(() => {
     timedOut = true;
-    page.close({ reason: 'Journey timeout' }).catch(() => {});
+/* prepared */    page.context().close({ reason: 'Journey timeout' }).catch(() => {});
+/* public */    page.close({ reason: 'Journey timeout' }).catch(() => {});
   }, limits.timeoutMs);
 
   async function verifyAccount() {
@@ -377,11 +378,11 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     console.log('Private result', filename, run.unassisted.outcome, confirmed.length, 'of', plan.steps.length);
     if (run.blockedRequests) console.log('Requests blocked by the network policy', run.blockedRequests);
     if (!complete) console.log('Stopped at', run.unassisted.stoppedAt, stage, 'Unreached', run.unassisted.unreached);
-    // End page activity before removing the network guard. Finish in-flight
-    // fetch handlers while Playwright's request context is still available.
+/* prepared */    // Closing a tab first can release Chromium's paused request while
+/* prepared */    // route.fetch is reading the same URL. Dispose the isolated session as a unit.
+/* public */    // End page activity before removing the network guard. Finish in-flight
+/* public */    // fetch handlers while Playwright's request context is still available.
     const context = page.context();
-/* prepared */    await Promise.all(context.pages().map(tab => tab.close()));
-/* prepared */    await context.unrouteAll({ behavior: 'wait' });
-/* public */    await context.close();
+    await context.close();
   }
 });

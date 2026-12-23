@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import childProcess, { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { extract, temporary } from '../references/playwright/zip.mjs';
+import { extract, replayExtraction, temporary } from '../references/playwright/zip.mjs';
+import { site } from '../references/playwright/site.mjs';
 import test from 'node:test';
 import { finalize, preview as review } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { Problem, propose } from './author.mjs';
@@ -197,6 +198,38 @@ test('one approved revision, separate tickets, immutable changes and independent
   assert.equal(definition.journey.variables.topic.value, 'Product question');
 });
 
+test('a changed prepared runner preserves history and requires a freshly reviewed revision', async t => {
+  const root = temporary(t);
+  const first = await approve(workspace(root), { ...input(books), privateName: 'Weekend reading' });
+  const file = join(root, readdirSync(root).find(f => f.endsWith('.json')));
+  const original = JSON.parse(readFileSync(file));
+  original.digest = '0'.repeat(64);
+  const bytes = JSON.stringify(original);
+  writeFileSync(file, bytes);
+  const attempt = join(root, first.key, '000001-browser');
+  mkdirSync(attempt);
+  const result = { target: 'browser', outcome: 'completed', confirmed: 2, commands: 3, elapsedMs: 50 };
+  writeFileSync(join(attempt, 'summary.json'), JSON.stringify(result));
+  const restored = workspace(root);
+  const saved = await restored('open', first);
+  assert.equal(saved.needsReview, true);
+  assert.equal(saved.run, undefined);
+  assert.equal(saved.virtual, undefined);
+  assert.deepEqual(saved.steps, first.steps);
+  assert.deepEqual(saved.attempts, [result]);
+  await assert.rejects(restored('export', first), /changed/);
+  const review = await restored('preview', { ...input(books), source: first.key });
+  assert.deepEqual(review.changes, ['The steps and stopping point are unchanged.']);
+  const next = await restored('approve', { token: review.approve });
+  assert.equal(next.revision, 2);
+  assert.equal(next.privateName, first.privateName);
+  assert.deepEqual(next.attempts, []);
+  assert.ok(next.run);
+  assert.deepEqual((await restored('open', first)).attempts, [result]);
+  assert.match((await restored('export', next)).filename, /^book-search-revision-2-/);
+  assert.equal(readFileSync(file, 'utf8'), bytes);
+});
+
 test('refuse stale script and observation changes before dispatch or export', async t => {
   const root = temporary(t);
   const app = workspace(root);
@@ -268,6 +301,42 @@ test('one real run per decision, first interruption retained, receipt required, 
   const { contents: archive } = await extract(t, app, preview);
   assert.ok(!archive.includes('Unavailable'));
   assert.ok(!archive.includes('domFocus":{"state"'));
+});
+
+test('prepared run and extracted ZIP each make one background read in an empty guest', async t => {
+  const methods = [];
+  const other = await site(t, () => 'Unexpected');
+  const { url, requests } = await site(t, async (path, res, req) => {
+    methods.push(req.method);
+    if (path === '/background') {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      res.writeHead(302, { location: other.url });
+      return '';
+    }
+    return '<button type="button">Explore</button><script>' +
+      'document.querySelector("button").onclick = () => {' +
+      'if (document.cookie || localStorage.length) return;' +
+      'document.cookie="guest=1"; localStorage.setItem("guest", "1");' +
+      'fetch("/background").catch(() => { fetch("/late"); fetch("' + other.url + '"); });' +
+      'document.body.appendChild(document.createElement("h1")).textContent = "Today";' +
+      '}</script>';
+  });
+  const entry = { name: 'Forecast', url, forbid: ['Send mail'], example: ['Show today'],
+    actions: [{ id: 'today', label: 'Show today', control: { role: 'button', name: 'Explore' },
+      shows: { role: 'heading', name: 'Today' }, outcome: 'Today appears.' }] };
+  const app = workspace(temporary(t), { prepared: [entry] });
+  const saved = await approve(app, input(entry));
+  const result = await app('run', { token: saved.run });
+  assert.equal(result.attempts[0].outcome, 'completed');
+  assert.deepEqual(requests, ['/', '/background']);
+  assert.deepEqual(other.requests, []);
+  const { cwd } = await extract(t, app, await app('export', saved));
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.reviewKey, saved.key);
+  assert.deepEqual(requests, ['/', '/background', '/', '/background']);
+  assert.deepEqual(methods, ['GET', 'GET', 'GET', 'GET']);
+  assert.deepEqual(other.requests, []);
 });
 
 test('prepared account signs in only for one allowed run and the export omits credentials', async t => {

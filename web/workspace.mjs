@@ -241,7 +241,12 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         url: record.reviewed?.draft.definition.journey.start.url, tasks: record.reviewed?.draft.tasks }; }
       Object.assign(state, describe(record), { limits: record.plan.limits });
       state.canRevise = Boolean(visits) && !existsSync(successor(key));
-    } else Object.assign(state, describe(record));
+    } else {
+      Object.assign(state, describe(record));
+      // Show the original plan and results, without issuing fresh run tickets
+      // against bytes that differ from the author's approved revision.
+      if (record.digest !== fingerprint(record)) return { ...state, needsReview: true };
+    }
     return { ...state,
       run: ticket('run', { key, target: 'browser', count: history.length }),
       virtual: record.reader && history.findLast(a => a.target === 'browser')?.outcome === 'completed'

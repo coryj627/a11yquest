@@ -166,6 +166,16 @@ After a guest check, you can ask for help matching the first action in your brie
 3. Choose **Return without sharing** if anything is sensitive or unclear. You can keep editing. **Send once for a suggestion** shares only the reviewed request. **Stop AI request** stops waiting. It cannot recall a message or prevent a charge for one already sent.
 4. Check the suggestion or choices against your intent. No action runs. Return to edit your steps or leave them unchanged. If setup or verification fails, your draft remains available. Ask the person who set up a11yQuest to check the [provider settings](specs/provider-requests.md#operator-setup). Keep keys out of the form.
 
+## Review an older prepared journey
+
+The [updated runner](specs/privacy-and-execution.md#prepared-browser-shutdown) prevents a second background request when a prepared journey ends. If **Journey results** says the saved test no longer matches this version of a11yQuest, your original plan and results are still available.
+
+1. Open **Saved journeys**, choose the latest version and select **Revise journey**.
+2. Choose **Review plan**. You can leave the steps unchanged. Check the actions, results and stopping point, then choose **Approve and save plan**.
+3. To export without visiting the site, choose **View results without running**, then **Review export**. A run still needs its own permission.
+
+Replace any older prepared ZIPs or standalone scripts you or your team use. Copies outside the app cannot update themselves. Public guest journeys keep their existing scripts.
+
 ## Share one revision
 
 For a new site, a name such as `journey-revision-2-a1b2c3d4e5.zip` keeps the site and your wording out of the filename. Check the version and short code against the preview. The [reader planning evidence](specs/discovered-revisions.md#local-reader-handoff) stays on the original computer.

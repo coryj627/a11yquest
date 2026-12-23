@@ -101,6 +101,8 @@ Review does not grant a visit. Each run binds the saved revision, target and att
 
 Keep each attempt in a separate private folder. An empty attempt list means unexecuted. Missing evidence, a lost receipt or a conflicting process exit yields unknown progress. The first result remains accessible. Treat local files and diagnostics as sensitive. The operator manages retention and deletion. Do not sync or publish the workspace.
 
+For [#176](https://github.com/coryj627/a11yquest/issues/176), compare the saved prepared fingerprint with the current one before offering run tickets. A mismatch keeps the plan and history readable. Withhold browser and reader tickets, refuse export and offer [review as a new revision](../web-authoring.md#review-an-older-prepared-journey) even when all steps are unchanged. Never update the original fingerprint in place. Check prior public guest ZIPs separately for byte stability.
+
 ## Download
 
 [Issue #38](https://github.com/coryj627/a11yquest/issues/38) · [Handoff and verification](../web-authoring.md#share-one-revision)
