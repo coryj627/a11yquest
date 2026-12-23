@@ -946,6 +946,18 @@ function explore(draft, interpretation) {
             unknown: ['position', 'computed'].includes(state.importRule) && 'The browser could not tell how the script requested this file.',
           }[state.importOperation];
           if (importReason) work.append(el('p', loading || importReason));
+          const insertion = loading && state.importOperation === 'appendChild' && {
+            element: 'The browser could not trace the added element back to where the script created it.',
+            multiple: 'The browser found more than one possible assignment for the element or its file address.',
+            source: 'The browser could not find a file address set directly on that element before the call.',
+            parameter: 'The code takes the file address from an argument passed to a function.',
+            computed: 'The code uses a variable or expression for the file address.',
+            address: 'The file address written for the element did not match the request.',
+            shared: 'The code refers to the element in several places. The browser could not link it to this request.',
+            unlinked: 'The code names the requested file, but the browser could not confirm which element requested it.',
+            unknown: 'The browser could not check how the added element got its file address.',
+          }[state.insertionRule];
+          if (insertion) work.append(el('p', insertion));
         }
       }
       if (state.alternatives?.length > 1) {
