@@ -57,7 +57,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       const origins = new Set((landing ? [landing] : [url, wwwStart(url)]).filter(Boolean).map(s => new URL(s).origin));
       styles = new Map([...stylesheetRules].filter(([address]) => origins.has(new URL(address).origin)));
     }
-    const mode = interactive ? { interactive: true, fetchPolicy: 1, storagePolicy: 1, scriptPolicy: 1, stylePolicy: styles?.size ? 2 : 1 } : {};
+    const mode = interactive ? { interactive: true, fetchPolicy: 1, storagePolicy: 1, scriptPolicy: 2, stylePolicy: styles?.size ? 2 : 1 } : {};
     if (interactive) {
       if (route.actions.some(a => a.kind === 'choice' || a.kind === 'launcher')) options.choices = true;
       options.requested = route.actions.map(a => a.name).filter(Boolean);

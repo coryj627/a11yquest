@@ -233,3 +233,11 @@ One fresh signed-out guest counted 39 requests and one stop in 1,182 ms of brows
 The guest could not verify the scripts for the starting page. This result cannot establish that a file changed. In three separate local checks, a pending request, a repeated address and a request after confirmation produced the same stop with one verified file. [#207](https://github.com/coryj627/a11yquest/issues/207) tracks the distinction.
 
 Dynamic evaluation stayed blocked. The first instruction remained unconfirmed. Zero of five actions were verified. No retry, AI transfer, save or public replay occurred. Keep the human keyboard and VoiceOver task open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+### Script verification timing retest
+
+For [#207](https://github.com/coryj627/a11yquest/issues/207), automated keyboard review in Chrome 159 at 320 CSS pixels with forced colors kept the five original instructions unchanged and in order. Focus reached “Allow this guest journey?” Guidepup Virtual read all five names, the import and evaluation limits and the final restriction. Local review made no site requests.
+
+One fresh signed-out guest counted 40 requests and one stop in 834 ms of browser work. Three stylesheet and 35 external script responses passed the inline checks. A verified external script requested another script marked for inline use. The original page had no matching declaration. The [insertion check](specs/guest-permissions.md#script-insertion-evidence) identified an `appendChild` call with the file address supplied through a function parameter. The host requested the file and withheld its response from Chromium. [#209](https://github.com/coryj627/a11yquest/issues/209) tracks independent evidence for the dependency.
+
+This visit recorded no [script timing stop](specs/guest-permissions.md#script-verification-timing). It cannot explain the [previous interruption](#evaluation-synchronization-retest) or establish whether the same file was involved. Dynamic evaluation stayed blocked. Zero of five actions were verified. There was no retry, AI transfer, save or public replay. Keep the original keyboard and VoiceOver task open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).

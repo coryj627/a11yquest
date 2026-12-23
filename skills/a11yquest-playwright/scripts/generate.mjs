@@ -255,6 +255,8 @@ export function render(plan) {
   const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
   const interactive = plan.guestPolicy === 2;
   const scripts = Object.hasOwn(plan, 'scripts');
+  const scriptReasons = Object.hasOwn(plan, 'scriptPolicy');
+  if (scriptReasons) assert(scripts && plan.scriptPolicy === 2);
   const storage = Object.hasOwn(plan, 'storagePolicy');
   const legacyRefusal = Object.hasOwn(plan, 'evaluationDigest');
   const recovery = legacyRefusal || Object.hasOwn(plan, 'evaluationDigests');
@@ -397,10 +399,10 @@ export function render(plan) {
   let network = restrictRequests.toString();
   if (mode === 'public') {
     validateGuest(plan);
-    // The stylesheet progress argument and its observers belong only to authoring.
+    // Resource progress and its observers belong only to authoring.
     // Keep every previously approved runner byte-identical.
     const forReplay = source => source.replace(/^\/\* author \*\/.*\n/gm, '')
-      .replace(/, (?:false, )?styleProgress\)/g, ')');
+      .replace(/, (?:false, )?resourceProgress\)/g, ')');
     let guest = forReplay(readFileSync(new URL('public-guest.mjs', import.meta.url), 'utf8'));
     if (!data) {
       const menuAccept = "url.search && url.pathname.endsWith('.json') ? 'application/json' : ";
@@ -478,7 +480,9 @@ export function render(plan) {
       }
       // An omission needs to recognize protected addresses but cannot enable operator-authorized fetches.
       let css = styles ? embed('static-styles.mjs') : '';
-      let media = scripts ? embed('script-media.mjs') : '';
+      // Prior approvals bind the original script checks byte for byte.
+      const mediaFile = scriptReasons ? 'script-media.mjs' : '../assets/script-media-v1.mjs.in';
+      let media = scripts ? embed(mediaFile) : '';
       if (!scriptFile) {
         // Recreate the earlier parser and script checks for previously approved runner bytes.
         css = css.replace('const styles = Array.from(', 'return Array.from(')
