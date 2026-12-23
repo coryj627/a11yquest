@@ -156,7 +156,8 @@ async function author(t, guestMode, brief, listing = article) {
   const net = transport(t.mock);
   const last = brief === extended ? calendar + layout : calendar;
   Object.assign(net, { body: home, article: listing, scripts: pages(last) });
-  const app = workspace(temporary(t), { allowDiscovery: true, guestMode });
+  const root = temporary(t);
+  const app = workspace(root, { allowDiscovery: true, guestMode });
   t.after(app.close);
   const initial = await app('explorepreview', { url: start, brief });
   assert.deepEqual(initial.tasks, brief.split('\n'));
@@ -197,9 +198,44 @@ async function author(t, guestMode, brief, listing = article) {
   if (brief === extended) assert.equal(choice.check, 'selected');
   const saved = await app('approve', { token: result.approve });
   assert.equal(saved.steps.length, brief === extended ? 3 : 2);
+  // Reopen under the opposite setting. Only the original receipts can
+  // establish the mode, activation method and destination for this packet.
+  const other = guestMode === 'interactive' ? 'restricted' : 'interactive';
+  const offline = workspace(root, { guestMode: other });
+  t.after(offline.close);
+  const packet = offline.handoff(saved.key);
+  assert.equal(packet.format, 2);
+  assert.equal(packet.guestMode, guestMode);
+  assert.equal(packet.readerPosition, 'unmeasured');
+  assert.equal(packet.readerOutput, 'unmeasured');
+  assert.deepEqual(offline.handoff(saved.key, JSON.parse(JSON.stringify(packet))), packet);
+  assert.equal((await offline('open', saved)).guestMode, guestMode);
+  assert.equal(packet.steps[1].transition.url, start + path);
+  assert.deepEqual(packet.steps[1].scopePath, second.scopePath);
+  for (const step of packet.steps) {
+    assert.equal(step.observed.verifiedInput, 'click');
+    assert.equal(step.observed.keyboardReachability, 'unmeasured');
+    assert.equal(step.observed.keyboardActivation, 'unmeasured');
+  }
+  for (const change of [
+    p => delete p.guestMode, p => p.guestMode = other, p => p.format = 1,
+    p => delete p.steps[0].observed.verifiedInput, p => p.steps[0].observed.verifiedInput = 'press',
+    p => p.steps[0].input = 'focus', p => p.steps[1].transition.url = start + 'different',
+    p => p.steps[1].observed.keyboardReachability = 'verified', p => delete p.steps[1].observed.keyboardActivation,
+    p => p.steps[1].observed.keyboardActivation = 'Enter', p => p.readerPosition = 'observed',
+    p => p.steps[1].observed.keys = ['Tab', 'Enter'],
+  ]) {
+    const wrong = structuredClone(packet);
+    change(wrong);
+    assert.throws(() => offline.handoff(saved.key, wrong), /mismatch/);
+  }
+  assert.deepEqual(net.requests, ['/', '/article', '/' + path]);
   let approved;
   return async (secondPage = listing, destination = last, interruption) => {
-    const { cwd, contents } = await extract(t, app, await app('export', saved));
+    const preview = await offline('export', saved);
+    assert.equal(preview.guestMode, guestMode);
+    const { cwd, contents } = await extract(t, offline, preview);
+    assert.doesNotMatch(contents.toString(), /verifiedInput|keyboardReachability|keyboardActivation/);
     approved ??= contents;
     assert.ok(contents.equals(approved));
     simulateDocuments(cwd, home, secondPage, false, {}, pages(destination));

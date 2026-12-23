@@ -105,17 +105,28 @@ function strategy(site, selected) {
   if (selected.length === 3) return 'pitch';
 }
 
-export function describe({ draft, name, observations, reader, checks, landing, source, withheldStyles, inlineStyles, scripts, evaluationDigest, evaluationDigests, inlineScripts, directImports, usesLegacyScripts, fetchDigests, xhrDigest, withheldBag }) {
+// Describe the verified revision even when the operator has changed modes.
+export function savedGuestMode(plan) {
+  if (!plan?.discovered || plan.environment !== 'Public') return;
+  if (plan.guestPolicy === 1) return 'restricted';
+  if (plan.guestPolicy === 2) return 'interactive';
+  throw new Error('Unknown saved guest mode.');
+}
+
+export function describe({ draft, name, observations, reader, checks, landing, source, plan, withheldStyles, inlineStyles, scripts, evaluationDigest, evaluationDigests, inlineScripts, directImports, usesLegacyScripts, fetchDigests, xhrDigest, withheldBag }) {
   const { start, stop, revision } = draft.definition.journey;
+  const guestMode = savedGuestMode(plan);
   const steps = route(draft.definition).map(({ instruction, outcome, variable }, i) => {
     const { control, within, url } = observations[i];
     if (checks) {
       const input = variable ? control.role === 'combobox' ? 'selectOption' : 'fill' : 'click';
       instruction = actionText({ ...observations[i], ...checks[i], input: checks[i].input ?? input, value: variable?.value }) + '.';
     }
-    return { instruction, outcome, role: control.role, within: within?.name, url };
+    return { instruction, outcome, role: control.role, within: within?.name, url,
+      ...(guestMode && { input: plan.steps[i].input }) };
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),
+    ...(guestMode && { guestMode }),
     ...(source?.menuDataPolicy && { menuReads: 1 }),
     ...(source?.menuDataPolicy === 2 && { menuDataPolicy: 2 }),
     ...(source?.storagePolicy && { storagePolicy: source.storagePolicy }),

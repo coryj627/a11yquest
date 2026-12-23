@@ -137,6 +137,7 @@ test('recomputing the outer file hash cannot change the approved observations, e
     r => r.plan.steps[0].shows.name = 'Welcome', r => r.plan.stop.forbid = [],
     r => r.draft.definition.journey.stop.after = 'other', r => r.source.limits.commands++,
     r => delete r.source, r => r.source.version++, r => delete r.plan.guestPolicy,
+    r => r.plan.guestPolicy = 2, r => r.source.interactive = true,
     r => r.reader = 'pitch', r => r.digest = 'stale', r => r.reviewed.review.key = 'stale',
   ]) {
     const changed = JSON.parse(bytes);
@@ -145,8 +146,11 @@ test('recomputing the outer file hash cannot change the approved observations, e
     const path = join(root, 'd-' + key + '-' + hash('sha256', body) + '.json');
     renameSync(original, path);
     writeFileSync(path, body);
-    const result = await workspace(root, { prepared })('open', { key });
+    const restored = workspace(root, { prepared });
+    const result = await restored('open', { key });
     assert.ok(result.blocked, mutate.toString());
+    assert.equal(result.guestMode, undefined);
+    assert.throws(() => restored.handoff(key));
     assert.equal(result.run, undefined);
     assert.equal(result.virtual, undefined);
     renameSync(path, original);

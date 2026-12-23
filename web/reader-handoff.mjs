@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { route } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { screen } from '../skills/a11yquest-interview/scripts/share.mjs';
+import { savedGuestMode } from './author.mjs';
 import { identity } from './intent.mjs';
 
 function cues(observation, step) {
@@ -24,21 +25,29 @@ function cues(observation, step) {
 }
 
 export function readerEvidence(step, before, after) {
-  return { path: step.path, before: cues(before, step), after: cues(after, step) };
+  return { path: step.path, verifiedInput: step.input, before: cues(before, step), after: cues(after, step) };
 }
 
 // The workspace has just checked the private record, re-derived its ordered
 // bindings and collected the corresponding observations from hashed receipts.
 export function readerHandoff(record, evidence, supplied) {
   const { plan, reviewed } = record;
+  const guestMode = savedGuestMode(plan);
   const actions = route(reviewed.draft.definition);
   assert.equal(actions.length, evidence.length);
   const steps = actions.map(({ path, action, outcome }, i) => {
     const { control, within, input, presentation, initial, value, check, url, shows, hides, parentHeading, headingLevel, effect } = plan.steps[i];
     assert(path === evidence[i].path && path === plan.steps[i].path);
+    const { verifiedInput, ...observed } = evidence[i];
+    if (guestMode) {
+      // The confirmed dispatch and outcome establish this input alone.
+      // Even focus on the exact control can come from Playwright's focus().
+      assert(verifiedInput && verifiedInput === input);
+      Object.assign(observed, { verifiedInput, keyboardReachability: 'unmeasured', keyboardActivation: 'unmeasured' });
+    }
     const gaps = [];
     for (const phase of ['before', 'after']) {
-      const sample = evidence[i][phase];
+      const sample = observed[phase];
       const when = ' ' + phase + ' the action.';
       if (sample.scope.role === 'page' && !sample.mainHeading) gaps.push('No unique main heading' + when);
       if (sample.domFocus.state === 'missing') gaps.push('DOM focus was unavailable' + when);
@@ -46,9 +55,9 @@ export function readerHandoff(record, evidence, supplied) {
     }
     return { path, action, control, within, scopePath: plan.steps[i].scopePath, presentation, input, initial, value,
       ...(plan.steps[i].choice && { choice: plan.steps[i].choice }),
-      transition: { check, url, shows, hides, parentHeading, headingLevel, outcome, effect }, observed: evidence[i], gaps };
+      transition: { check, url, shows, hides, parentHeading, headingLevel, outcome, effect }, observed, gaps };
   });
-  const body = { format: 1, journey: plan.journey, environment: plan.environment,
+  const body = { format: guestMode ? 2 : 1, ...(guestMode && { guestMode }), journey: plan.journey, environment: plan.environment,
     start: plan.start, landing: plan.landing, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',
     ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),
     ...(plan.xhrDigest && { withheldXHR: 1 }),
