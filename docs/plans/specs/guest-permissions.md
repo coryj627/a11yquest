@@ -758,6 +758,36 @@ The fixture varied the viewport to select each branch. Only the comparison inspe
 - The same approved journey used a direct import at 800 CSS pixels and a function parameter at 420. The [isolated replay fixture](../../../references/playwright/document-transport.mjs) varied only the viewport. Two fresh ZIP runs received identical page and script bytes. The narrow run stopped on the source check without confirming an action. The wider run independently verified the checkbox. The existing ZIP checks also stopped on changed or missing files. Earlier approvals keep their original checks.
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) verified the source explanation, the first unconfirmed action and the absence of a save option or file details. The [public retest](../unfamiliar-site-sessions.md#parameter-dependency-retest) remains separate from the controlled comparisons. [#211](https://github.com/coryj627/a11yquest/issues/211) proposes testing recovery with the script still blocked.
 
+### Browser evidence before script delivery
+
+[#220](https://github.com/coryj627/a11yquest/issues/220) · [Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Isolated comparison](../../../references/evaluation/script-insertion.test.mjs) · [Reason for the comparison](../unfamiliar-site-sessions.md#original-journey-retest)
+
+**Decision.** Keep withholding the undeclared script and stop before acting. Chromium could distinguish the original element from a replacement in these fixtures. It could also show the function’s address argument. The observations could not establish that only that element would use the response. No debugger pauses, new permissions or exceptions enter the runner or ZIP.
+
+**What we measured.** The document and parent script stayed identical across seven viewport layouts. The real guest guard ran on each with and without an additional test observer. The simulated host held the declared parent so the observer could attach before execution. It held the child response until the comparison finished. Only the document and parent reached Chromium. Every guest began with empty storage, made three host requests and stopped on one source refusal.
+
+The observer matched the parsed parent to its bytes, paused at a known function entry and on changes to the document head, and read local variables without evaluating an expression in the page. The mutation breakpoint identified the parent container. The test compared the local script object’s browser node ID with each inserted node in the same document. It retained removal events and compared creation locations for connected scripts. The [network event](https://chromedevtools.github.io/devtools-protocol/tot/Network/#event-requestWillBeSent) supplied a request ID and caller stack. It had no node ID to link the request directly to an element.
+
+| Isolated layout | Evidence available before releasing the held response to the guard |
+| --- | --- |
+| Original element | The local object matched the inserted node. Its address matched the argument and request. |
+| Replacement with the same address | The inserted node differed from the local object. |
+| Replacement with a different argument | Both the object and the argument differed from the inserted node and its address. |
+| Changed address on the original | The argument, node and request all showed the changed address. |
+| Detach after insertion | The insertion and removal were observed even though the element was gone at inspection. |
+| Add a second active element | Two nodes, one request. |
+| Add an inert clone instead | Same observed argument, calls, node relationships, attributes, creation locations and request as the two active elements. |
+
+**How we scored the last pair.** Separate offline pages used the same policy and aborted the sole child request without a body. Fixture listeners counted trusted errors at each element after the observations were frozen. Both active elements received an error. With the inert clone only the first did. The result held with and without pauses. The test used those listeners solely to score the comparison. An extra connected node is insufficient to prove that it consumed the response.
+
+**Timing and missing evidence.** Attaching after the request missed the argument, insertions and request event. In six rounds with alternating order on Chromium 160, the second insertion was still unobserved at host request time in all 12 two-node layouts. Both insertions were visible when the simulated host waited. Across 42 pairs the median time from holding the parent to finishing the comparison was 30.9 ms without the extra observer and 37.2 ms with it. The median paired increase was 6.3 ms. These local measurements exclude browser launch and public network time.
+
+In six more pairs the host returned the refusal immediately. Navigation reached `DOMContentLoaded` before closure in six ordinary runs and zero paused runs. The paused observer recorded one insertion in each. All 12 stopped. Pausing affected the event order we wanted to measure. Waiting for a second event cannot resolve the two matching observations above. The 30-second guest limit and 64-request ceiling are unchanged.
+
+**Independent replay.** A wide layout that requested only the declared parent verified the header link and arrival. One extracted ZIP independently repeated it. Seven more fresh extractions of the same ZIP used the same document and parent bytes at the seven widths above. Each stopped on the unapproved address before the host requested the child. Each made two host requests and verified zero actions. The first test expected the later source refusal. The saved script list rejected the address earlier. The test now requires that earlier stop and exact request count.
+
+Run `A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/script-insertion.test.mjs` with cached dependencies. The test reports timings without requiring a particular race order. This comparison made no public visit and establishes no result for the [original human task](../unfamiliar-site-sessions.md#original-journey-retest).
+
 ### Recovery with a script withheld
 
 [#211](https://github.com/coryj627/a11yquest/issues/211) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Isolated comparison](../../../references/evaluation/script-refusal.test.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
