@@ -257,3 +257,21 @@ For [#211](https://github.com/coryj627/a11yquest/issues/211), automated keyboard
 One fresh signed-out guest counted 40 requests and one stop in 904 ms of browser work. Three stylesheets and 35 external script responses passed the inline checks. A verified external script supplied an undeclared script address through a function parameter. The guest [withheld the response and stopped](specs/guest-permissions.md#recovery-with-a-script-withheld) before the first action. This was the same kind of interruption as the [previous visit](#parameter-dependency-retest). The result does not establish whether the public page needed the file or had additional errors.
 
 Zero of five actions were verified. Dynamic evaluation stayed blocked. There was no retry, AI transfer, save or public replay. Keep the original human keyboard and VoiceOver check open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56). [#213](https://github.com/coryj627/a11yquest/issues/213) proposes a separate comparison of initial links on isolated sites.
+
+### Original journey retest
+
+**The first blocker remains initial page loading.** On [build `92d724a`](https://github.com/coryj627/a11yquest/tree/92d724acdecbb38f4367c603f8197608ca511177), [#118](https://github.com/coryj627/a11yquest/issues/118) reached the same [script source check](specs/guest-permissions.md#script-addresses-supplied-through-parameters) as the [previous visit](#withheld-script-retest). Rewording a step cannot supply the missing evidence.
+
+Automated keyboard review in Chrome 159 at 320 CSS pixels with forced colors preserved all five instructions in order. Guidepup Virtual read the five names and limits. Focus reached “Allow this guest journey?” without a site lookup or request.
+
+One fresh interactive guest made 40 requests in 1,295 ms of browser work. A verified external script used `appendChild` to load a script absent from the original document. The address came from a function parameter. The host requested the file but withheld its response from Chromium. The caller location could not establish the argument value or which element initiated the request. The guest stopped before the first activation. **Zero of five actions were verified.** The result cannot tell us whether the page needed the file or whether any requested control was usable. There was no retry, mode change, model transfer, save or public replay.
+
+In a separate isolated comparison, the same wording and synthetic controls produced different outcomes when only the parent’s loading instruction changed.
+
+| Synthetic test | Result |
+| --- | --- |
+| Insert the script using a function parameter | Same source refusal before action one. No save offered. |
+| Use a verified literal import | Both destinations, selection, dialog opening and dismissal verified. A fresh extracted ZIP independently repeated all five. |
+| Replay the approved ZIP against the changed parent using insertion | Replay detected changed script bytes and stopped before action one. |
+
+The [loader checks](../../web/script-media.test.mjs) and [dialog replay checks](../../web/interactive.test.mjs) used isolated fixtures. No public completion or human session follows from those results. [#220](https://github.com/coryj627/a11yquest/issues/220) proposes testing whether the browser can identify the element and argument before delivery. Keep the keyboard and VoiceOver check open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).
