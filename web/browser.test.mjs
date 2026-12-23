@@ -1407,7 +1407,7 @@ test('keyboard and Virtual explain a direct import on review and separate replay
 });
 
 test('keyboard and Virtual explain script insertion without disclosing the file or carrying over a reason', async t => {
-  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const { net, page, key, brief, input, press, heading } = await guestEditor(t, 0, {});
   const read = await reader(page);
   const file = body => ({ body, headers: { 'content-type': 'text/javascript', 'content-disposition': 'inline' },
     fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] } });
@@ -1423,12 +1423,23 @@ test('keyboard and Virtual explain script insertion without disclosing the file 
     assert.deepEqual(net.requests, []);
     await press('Allow guest journey');
     await heading('Exploration stopped');
+    const summary = page.locator('summary').filter({ hasText: 'Script check details' });
+    const explanation = await read('Start a new journey');
+    assert.match(explanation, /kept this script from running[\s\S]*work without it[\s\S]*Keep your instructions as written[\s\S]*First unconfirmed instruction[\s\S]*Coastal/);
+    await expect(summary).toBeVisible();
+    await expect(page.getByText(/add an element to the page/)).toBeHidden();
+    for (let i = 0; i < 20 && !await summary.evaluate(el => el === document.activeElement); i++) await key('Tab');
+    await expect(summary).toBeFocused();
+    await key('Enter');
+    await expect(page.getByText(/add an element to the page/)).toBeVisible();
     const speech = await read('Start a new journey');
     assert.match(speech, /add an element to the page[\s\S]*stopped before using the response[\s\S]*First unconfirmed instruction[\s\S]*Coastal/);
     assert.equal(speech.includes('could not confirm which element requested it'), value !== 'address');
     assert.equal(speech.includes('file address from another part of the code'), value === 'address');
     assert.equal(speech.includes('could not verify which file belonged to the new element'), value === 'address');
-    assert.equal(speech.includes('Keep your instructions as written'), value === 'address');
+    await key('Space');
+    await expect(summary).toBeFocused();
+    await expect(page.getByText(/add an element to the page/)).toBeHidden();
     assert.equal(await page.getByRole('button', { name: 'Approve and save plan' }).count(), 0);
     assert.doesNotMatch(speech, /parent-marker|child-marker|insertionRule|importOperation|columnNumber/);
     assert.deepEqual(net.requests.splice(0), ['/', '/parent-marker.js', '/child-marker.js']);
