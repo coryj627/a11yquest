@@ -20,8 +20,8 @@ function inlineHash(body, script) {
   if (start < end) return hash('sha256', html.slice(start, end));
 }
 
-// The diagnostic only observes. It never supplies a response, pauses the
-// guest, reads code back from the page or contributes to replay permissions.
+// Observe the browser's own script identities without pausing, fetching or
+// reading code back from the page. Only verified positions can support recovery.
 export async function observeScriptRequests(session) {
   if (!session) return;
   try {
@@ -128,15 +128,21 @@ export async function observeScriptRequests(session) {
       if (request.reason) return request.reason;
       return checkedSource(request.caller);
     },
-    compareReports() {
-      const [first, second] = doc?.reports ?? [];
-      if (!first || !second || checkedSource(first.script) === 'unknown') return 'unknown';
-      if (first.script !== second.script && checkedSource(second.script) === 'unknown') return 'unknown';
-      if (first.script.url !== second.script.url || first.line !== second.line || first.column !== second.column) {
-        return 'different';
-      }
-      return first.script === second.script ? 'same' : 'unknown';
+    verifiedPosition(index, source) {
+      const point = doc?.reports?.[index];
+      return Boolean(point && point.script === doc.scripts.get(source.scriptId) &&
+        point.script.url === source.url && point.line === source.lineNumber && point.column === source.columnNumber &&
+        checkedSource(point.script) !== 'unknown');
     },
+/* author */    compareReports() {
+/* author */      const [first, second] = doc?.reports ?? [];
+/* author */      if (!first || !second || checkedSource(first.script) === 'unknown') return 'unknown';
+/* author */      if (first.script !== second.script && checkedSource(second.script) === 'unknown') return 'unknown';
+/* author */      if (first.script.url !== second.script.url || first.line !== second.line || first.column !== second.column) {
+/* author */        return 'different';
+/* author */      }
+/* author */      return first.script === second.script ? 'same' : 'unknown';
+/* author */    },
     clear() { doc = undefined; },
   };
 }

@@ -106,9 +106,11 @@ The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) resto
 
 ### Blocked dynamic evaluation
 
+The [current rule for new journeys](#recovery-after-distinct-evaluation-refusals) extends the original single-refusal rule below. Earlier approvals retain that rule.
+
 [Issue #189](https://github.com/coryj627/a11yquest/issues/189) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Evidence check](../../../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) · [Receipt verification](../../../web/discovered.mjs)
 
-**Decision.** Keep dynamic evaluation blocked. On a new, signed-out interactive journey that starts with an explicitly named header navigation link, the guest can check that link after one verified refusal on the opening document. The existing visit decision covers these checks. The author sees the condition before the visit and the observed block before saving. Recovery applies only to the requested route. It says nothing about other features on the page.
+**Original decision.** Keep dynamic evaluation blocked. On a new, signed-out interactive journey that starts with an explicitly named header navigation link, the guest can check that link after one verified refusal on the opening document. The existing visit decision covers these checks. The author sees the condition before the visit and the observed block before saving. Recovery applies only to the requested route. It says nothing about other features on the page.
 
 **Before any author action**
 
@@ -128,7 +130,7 @@ The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) resto
 
 ### Comparing evaluation reports
 
-**Decision for [#193](https://github.com/coryj627/a11yquest/issues/193).** Keep the stop at the second enforced evaluation report. Two different verified positions distinguish the reports. A repeated position cannot establish whether the browser blocked one call or several. Neither result establishes that the page recovered. The [author explanation](../web-authoring.md#explore-a-new-site) describes what the browser could verify and identifies the first unconfirmed instruction.
+**Decision for [#193](https://github.com/coryj627/a11yquest/issues/193).** The comparison retained the stop at the second enforced report. See the [subsequent recovery decision](#recovery-after-distinct-evaluation-refusals). Two different verified positions distinguish the reports. A repeated position cannot establish whether the browser blocked one call or several. Neither result establishes that the page recovered. The [author explanation](../web-authoring.md#explore-a-new-site) describes what the browser could verify and identifies the first unconfirmed instruction.
 
 **Controlled comparison.** The [offline experiment](../../../references/evaluation/evaluation-reports.test.mjs) used fresh contexts with the guest’s restriction on dynamic evaluation. It observed both Chromium audits and trusted events from an isolated world, including events that can arrive after the real guest stops. The test compared the policy text in memory. The table counts only enforced observations.
 
@@ -153,7 +155,30 @@ Return only “same” for one verified script and point, “different” for di
 
 - [Source checks](../../../web/script-media.test.mjs) cover both notification orders, missing evidence, conflicts, changed bytes and stale documents.
 - [Fresh guests and ZIPs](../../../web/interactive.test.mjs) check the stop, spent permission and replay rejection when the same document gains a second enforced rule. [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) check the explanation and first unconfirmed instruction.
-- The [separate public retest](../unfamiliar-site-sessions.md#evaluation-report-retest) found different verified positions. The [milestone plan](../unfamiliar-site-authoring.md#delivery-order) tracks [#195](https://github.com/coryj627/a11yquest/issues/195) to evaluate whether a bounded set of distinct refusals could be verified independently on both visits. Matching or uncertain reports remain unresolved.
+- The [separate public retest](../unfamiliar-site-sessions.md#evaluation-report-retest) found different verified positions. The [milestone plan](../unfamiliar-site-authoring.md#delivery-order) tracks the [bounded recovery check](#recovery-after-distinct-evaluation-refusals) in [#195](https://github.com/coryj627/a11yquest/issues/195). Matching or uncertain reports remain unresolved.
+
+### Recovery after distinct evaluation refusals
+
+[#195](https://github.com/coryj627/a11yquest/issues/195) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Guard](../../../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs) · [Source verification](../../../skills/a11yquest-playwright/scripts/script-initiator.mjs)
+
+**Decision.** A new, signed-out interactive journey that begins with a named header navigation link may check that link after at most two verified refusals at distinct positions on the starting document. The limit applies to enforced reports. Dynamic evaluation stays blocked throughout the journey. The guest stops on a third report, a repeated position, or any uncertainty. Revisions, later pages and other starting actions gain no recovery permission. Keep the existing site and host restrictions, script-free dialog step, one-use permission, fresh storage, script error handling, network controls and action checks.
+
+**Why two.** Two is the smallest increase that covers the [previous observation](../unfamiliar-site-sessions.md#evaluation-report-retest). Before changing the guard, an offline probe compared Chromium audits, trusted events and the exact guest warning. Counting every console warning included an unrelated warning even on a clean page. With the specific warning, the clean page produced zero of each signal. One call produced one of each. Two different positions produced two of each in matching order. A loop and overlapping policies produced the same counts at one position. Three positions produced three of each. The [controlled comparison](#comparing-evaluation-reports) rules out combining matching reports. The limit sets the most evidence the guest may accept. It makes no claim about the total number of attempts.
+
+**Before the first requested action**
+
+1. Use the existing Chromium session and separate browser records. The Playwright API alone supplies no identifier linking a refusal to its parsed script and delivered bytes. For each enforced `script-src` evaluation audit, check the exact position against the parsed script in the default context, the current frame and document loader, and the unique verified response. Compare the original inline range or external script bytes with the browser’s source digest. A renamed source, missing match or ambiguous delivery stops the visit.
+2. Match each audit with a trusted, enforced evaluation event in the isolated top-document world. Convert the audit’s zero-based line and column to the event’s one-based coordinates. Require a separate guard warning with this guest’s random marker and the next ordinal. Both audits can arrive before either event. Keep each stream in order and require one match in every stream for each refusal. A page message alone cannot authorize recovery.
+3. Before acting, remove the isolated observer from future documents, recheck source identities, require complete evidence and clear temporary records. Stop on missing, extra, conflicting, out-of-order or late evidence. Keep the previous exclusions for passive resource reports. With no refusal, record no recovery permission.
+4. Independently verify the unique requested link in the header, the permitted destination and actual arrival. Check every later step including the final result. A verified refusal cannot establish that the page works.
+
+**Review and replay.** The [private receipt](../../../web/discovered.mjs) records policy version 2 and, when applicable, one or two distinct ordered digests. Each binds the source address, line, column, delivered bytes and the combined security policy header applied to the starting document. Raw details stay out of the receipt and ZIP. The author sees the limit before the visit and the count before saving. The reader handoff receives only the count. Each separately authorized [standalone run](../../../skills/a11yquest-playwright/scripts/generate.mjs) collects new evidence and requires the exact sequence before checking the requested route. The [original observer](../../../skills/a11yquest-playwright/assets/blocked-evaluation-v1.mjs.in) is retained only to reproduce earlier single-refusal approvals byte for byte.
+
+**Verification.** With cached dependencies run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='evaluation reports|blocked evaluation recovery|guest operation diagnostics|script initiator|script source diagnostics' web/interactive.test.mjs web/script-media.test.mjs web/browser.test.mjs references/evaluation/evaluation-reports.test.mjs`.
+
+- [Controlled guests and ZIPs](../../../web/interactive.test.mjs) verified the two destinations, selection, dialog opening, dismissal and focus return after either one or two refusals. The paired observations took 532 ms and 739 ms of guest browser work respectively, including the five actions. These single measurements do not estimate overhead. Twelve changed ZIP runs stopped for each version. Earlier approvals retained their original restrictions.
+- With identical external script bytes, a fresh ZIP succeeded in the approved order. Reversed, missing, substituted, repeated, additional and absent positions each stopped replay. Changing the starting security policy with both calls intact also stopped replay. [Source tests](../../../web/script-media.test.mjs) reject incomplete, conflicting and stale evidence.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) checked the limit, first unconfirmed instruction, saved count and separate run decision. The [unchanged public retest](../unfamiliar-site-sessions.md#distinct-refusal-retest) stopped before the guest established recovery. [#197](https://github.com/coryj627/a11yquest/issues/197) tracks the separate script source question.
 
 ### Inline stylesheet disposition
 
@@ -567,7 +592,7 @@ The first privacy check with titles in headings found them in private observatio
 
 [Issue #191](https://github.com/coryj627/a11yquest/issues/191) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Observer](../../../skills/a11yquest-playwright/scripts/script-initiator.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
 
-**Decision.** Explain what requested a script only after the [original source check](#script-source-diagnostics) has refused it. The host has requested the file and withholds it before delivery. Do not retry, authorize a dependency or change a verified action. No extra prompt, network request or site rule. Keep the diagnostic out of the approved plan and generated test.
+**Decision.** Explain what requested a script only after the [original source check](#script-source-diagnostics) has refused it. The host has requested the file and withholds it before delivery. Do not retry, authorize a dependency or change a verified action. No extra prompt, network request or site rule. Keep the caller explanation out of the approved plan and generated test. The [refusal check](#recovery-after-distinct-evaluation-refusals) reuses the same browser source evidence independently.
 
 **Evidence.** The Playwright route does not expose a Chromium request identifier or the bytes of the requesting script. Observe the guest’s existing Chromium session passively with pauses disabled. Do not retrieve source through the debugger. Match a unique script GET on the current document, frame and loader. Require the original document response to have passed the guard and reached Chromium. Repetition, redirects, stale documents, unavailable events and mismatches cannot establish a caller. Discard the temporary records on confirmation, document change or close. Only a fixed category enters the failed visit record.
 

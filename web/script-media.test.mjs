@@ -624,8 +624,14 @@ test('script initiator gives no attribution on conflicting, incomplete, repeated
       } } });
       audit(1);
       assert.equal(observer.compareReports(), 'unknown');
-      audit(change === 'outside' ? 6 : change === 'different' ? 2 : 1, change === 'advisory');
+      const columnNumber = change === 'outside' ? 6 : change === 'different' ? 2 : 1;
+      audit(columnNumber, change === 'advisory');
       if (change === 'sealed') observer.clear();
+      const second = { ...frame, lineNumber: 0, columnNumber };
+      assert.equal(observer.verifiedPosition(1, second), ['early', 'different'].includes(change), change);
+      assert.equal(observer.verifiedPosition(1, { ...second, columnNumber: 0 }), false);
+      assert.equal(observer.verifiedPosition(1, { ...second, scriptId: '9' }), false);
+      if (change === 'different') assert.equal(observer.verifiedPosition(0, second), false);
       return observer.compareReports();
     }
     const initiator = { type: 'script', stack: { callFrames: [frame] } };

@@ -1278,22 +1278,22 @@ test('keyboard and Virtual separate an unverified page stop from browser operati
   }
 });
 
-test('keyboard and Virtual explain blocked evaluation recovery and independent replay in one decision', async t => {
+for (const count of [1, 2]) test('keyboard and Virtual explain blocked evaluation recovery and independent replay with ' + count + ' report(s)', async t => {
   const { net, page, brief, input, press, heading } = await guestEditor(t, 1, {});
   const read = await reader(page);
   const header = '<header><nav><a href="/article">Exhibits</a></nav></header>';
   const attempt = 'try{eval("1")}catch{}';
   net.article = '<h1>Exhibits</h1>';
-  net.body = header + '<script>' + attempt.repeat(2) + '</script>';
+  net.body = header + '<script>' + attempt.repeat(3) + '</script>';
   await input.fill(start);
   await brief.fill('Go to Exhibits using the header navigation');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /blocks attempts to run text as code[\s\S]*header link/);
+  assert.match(await read('Allow guest journey'), /blocks attempts to run text as code[\s\S]*header link[\s\S]*up to two verified blocks/);
   await press('Allow guest journey');
   await heading('Exploration stopped');
   const firstStop = await read('Start a new journey');
-  assert.match(firstStop, /different places in the code[\s\S]*First unconfirmed instruction[\s\S]*Exhibits/);
+  assert.match(firstStop, /third report exceeded the two-report limit[\s\S]*First unconfirmed instruction[\s\S]*Exhibits/);
   assert.doesNotMatch(firstStop, /evaluationReports|twice|two attempts|scriptId|columnNumber/);
   assert.deepEqual(net.requests.splice(0), ['/']);
   net.body = header + '<script>' + attempt + '</script>';
@@ -1308,18 +1308,21 @@ test('keyboard and Virtual explain blocked evaluation recovery and independent r
   assert.doesNotMatch(secondStop, /script-src|evaluationReports|twice|two attempts/);
   assert.deepEqual(net.requests.splice(0), ['/']);
   net.headers = {};
+  net.body = header + '<script>' + attempt.repeat(count) + '</script>';
   await press('Edit brief');
   await press('Review new site');
   await heading('Allow this guest journey?');
   await press('Allow guest journey');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
-  assert.match(review, /blocked one attempt to run text as code[\s\S]*verify the same block/);
+  const message = count === 2 ? /two places[\s\S]*verify both blocks in the same order and check each step again/
+    : /blocked one attempt to run text as code[\s\S]*verify the same block and check each step again/;
+  assert.match(review, message);
   assert.doesNotMatch(review, /evaluationDigest|reportRefusal|blockedEvaluation|\b[a-f0-9]{64}\b/);
   await press('Approve and save plan');
   await heading('Revision 1 saved');
   await press('Review Playwright run');
   await heading('Allow one Playwright run?');
-  assert.match(await read('Allow one run'), /verify the same block and check each step again/);
+  assert.match(await read('Allow one run'), message);
   assert.deepEqual(net.requests, ['/', '/article']);
 });

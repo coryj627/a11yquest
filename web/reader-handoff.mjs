@@ -59,7 +59,7 @@ export function readerHandoff(record, evidence, supplied) {
     ...(plan.withheldStyles && { withheldStyles: plan.withheldStyles }),
     ...(plan.inlineStyles && { inlineStyles: plan.inlineStyles }),
     ...(plan.inlineScripts && { inlineScripts: plan.inlineScripts }),
-    ...(plan.evaluationDigest && { blockedEvaluation: 1 }),
+    ...((plan.evaluationDigests || plan.evaluationDigest) && { blockedEvaluation: plan.evaluationDigests?.length ?? 1 }),
     assumptions: reviewed.draft.assumptions, readerOutput: 'unmeasured', readerPosition: 'unmeasured',
     readerScript: 'unavailable' };
   screen(body);

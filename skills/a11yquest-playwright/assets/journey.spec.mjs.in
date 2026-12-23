@@ -211,7 +211,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* styles */    guard.styles.expect(plan.styles);
 /* inline */    guard.css.expect(plan.styleResponses);
 /* scripts */    guard.scripts.expect(plan.scripts);
-/* denial */    await guard.forHeader(plan.evaluationDigest);
+/* denial */    await guard.forHeader(plan.evaluationDigests);
     stage = 'starting state';
     const context = page.context();
     if ((await context.cookies()).length || page.url() !== 'about:blank') throw new Error();

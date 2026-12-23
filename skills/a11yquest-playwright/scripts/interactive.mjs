@@ -1,4 +1,4 @@
-import { hash } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import { destination, documentBytes, publicAddress } from './public-guest.mjs';
 import { inlineFileProblem } from './inline-disposition.mjs';
 import { styleResponses } from './inline-styles.mjs';
@@ -104,19 +104,21 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* storage */  page.on('console', msg => {
 /* storage */    if (msg.type() === 'warning' && msg.text() === 'Service Worker registration blocked by Playwright') stopOperation('serviceWorkerSignal');
 /* storage */  });
-/* denial */  let evaluation, evaluationDigest, auditSession;
+/* denial */  let evaluation, evaluationDigests, auditSession;
+/* pair */  const refusalKey = randomUUID();
 /* denial */  page.on('console', msg => {
-/* denial */    if (msg.text() !== 'a11yQuest:blocked-evaluation') return;
-/* denial */    if (evaluation) evaluation.reported();
+/* denial */    if (!msg.text().startsWith('a11yQuest:blocked-evaluation')) return;
+/* denial */    if (evaluation) evaluation.reported(msg.text(), refusalKey);
 /* denial */    else stopOperation('pageSignal');
 /* denial */  });
-  await context.addInitScript(() => {
+  await context.addInitScript(key => {
 /* denial */    const warn = console.warn.bind(console);
     const block = () => warn('a11yQuest:scope-stop');
-/* denial */    const refused = console.warn.bind(console, 'a11yQuest:blocked-evaluation');
+/* pair */    let ordinal = 0;
+/* denial */    const refused = console.warn.bind(console, 'a11yQuest:blocked-evaluation', key);
     addEventListener('securitypolicyviolation', event => {
 /* denial */      if (event.isTrusted && event.disposition === 'enforce' && event.effectiveDirective === 'script-src' &&
-/* denial */          event.blockedURI === 'eval') return refused();
+/* denial */          event.blockedURI === 'eval') return refused(++ordinal);
       if (!['img-src', 'font-src', 'media-src', 'style-src-attr'].includes(event.effectiveDirective)) block();
     });
 /* fetch */    // Capture before page scripts can replace logging or cancel the default error report.
@@ -146,7 +148,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     addEventListener('submit', event => { event.preventDefault(); block(); }, true);
     HTMLFormElement.prototype.submit = HTMLFormElement.prototype.requestSubmit = block;
     window.open = () => { block(); return null; };
-  });
+  }, refusalKey);
   await context.setOffline(true);
   await context.routeWebSocket('**/*', socket => { stopOperation('socket'); return socket.close().catch(() => {}); });
 /* author */  auditSession = await observePolicy(page, evidence);
@@ -319,6 +321,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* dismiss */        response.headers['content-security-policy'] += ", script-src 'none'; connect-src 'none'";
 /* dismiss */        native.ready = true;
 /* dismiss */      }
+/* pair */      if (evaluation && kind === 'document') evaluation.policy(response.headers['content-security-policy']);
 /* denial */      if (evaluation && (kind === 'document' || kind === 'script')) evaluation.source(target.href, response.body);
 /* author */      if (kind === 'document' || kind === 'script') initiators?.delivering(target.href, response.body);
       await route.fulfill({ status: 200, ...response });
@@ -331,15 +334,15 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* author */        if (!stopped.aborted && rule === 'repeated') counts.evaluationReports = initiators?.compareReports() ?? 'unknown';
 /* denial */        if (!stopped.aborted) counts.evaluationRule = rule;
 /* denial */        outside('evaluation', 'script');
-/* denial */      }, digest);
+/* denial */      }, digest, initiators);
 /* denial */      stopped.throwIfAborted();
 /* denial */    },
 /* denial */    async sealEvaluation() {
-/* denial */      evaluationDigest = await evaluation?.seal();
+/* denial */      evaluationDigests = await evaluation?.seal();
 /* denial */      stopped.throwIfAborted();
-/* denial */      if (evaluationDigest) counts.blockedEvaluation = 1;
+/* denial */      if (evaluationDigests) counts.blockedEvaluation = evaluationDigests.length;
 /* denial */    },
-/* denial */    get evaluationDigest() { return evaluationDigest; },
+/* denial */    get evaluationDigests() { return evaluationDigests; },
 /* dismiss */    forDialog(from) {
 /* dismiss */      checkOperation('dialogSetup', !expected && !native && Number.isInteger(from) && from >= 0);
 /* dismiss */      native = { from, documents: 0 };

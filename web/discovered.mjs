@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { preview, verify } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { wwwStart } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
-import { compile, compileGuest, compileInteractive } from '../skills/a11yquest-playwright/scripts/generate.mjs';
+import { compile, compileGuest, compileInteractive, verifyEvaluationDigests } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { definitionFor } from './author.mjs';
 import { actionText, checkText, decisionText } from './guided.js';
 import { capability, menuRequest, openingMenu, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
@@ -74,11 +74,15 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.equal(finish.xhrPolicy, source.xhrPolicy);
   assert.equal(start.evaluationPolicy, source.evaluationPolicy);
   assert.equal(finish.evaluationPolicy, source.evaluationPolicy);
-  if (source.evaluationPolicy !== undefined) assert(source.evaluationPolicy === 1 && interactive &&
+  if (source.evaluationPolicy !== undefined) assert([1, 2].includes(source.evaluationPolicy) && interactive &&
     source.storagePolicy === 1 && !revision && actions[0]?.kind === 'link' && actions[0].navigation?.area === 'header');
-  if (finish.blockedEvaluation !== undefined || finish.evaluationDigest !== undefined) {
-    assert(source.evaluationPolicy && finish.blockedEvaluation === 1 && typeof finish.evaluationDigest === 'string' &&
-      /^[a-f0-9]{64}$/.test(finish.evaluationDigest) && !finish.boundary);
+  if (finish.evaluationDigests !== undefined) {
+    assert(source.evaluationPolicy === 2 && finish.evaluationDigest === undefined && !finish.boundary);
+    verifyEvaluationDigests(finish.evaluationDigests);
+    assert.equal(finish.blockedEvaluation, finish.evaluationDigests.length);
+  } else if (finish.blockedEvaluation !== undefined || finish.evaluationDigest !== undefined) {
+    assert(source.evaluationPolicy === 1 && finish.blockedEvaluation === 1 && !finish.boundary);
+    verifyEvaluationDigests([finish.evaluationDigest]);
   }
   const request = [2, 3].includes(source.xhrPolicy) && menuRequest(actions);
   if (source.xhrPolicy !== undefined) assert(source.fetchPolicy === 1 && !revision &&
@@ -272,7 +276,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   }
   return { source, draft, observations, checks, ...(interactive && { landing }),
     ...(start.menuData && { menuData: start.menuData }),
-    ...(finish.blockedEvaluation && { evaluationDigest: finish.evaluationDigest }),
+    ...(finish.evaluationDigest && { evaluationDigest: finish.evaluationDigest }),
+    ...(finish.evaluationDigests && { evaluationDigests: finish.evaluationDigests }),
     ...(finish.withheldXHR && { xhrDigest: finish.xhrDigest }),
     ...(finish.withheldBag && { withheldBag: finish.withheldBag }),
     ...(finish.withheldFetches && { fetchDigests: finish.fetchDigests }),
@@ -283,7 +288,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     ...(source.stylePolicy && { styles: finish.styles }), name: new URL(url).hostname, key: preview(draft).key };
 }
 
-export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, evaluationDigest, inlineScripts, usesLegacyScripts, withheldStyles, inlineStyles, styleResponses, fetchDigests, xhrDigest, withheldBag, menuData }, reviewed) {
+export function compileDiscovered({ key, source, observations, checks, landing, styles, scripts, evaluationDigest, evaluationDigests, inlineScripts, usesLegacyScripts, withheldStyles, inlineStyles, styleResponses, fetchDigests, xhrDigest, withheldBag, menuData }, reviewed) {
   const { commands, repeats, browserMs } = source.limits;
   const limits = { maxCommands: commands, maxRepeats: repeats, timeoutMs: browserMs, maxRepairs: 0 };
   const mapping = { reviewKey: key, steps: observations };
@@ -292,9 +297,15 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
   if (source.storagePolicy) plan.storagePolicy = source.storagePolicy;
-  if (evaluationDigest) {
-    assert(source.evaluationPolicy === 1 && checks[0].check === 'destination' && checks[0].navigation?.area === 'header');
-    plan.evaluationDigest = evaluationDigest;
+  if (evaluationDigest || evaluationDigests) {
+    assert(checks[0].check === 'destination' && checks[0].navigation?.area === 'header');
+    if (evaluationDigests) {
+      assert(source.evaluationPolicy === 2 && !evaluationDigest);
+      plan.evaluationDigests = evaluationDigests;
+    } else {
+      assert(source.evaluationPolicy === 1);
+      plan.evaluationDigest = evaluationDigest;
+    }
   }
   if (source.scriptPolicy) plan.scripts = scripts;
   if (inlineScripts) Object.assign(plan, { inlineScripts, usesLegacyScripts });

@@ -640,7 +640,7 @@ function explore(draft, interpretation) {
           ? 'The site sees your network address and requests for pages, scripts, styles and one reviewed menu file. A missing or changed file stops the visit. Other sites, sign-in, submissions and purchases are blocked.'
           : 'The site can see your network address and requests for pages, scripts and styles. Other sites, sign-in, submissions and purchases are blocked.',
         'The site can use temporary storage across these pages. The browser starts empty and discards this storage when the visit ends.',
-        ...(state.evaluationPolicy ? ['The browser blocks attempts to run text as code. After one verified block on the starting page, it can still check your header link and the page it opens.'] : []),
+        ...(state.evaluationPolicy ? ['The browser blocks attempts to run text as code. On the starting page, it can check your header link and destination after up to two verified blocks at different places in the code. A repeated or unclear report stops the visit.'] : []),
         ...(state.menuWait ? ['After focus or hover the browser can wait up to three seconds for the menu. It won’t repeat the action.'] : []),
         state.xhrPolicy === 3
           ? 'The browser may block background requests, including one for a shopping bag, while the first page opens. It must verify that the menu opens, the requested link appears in its section and the right page opens. Other content may be missing.'
@@ -807,12 +807,13 @@ function explore(draft, interpretation) {
           fetchRepeated: 'The starting page tried the same blocked request again.',
           fetchLate: 'The site tried to get more data after the starting page opened.',
           fetchChanged: 'The background requests changed when the starting page opened.',
-          evaluation: state.evaluationRule === 'repeated'
+          evaluation: state.evaluationRule === 'limit'
+            ? 'The browser blocked the page from running text as code. A third report exceeded the two-report limit, so the visit stopped.'
+            : state.evaluationRule === 'repeated'
             ? 'The browser blocked the page from running text as code. The visit stopped after a second report. ' +
-              (state.evaluationReports === 'different' ? 'The reports point to different places in the code.'
-                : state.evaluationReports === 'same' ? 'Both reports point to the same place in the code. One attempt can trigger several reports.'
+              (state.evaluationReports === 'same' ? 'Both reports point to the same place in the code. One attempt can trigger several reports.'
                 : 'The browser could not verify where both reports came from. One attempt can trigger several reports.')
-            : 'The browser could not verify a single blocked attempt to run text as code during setup. It stopped the visit.',
+            : 'The browser could not verify all reports of blocked code during setup. It stopped the visit.',
           scriptChanged: 'The browser could not verify the scripts for this page.',
           scriptSource: 'The browser could not confirm that the original page listed this script. It stopped before using the file.',
           scriptError: 'The page reported a script error. The browser stopped before continuing.',
@@ -1074,7 +1075,8 @@ function resourceNotice(data) {
   if (data.withheldXHR && [2, 3].includes(data.xhrPolicy)) work.append(el('p', 'The menu check covers the requested section, link and destination. It cannot tell whether other menu items are missing.'));
   else if (data.withheldXHR) work.append(el('p', 'This filter check covers only the items visible before selection. ' +
     'It cannot tell whether the blocked request would have added more items.'));
-  if (data.blockedEvaluation) work.append(el('p', 'The browser blocked one attempt to run text as code while the first page opened. Other page features may be missing. Replay must verify the same block and check each step again.'));
+  if (data.blockedEvaluation === 2) work.append(el('p', 'The browser blocked text from running as code in two places while the first page opened. Other page features may be missing. Replay must verify both blocks in the same order and check each step again.'));
+  else if (data.blockedEvaluation) work.append(el('p', 'The browser blocked one attempt to run text as code while the first page opened. Other page features may be missing. Replay must verify the same block and check each step again.'));
   if (data.inlineScripts) work.append(el('p', 'The site marked a script for use within the page. The browser checked that the page listed the file and ignored the display instruction. Replay must verify the same external scripts on that page.'));
   if (data.inlineStyles) work.append(el('p', 'The site marked a stylesheet for use within the page. The browser checked the file and ignored the display instruction. Replay must verify the same stylesheets on that page.'));
   if (!data.withheldStyles) return;
