@@ -165,5 +165,7 @@ export function changes(before, after) {
       }
     }
   }
-  return result.length ? result : ['The wording changed. The actions and stop are the same.'];
+  return result.length ? result : [isDeepStrictEqual(a.tasks, b.tasks)
+    ? 'The steps and stopping point are unchanged.'
+    : 'The wording changed. The actions and stop are the same.'];
 }

@@ -52,6 +52,22 @@ A website can still record visits or change data through a permitted request. Na
 
 Assisted continuation must be identified in the report. Playwright assistance cannot bypass an authorization boundary. Exported scripts should retain the approved stopping point and explain any execution permissions a receiving team must provide.
 
+## Prepared browser shutdown
+
+[#176](https://github.com/coryj627/a11yquest/issues/176) · [Milestone 6 plan](../unfamiliar-site-authoring.md) · [Review an older prepared journey](../web-authoring.md#review-an-older-prepared-journey)
+
+The [prepared network guard](../../../skills/a11yquest-playwright/scripts/network.mjs) pauses each browser request while Playwright reads one response with redirects disabled. Closing the tab while this read is pending can let Chromium send the paused request too. Close the entire disposable browser context on completion, interruption or timeout, keeping interception in place. Discard a pending read when its context closes. Propagate errors while the context is active. Do not retry, wait out the response or relax the request count.
+
+The first failure in [#175](https://github.com/coryj627/a11yquest/pull/175) occurred before the final third-party assertion. In an isolated reproduction, 8 of 16 runs duplicated the read. A separate instrumented series marked the intercepted read and counted requests on both loopback servers. Each of 12 visits dispatched one page request for the background resource and made one marked read. In 7 visits a second, unmarked GET reached the first server after tab closure began and before route removal. The other server received none. Explicitly aborting the paused request first also let a page cancellation handler start late reads in 5 of 48 separate trials. That approach was discarded.
+
+Run the [network tests](../../../references/playwright/generation.test.mjs) and [workspace tests](../../../web/workspace.test.mjs) from the repository root with the pinned dependencies.
+
+```sh
+node --test --test-name-pattern='guest network policy stops|prepared shutdown|prepared run and extracted|changed prepared runner' references/playwright/generation.test.mjs web/workspace.test.mjs
+```
+
+With context closure, 48 independent runs each completed with one background GET, four policy blocks and no request to the other server. A separate check held the response until shutdown in 128 fresh contexts. No duplicate or late request reached either server. The saved journey and extracted ZIP each started with empty guest storage and made their own single background read under separate permissions. These checks used only local fixtures.
+
 ## When progress stops
 
 Report the first unfinished step and everything unreached. A permission stop leaves the remainder untested. No automatic retry is allowed. An expert can set command, repetition, time and repair limits. By default the runner permits up to 64 actions including navigation, two occurrences of the same action, 30 seconds and one linked repair.

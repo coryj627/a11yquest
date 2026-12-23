@@ -8,15 +8,20 @@ export function localGuest(browser, url) {
   const fixture = {
     url,
     async open(url, counts, signal) {
-      page = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false });
+      const tab = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false });
+      page = tab;
       let closing;
-      const close = () => closing ??= page.close();
+      const close = () => closing ??= tab.context().close();
       signal.addEventListener('abort', close, { once: true });
-      await restrictRequests(page, origin, counts);
-      await page.goto(url);
-      return { page, close, guard: {
+      if (signal.aborted) {
+        await close();
+        signal.throwIfAborted();
+      }
+      await restrictRequests(tab, origin, counts);
+      await tab.goto(url);
+      return { page: tab, close, guard: {
         arm(next) { assert.equal(new URL(next).origin, origin); },
-        confirm() { assert.equal(new URL(page.url()).origin, origin); },
+        confirm() { assert.equal(new URL(tab.url()).origin, origin); },
       } };
     },
   };

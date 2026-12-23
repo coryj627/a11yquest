@@ -31,6 +31,8 @@ Run `node scripts/generate.mjs reviewed.json observations.json new-folder`. A ne
 
 For a separately permitted run, work inside the new folder with the generated file. Use `npm install --prefix . --save-exact --ignore-scripts @playwright/test@1.66.0` and `npx playwright install --only-shell chromium`. Keep the explicit npm prefix so an ancestor's package stays untouched. No model, a11yQuest checkout or skill is needed for replay.
 
+If you generated a prepared script before the [browser shutdown fix](../../../docs/plans/specs/privacy-and-execution.md#prepared-browser-shutdown), review a new revision, generate a replacement and verify its new digest before authorizing a run. Keep the old plan and results. Replace earlier copies, including any ZIPs used by teammates. Public guest scripts are unchanged by this fix.
+
 ## Unfamiliar public sites
 
 Use `node scripts/generate.mjs reviewed.json observations.json new-folder --public-guest` for a reviewed, unconfigured public route. Require the Public environment, fresh guest conditions and exact same-origin HTTPS document links with observable transitions. Only plain page addresses on DNS hosts are supported. No query, private data, account, form, script, redirect or repair is available in this mode. Never drop the flag to work around a stop.

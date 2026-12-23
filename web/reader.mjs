@@ -73,8 +73,7 @@ export async function runReader(plan, strategy) {
     confirmed: 0, commands: 0, blockedRequests: 0 };
   const start = performance.now();
   const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, locale: 'en-US' });
-  const closePages = () => Promise.all(context.pages().map(page => page.close()));
-  const timer = setTimeout(() => closePages().catch(() => {}), plan.limits.timeoutMs);
+  const timer = setTimeout(() => context.close().catch(() => {}), plan.limits.timeoutMs);
   function issue(command) {
     if (record.commands >= plan.limits.maxCommands) throw new Interruption('limit');
     const event = { step: plan.steps[record.confirmed]?.path, command, dispatch: 'uncertain' };
@@ -117,13 +116,9 @@ export async function runReader(plan, strategy) {
   } finally {
     clearTimeout(timer);
     record.elapsedMs = Math.round(performance.now() - start);
-    // End page activity, then drain response handlers before disposing
-    // their request client. Closing the browser first can lose the whole run.
-    try {
-      await closePages();
-      await context.unrouteAll({ behavior: 'wait' });
-      await context.close();
-    } finally { await browser.close(); }
+    // Keep interception in place until the entire guest context is closed.
+    try { await context.close(); }
+    finally { await browser.close(); }
   }
   return record;
 }
