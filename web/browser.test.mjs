@@ -421,6 +421,39 @@ async function guestEditor(t, saves = 0, host) {
   return { net, page, key, button, brief, input, press, heading };
 }
 
+for (const guestMode of ['interactive', 'restricted']) {
+  test('keyboard and Virtual distinguish a verified click in ' + guestMode + ' mode', async t => {
+    const { net, page, brief, input, press, heading } = await guestEditor(t, 1, { guestMode });
+    const read = await reader(page);
+    net.body = '<a tabindex="-1" href="/article">Article</a>';
+    net.article = '<h1>Article</h1>';
+    await input.fill(start);
+    await brief.fill('Follow Article. Stop when the linked page opens.');
+    await press('Review new site');
+    if (guestMode === 'interactive') await press('Allow guest journey');
+    else {
+      await press('Allow starting visit');
+      await press('Allow this action');
+    }
+    await heading('Review your new plan');
+    const mode = guestMode === 'interactive' ? /Interactive guest mode allows some page scripts/ :
+      /Restricted guest mode blocks page scripts/;
+    for (const button of ['Approve and save plan', 'Download journey ZIP']) {
+      const spoken = await read(button);
+      assert.match(spoken, mode);
+      assert.match(spoken, /did not test[\s\S]*Tab[\s\S]*keyboard[\s\S]*Article[\s\S]*Verified by click/);
+      await expect(page.getByText('Verified by click.', { exact: true })).toHaveCount(1);
+      if (button === 'Approve and save plan') {
+        await press(button);
+        await heading('Revision 1 saved');
+        await press('Review export');
+        await heading('Review your export');
+      }
+    }
+    assert.deepEqual(net.requests, ['/', '/article']);
+  });
+}
+
 test('keyboard and Virtual review the default interactive visit before a single permission', async t => {
   const { net, page, brief, input, press, heading, button } = await guestEditor(t, 1, {});
   const read = await reader(page);
@@ -435,6 +468,7 @@ test('keyboard and Virtual review the default interactive visit before a single 
   await press('Allow guest journey');
   await heading('Review your new plan');
   await expect(button('Allow this action')).toHaveCount(0);
+  await expect(page.getByText('Verified by click.', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/The checkbox changes to checked\. This verifies only the selection/)).toBeVisible();
   await press('Approve and save plan');
   await heading('Revision 1 saved');

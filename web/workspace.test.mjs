@@ -21,6 +21,8 @@ test('ZIP names identify the public task, revision and same-task copies without 
   const root = temporary(t);
   const app = workspace(root);
   const saved = await approve(app, input(pitch));
+  assert.ok(!('guestMode' in saved));
+  assert.throws(() => app.handoff(saved.key), /expired/);
   const edit = await approve(app, { ...input(pitch), source: saved.key, brief: 'Open the pitch form\nProduct question\nCancel' });
   const other = await approve(app, input(books));
   const copy = await approve(app, input(pitch));

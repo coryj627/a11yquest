@@ -78,6 +78,9 @@ for (const id of ['L1-link', 'L2-search', 'L4a-modal']) {
     await assert.rejects(app('revise', edit), /latest revision/);
     const offline = workspace(root, { prepared: [], fixture: { url } });
     const packet = offline.handoff(saved.key);
+    assert.equal(packet.format, 1);
+    assert.ok(!('guestMode' in packet) && !('guestMode' in saved));
+    assert.ok(packet.steps.every(s => !('verifiedInput' in s.observed)));
     assert.deepEqual(packet.journey, { ...offline.handoff(original.key).journey, revision: 2 });
     assert.equal(packet.readerScript, 'unavailable');
     assert.equal(packet.readerPosition, 'unmeasured');

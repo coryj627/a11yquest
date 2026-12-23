@@ -54,6 +54,26 @@ The packet binds the review key, journey and revision, starting conditions, stop
 
 Browser evidence, assumptions and unmeasured reader position and speech remain separate. The packet stays local, outside the HTTP actions and ZIP. It carries no executable script or permission. No reader strategy is selected by matching a site or label. Generalized Guidepup planning belongs to phase B.
 
+### Guest mode and activation evidence
+
+[#215](https://github.com/coryj627/a11yquest/issues/215) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Why mode matters](guest-permissions.md#comparing-link-navigation-with-and-without-scripts) · [Author review](../web-authoring.md#explore-a-new-site)
+
+Public journeys use **handoff format 2**. Read `guestMode` from the packet. The [saved revision](../../../web/author.mjs) supplies its own verified policy even if the operator now uses a different mode. Policy 1 means `restricted` with page scripts disabled. Policy 2 means `interactive` with scripts subject to the visit limits. The mode alone cannot establish which scripts ran. Keep the step’s exact control, scope, presentation and transition. Two pages with matching headings can have different addresses.
+
+| Evidence | What the reader planner can use |
+| --- | --- |
+| `steps[i].input` | The approved Playwright method |
+| `steps[i].observed.verifiedInput` | The method reconstructed from the [confirmed exploration](../../../web/discovered.mjs). It must agree with the approved method. |
+| `steps[i].observed.keyboardReachability` | `unmeasured` even when Playwright placed focus on the control |
+| `steps[i].observed.keyboardActivation` | `unmeasured` even when a click opened the intended destination |
+| `readerPosition` and `readerOutput` | Both remain `unmeasured`. Browser focus and page text cannot establish what a screen reader announced. |
+
+For example, when `verifiedInput` is `click`, the guest confirmed the click and its recorded result. A later reader run still needs to establish how a user reaches and activates that control. Preserve `focus`, `hover`, `check` and `uncheck` as their own methods. These observations supply no accessibility verdict or authority for a second visit.
+
+**Compatibility.** Rebuild a public packet with `app.handoff(key)` after upgrading. An older format 1 copy lacks the required evidence and fails comparison. The original saved revision, exploration receipts and exported runner remain unchanged. Local fixtures keep format 1 without a guest mode. Prepared journeys remain outside this handoff.
+
+**Verification.** With dependencies cached, run `A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/link-modes.test.mjs`. The [paired tests](../../../references/evaluation/link-modes.test.mjs) reopen each saved approval under the opposite setting, reject missing or inconsistent fields and independently replay fresh ZIPs. [Keyboard and Guidepup Virtual checks](../../../web/browser.test.mjs) use a link outside the Tab order to check the review and export explanation at 320 CSS pixels with forced colors. These checks exercise the authoring interface. They provide no reader evidence for the destination site.
+
 ## Verification
 
 Run the [documented suite](../web-authoring.md#verification-and-limits). For an additional clean installation on macOS with the locked dependencies cached, run the following from the repository root.

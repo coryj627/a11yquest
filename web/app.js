@@ -1004,11 +1004,14 @@ function explore(draft, interpretation) {
     work.append(el('h2', 'Starting point'), el('p', state.url),
       el('p', state.environment + ' site · Fresh guest session · No sign-in', 'muted'));
     if (state.landing && state.landing !== state.url) work.append(el('p', 'Opened at ' + state.landing));
+    const publicReview = complete && state.approve && state.environment === 'Public';
+    if (publicReview) work.append(guestEvidence(state.interactive ? 'interactive' : 'restricted'));
     if (state.confirmed.length) {
       const steps = el('ol', '', 'route');
       for (const step of state.confirmed) {
         const row = el('li');
         row.append(el('strong', actionText(step)), el('p', 'Requested — ' + state.tasks[step.line - 1], 'hint'));
+        if (publicReview && step.input === 'click') row.append(el('p', 'Verified by click.', 'hint'));
         if (step.cardFilter) {
           const { region, field } = step.cardFilter;
           row.append(el('h3', 'What AI suggested'),
@@ -1151,6 +1154,12 @@ function resourceNotice(data) {
     ' Layout and available controls may differ from a normal visit. Only the steps verified in this view count.'));
 }
 
+function guestEvidence(mode) {
+  const policy = mode === 'interactive' ? 'Interactive guest mode allows some page scripts.' :
+    'Restricted guest mode blocks page scripts.';
+  return el('p', policy + ' The browser did not test whether you can reach these controls with Tab or activate them with the keyboard.');
+}
+
 function route(data, container = work) {
   if (data.clarifications && !data.inventory) {
     container.append(el('h2', 'Your clarifications'), list(data.clarifications));
@@ -1160,11 +1169,13 @@ function route(data, container = work) {
   container.append(el('h2', 'Starting point'), el('p', data.url),
     el('p', [data.project, data.environment, start].filter(Boolean).join(' · '), 'muted'));
   if (data.landing && data.landing !== data.url) container.append(el('p', 'Opened at ' + data.landing));
+  if (data.guestMode) container.append(guestEvidence(data.guestMode));
   const steps = el('ol', '', 'route');
   for (const [i, s] of data.steps.entries()) {
     const row = el('li');
     row.append(el('strong', s.instruction), el('p', ({ button: 'Button', checkbox: 'Checkbox', radio: 'Radio button', tab: 'Tab', combobox: 'List of options', link: 'Link', textbox: 'Text field', searchbox: 'Search field' })[s.role] +
         (s.within ? ' in “' + s.within + '”' : ''), 'hint'), el('p', s.outcome + (i === data.steps.length - 1 ? ' Stop here.' : '')));
+    if (data.guestMode && s.input === 'click') row.append(el('p', 'Verified by click.', 'hint'));
     if (s.url) row.append(el('p', s.url, 'hint'));
     steps.append(row);
   }

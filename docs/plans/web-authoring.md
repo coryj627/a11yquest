@@ -76,7 +76,9 @@ For example, two of three visible trails might be labelled Woodland. Review show
 
 At **Review your new plan**, read **What AI suggested** and **What the browser verified**. For example, “Paved” may describe a trail or its parking area. Even a perfect match for paved parking could be wrong for your task. Check the list and the detail before you save. Choose **Edit brief** to keep your words and leave the plan unsaved if either is wrong. A fresh visit is needed to check any change. The suggestion does not carry over.
 
-In the optional restricted mode, the browser can only follow links. [Turning off page scripts](specs/guest-permissions.md#comparing-link-navigation-with-and-without-scripts) can change where a link goes, even if the page heading looks the same. A successful click leaves open whether someone can reach the link with Tab and open it with Enter.
+**Reading the results.** The review, saved plan and export preview show which guest mode checked the journey. Interactive mode allows some page scripts. Restricted mode blocks page scripts and can only follow links. [Turning off scripts](specs/guest-permissions.md#comparing-link-navigation-with-and-without-scripts) can change where a link goes, even if the heading looks the same.
+
+**Verified by click** means the browser clicked that control and checked what happened. A link can open this way even when Tab skips it or Enter does nothing. The [local reader handoff](specs/discovered-revisions.md#guest-mode-and-activation-evidence) leaves keyboard access and screen reader results unmeasured.
 
 If you see **Some actions are unavailable**, no page has opened. The list shows where a11yQuest recognized a request to move focus, hover or change a checkbox. Keep those instructions if they matter to your task. **Edit brief** returns to the affected line. Replacing one of these actions with a click would change the journey.
 

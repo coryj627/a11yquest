@@ -63,7 +63,17 @@ test('one decision runs only the named guest journey, with no early lookup or im
   assert.match(saved.steps[0].instruction, /focus/);
   assert.match(saved.steps.at(-1).instruction, /Check/);
   assert.deepEqual(saved.attempts, []);
-  assert.deepEqual((await workspace(root)('open', saved)).steps, saved.steps);
+  const offline = workspace(root, { guestMode: 'restricted' });
+  assert.deepEqual((await offline('open', saved)).steps, saved.steps);
+  const packet = offline.handoff(saved.key);
+  assert.equal(packet.guestMode, 'interactive');
+  assert.deepEqual(packet.steps.map(s => s.observed.verifiedInput), ['focus', 'click', 'click', 'click', 'check']);
+  assert.deepEqual(packet.steps[0].observed.after.domFocus.control, packet.steps[0].control);
+  for (const { observed } of packet.steps) {
+    assert.equal(observed.keyboardReachability, 'unmeasured');
+    assert.equal(observed.keyboardActivation, 'unmeasured');
+  }
+  assert.deepEqual(net.requests, ['/', '/article']);
 });
 
 test('independent ZIP verifies each interaction and stops on changed scope, navigation or checkbox state', async t => {
