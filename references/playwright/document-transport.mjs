@@ -56,7 +56,7 @@ export function transport(mock) {
 
 // Supply synthetic DNS and HTTPS only in the isolated Playwright worker.
 // Leave the exported script, grant and launcher unchanged.
-export function simulateDocuments(dir, body, article, block = false, styles = {}, scripts = {}) {
+export function simulateDocuments(dir, body, article, block = false, styles = {}, scripts = {}, viewport) {
   const transportURL = new URL(import.meta.url);
   writeFileSync(join(dir, 'playwright.config.mjs'), [
     "import { mock } from 'node:test';",
@@ -67,6 +67,6 @@ export function simulateDocuments(dir, body, article, block = false, styles = {}
     'state.scripts = ' + JSON.stringify(scripts) + ';',
     'state.article = ' + JSON.stringify(article) + ';',
     block ? "state.onRequest = () => { state.answers = ['127.0.0.1']; };" : '',
-    'export default {};',
+    viewport ? 'export default { use: { viewport: ' + JSON.stringify(viewport) + ' } };' : 'export default {};',
   ].join('\n'));
 }

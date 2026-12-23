@@ -1426,7 +1426,10 @@ test('keyboard and Virtual explain script insertion without disclosing the file 
     const speech = await read('Start a new journey');
     assert.match(speech, /add an element to the page[\s\S]*stopped before using the response[\s\S]*First unconfirmed instruction[\s\S]*Coastal/);
     assert.equal(speech.includes('could not confirm which element requested it'), value !== 'address');
-    assert.equal(speech.includes('argument passed to a function'), value === 'address');
+    assert.equal(speech.includes('file address from another part of the code'), value === 'address');
+    assert.equal(speech.includes('could not verify which file belonged to the new element'), value === 'address');
+    assert.equal(speech.includes('Keep your instructions as written'), value === 'address');
+    assert.equal(await page.getByRole('button', { name: 'Approve and save plan' }).count(), 0);
     assert.doesNotMatch(speech, /parent-marker|child-marker|insertionRule|importOperation|columnNumber/);
     assert.deepEqual(net.requests.splice(0), ['/', '/parent-marker.js', '/child-marker.js']);
   }

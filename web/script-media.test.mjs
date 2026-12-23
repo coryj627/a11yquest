@@ -706,6 +706,7 @@ const createScript = 'const s=document.createElement("script");';
 const setSource = 's.src="' + asset + '";';
 const appendChild = 'document.head.appendChild(s);';
 const insertChild = createScript + setSource + appendChild;
+const insertParameter = 'function add(address){' + createScript + 's.src=address;' + appendChild + '}';
 
 test('direct import needs a verified parent, literal position and the requested control through fresh ZIPs', async t => {
   const { net, app, root, preview, allow } = setup(t);
@@ -790,6 +791,34 @@ async function refusedImport(browser, net, html, source, viewport) {
   return counts;
 }
 
+test('a parameter dependency cannot replace a direct import in a fresh ZIP with identical files', async t => {
+  const { net, app, explore } = setup(t);
+  net.body = importPage;
+  const source = insertParameter + 'if(innerWidth<600)add("' + asset + '");else ' + literal;
+  net.scripts = { [parentFile]: parentScript(source), [asset]: marked(filename) };
+  const result = await explore();
+  assert.equal(result.directImports, 1);
+  const saved = await app('approve', { token: result.approve });
+  for (const width of [420, 800]) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, net.body, '', false, {}, net.scripts, { width, height: 640 });
+    const replay = replayExtraction(cwd);
+    if (width === 800) {
+      assert.equal((await replay).unassisted.outcome, 'completed');
+      continue;
+    }
+    await assert.rejects(replay, { code: 1, stdout: /^indeterminate / });
+    const folder = join(cwd, 'runs');
+    const log = JSON.parse(readFileSync(join(folder, readdirSync(folder).find(f => f.endsWith('.json')))));
+    assert.equal(log.environment.viewport.width, width);
+    assert.equal(log.boundary, 'scriptSource');
+    assert.equal(log.blockedRequests, 1);
+    assert.equal(log.requests, 3);
+    assert.deepEqual(log.unassisted.confirmed, []);
+    assert.doesNotMatch(JSON.stringify(log), /parent\.js|swallow\.js|synthetic-marker|insertionRule|columnNumber/);
+  }
+});
+
 // Only this independent, offline comparison inspects the actual element.
 // Hold markup and parent bytes fixed. A different element can initiate the
 // same request and Chromium can also share one request between two elements.
@@ -831,6 +860,91 @@ test('script insertion has the same caller and address for two different element
   assert.deepEqual(evidence[0], evidence[2]);
 });
 
+// Test-only inventory, specified before the first visit. No site input can install one.
+// The live element and argument are ground truth for this comparison only.
+test('a parameter dependency can match the reviewed files and caller even after an element swap', { timeout: 20000 }, async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const other = '/assets/other.js';
+  const integrity = 'sha256-' + hash('sha256', reveal, 'base64');
+  const setIntegrity = 's.integrity="' + integrity + '";';
+  const html = '<script>if(innerWidth>=400 && innerWidth<700){' + createScript + setIntegrity + setSource +
+    'document.head.appendChild=document.head.appendChild.bind(document.head,s)}</script>' + importPage;
+  const source = 'function add(address){' + createScript + setIntegrity + 's.src=address;' + appendChild +
+    'window.sample=[address,s.isConnected]}' +
+    'const path=innerWidth<500?"' + other + '":"' + asset + '";' +
+    'function otherCaller(){add(path)}if(innerWidth===900)otherCaller();else add(path);';
+  const parent = new URL(parentFile, start).href;
+  const child = new URL(asset, start).href;
+  const reviewed = {
+    document: [start, hash('sha256', html)], parent: [parent, hash('sha256', source)],
+    calls: [[parent, 0, source.indexOf('appendChild')], [parent, 0, source.lastIndexOf('add(path)')]],
+    request: ['GET', child], response: [200, 'text/javascript', 'inline', hash('sha256', reveal)],
+  };
+
+  for (const [width, connected, difference] of [
+    [800, true], [600, false], [400, false], // same request, even with a different parameter
+    [300, true, 'request'], [900, true, 'calls'], [800, true, 'response'],
+    [800, true, 'document'], [800, true, 'parent'],
+  ]) {
+    net.body = difference === 'document' ? html + ' ' : html;
+    net.scripts = { [parentFile]: parentScript(difference === 'parent' ? source + ' ' : source) };
+    const file = parentScript(difference === 'response' ? reveal + ' ' : reveal);
+    const page = await browser.newPage({ viewport: { width, height: 640 }, offline: true,
+      serviceWorkers: 'block', acceptDownloads: false });
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    const session = await page.context().newCDPSession(page);
+    await session.send('Network.enable');
+    await session.send('Debugger.enable');
+    const parsed = new Map(), requests = [], delivered = [];
+    session.on('Debugger.scriptParsed', e => parsed.set(e.scriptId, [e.url, e.hash]));
+    session.on('Network.requestWillBeSent', e => {
+      if (e.type === 'Script' && e.request.url !== parent) requests.push(e);
+    });
+    page.on('response', r => delivered.push(r.url()));
+    const held = Promise.withResolvers();
+    net.hold = undefined;
+    net.onRequest = () => {
+      if (net.requests.length === 3) net.hold = (_, respond) => held.resolve(respond);
+    };
+    await page.goto(await guard.begin(), { waitUntil: 'domcontentloaded' });
+    const respond = await held.promise;
+    const [sample, entries] = await page.evaluate(() => [window.sample,
+      Array.from(document.scripts, s => s.integrity).filter(Boolean)]);
+    assert.deepEqual(sample, [width < 500 ? other : asset, connected]);
+    assert.deepEqual(entries, [integrity]);
+    assert.equal(requests.length, 1);
+    const [{ documentURL, request, initiator }] = requests;
+    const frames = initiator.stack.callFrames;
+    assert.equal(initiator.type, 'script');
+    assert.ok(frames.every(frame => frame.scriptId === frames[0].scriptId));
+    const observed = {
+      document: [documentURL, hash('sha256', net.body)], parent: parsed.get(frames[0].scriptId),
+      calls: frames.map(f => [f.url, f.lineNumber, f.columnNumber]),
+      request: [request.method, request.url],
+      response: [200, file.headers['content-type'], file.headers['content-disposition'], hash('sha256', file.body)],
+    };
+    if (difference === 'calls') assert.equal(frames[1].functionName, 'otherCaller');
+    if (difference) assert.notDeepEqual(observed[difference], reviewed[difference]);
+    assert.deepEqual(observed, difference ? { ...reviewed, [difference]: observed[difference] } : reviewed);
+    const closed = page.waitForEvent('close', { timeout: 5000 });
+    respond(Object.assign(Readable.from([Buffer.from(file.body)]), {
+      statusCode: 200, headers: file.headers, headersDistinct: file.fields, complete: true,
+    }));
+    await closed;
+    assert.throws(() => guard.confirm());
+    assert.equal(counts.boundary, 'scriptSource');
+    assert.equal(counts.scriptSourceRule, 'missing');
+    assert.equal(counts.scriptInitiator, 'externalScript');
+    assert.equal(counts.insertionRule, 'parameter');
+    assert.equal(counts.blockedRequests, 1);
+    assert.deepEqual(delivered, [start, parent]);
+    assert.deepEqual(net.requests.splice(0), ['/', parentFile, new URL(request.url).pathname]);
+  }
+});
+
 test('script insertion distinguishes missing evidence without treating a match as permission', async t => {
   const net = transport(t.mock);
   const browser = await chromium.launch();
@@ -867,7 +981,10 @@ test('direct import withholds ambiguous, computed and unrelated requests before 
   const insert = insertScript.slice(8, -9);
   const name = JSON.stringify(asset);
   const modulePage = importPage.replace('<script ', '<script type="module" ');
+  const parameter = insertParameter + 'add(' + name + ')';
   const cases = [
+    [importPage + '<template>' + importer + '</template>', parameter, 'parent'],
+    [importPage + '<template>' + tag + '</template>', parameter, undefined],
     [importPage, 'const path=' + name + ';import(path)', 'computed'],
     [importPage, 'import("/assets/" + "swallow.js")', 'computed'],
     [importPage, 'import(' + String.fromCharCode(96) + asset + String.fromCharCode(96) + ')', 'computed'],
@@ -889,6 +1006,7 @@ test('direct import withholds ambiguous, computed and unrelated requests before 
   for (const [html, code, rule] of cases) {
     const counts = await refusedImport(browser, net, html, code);
     assert.equal(counts.importRule, rule, code.slice(0, 75));
+    if (code === parameter) assert.equal(counts.insertionRule, undefined);
     if (counts.scriptSourceRule === 'missing' && !['position', 'computed'].includes(rule)) {
       assert.equal(counts.importOperation, 'unknown');
     }

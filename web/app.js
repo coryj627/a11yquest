@@ -961,7 +961,7 @@ function explore(draft, interpretation) {
             element: 'The browser could not trace the added element back to where the script created it.',
             multiple: 'The browser found more than one possible assignment for the element or its file address.',
             source: 'The browser could not find a file address set directly on that element before the call.',
-            parameter: 'The code takes the file address from an argument passed to a function.',
+            parameter: 'The script got its file address from another part of the code. The browser could not verify which file belonged to the new element. Keep your instructions as written.',
             computed: 'The code uses a variable or expression for the file address.',
             address: 'The file address written for the element did not match the request.',
             shared: 'The code refers to the element in several places. The browser could not link it to this request.',
