@@ -26,8 +26,8 @@ function setup(t) {
   const root = temp.path;
   const app = workspace(root, { allowDiscovery: true, guestMode: 'restricted' });
   t.after(app.close);
-  async function review() {
-    const visit = await app('explorepreview', draft);
+  async function review(privateName) {
+    const visit = await app('explorepreview', { ...draft, privateName });
     const question = await app('exploreallow', { token: visit.token });
     const title = question.choices.find(choice => choice.step.presentation === 'text');
     const next = await app('exploreanswer', { token: question.token, choice: title.choice });
@@ -49,6 +49,36 @@ function setup(t) {
   }
   return { net, app, review, change, root };
 }
+
+test('a private name follows just one guest review and stays outside receipts, handoff and replay', async t => {
+  const { app, review, root, change } = setup(t);
+  const label = 'Meadow Basin';
+  const stale = await review(label);
+  await assert.rejects(app('approve', { token: stale.approve, privateName: 'Changed' }), /expired/);
+  const blank = await approve(app, await review());
+  assert.equal(blank.privateName, undefined);
+  const current = await review(label);
+  assert.doesNotMatch(JSON.stringify(current), /Meadow Basin|privateName/);
+  const first = await approve(app, current);
+  const second = await approve(app, await change(app, first.key, 'News'));
+  for (const folder of readdirSync(root).filter(file => file.startsWith('exploration-'))) {
+    for (const file of readdirSync(join(root, folder))) {
+      assert.ok(!readFileSync(join(root, folder, file)).includes(label));
+    }
+  }
+  const restored = workspace(root);
+  assert.equal((await restored('open', blank)).privateName, undefined);
+  for (const item of [first, second]) {
+    const { key } = item;
+    assert.equal(item.privateName, label);
+    assert.equal((await restored('open', { key })).privateName, label);
+    assert.doesNotMatch(JSON.stringify(restored.handoff(key)), /Meadow Basin|privateName/);
+    const preview = await restored('export', { key });
+    assert.equal(preview.privateName, label);
+    assert.match(preview.filename, /^journey-revision-[12]-[a-f0-9]{10}\.zip$/);
+    assert.ok(!(await extract(t, restored, preview)).contents.includes(label));
+  }
+});
 
 test('saving the exact current review is independent of visit, run and provider permissions', async t => {
   const { app, net, review, root } = setup(t);

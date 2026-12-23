@@ -122,7 +122,7 @@ p { margin-top: .55rem; }
 label, #work h2, h3, details, fieldset, #versions { display: block; margin-top: 1.25rem; }
 .field { position: relative; margin-top: .5rem; }
 .field svg { position: absolute; left: .95rem; color: var(--muted); pointer-events: none; }
-#url, textarea {
+#url, #privateName, textarea {
   display: block;
   width: 100%;
   background: var(--paper);
@@ -132,6 +132,7 @@ label, #work h2, h3, details, fieldset, #versions { display: block; margin-top: 
   border: 1px solid #8a899f;
 }
 #url { padding-left: 2.75rem; }
+#identity { font-weight: 660; color: var(--brand); }
 #briefHint {
   max-width: none;
   padding: .55rem 1rem;

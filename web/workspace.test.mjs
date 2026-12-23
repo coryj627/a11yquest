@@ -17,6 +17,49 @@ const [pitch, books] = sites;
 const input = site => ({ url: site.url, brief: site.example.join('\n') });
 const approve = async (app, request) => app('approve', { token: (await app('preview', request)).approve });
 
+test('private journey names stay with the selected review, never the prepared route or ZIP', async t => {
+  const root = temporary(t);
+  const app = workspace(root);
+  const first = await app('preview', { ...input(pitch), privateName: '  Meadow North  ' });
+  const other = await app('preview', { ...input(pitch), privateName: 'Meadow South' });
+  assert.equal(first.privateName, 'Meadow North');
+  const south = await app('approve', { token: other.approve });
+  const north = await app('approve', { token: first.approve });
+  const change = { ...input(pitch), source: north.key, brief: 'Open the pitch form\nProduct question\nCancel' };
+  await assert.rejects(app('preview', { ...change, privateName: 'Meadow South' }), /name/i);
+  const revised = await approve(app, change);
+  const restored = workspace(root);
+  for (const item of [north, south, revised]) {
+    const { key, revision } = item;
+    const expected = item === south ? 'Meadow South' : 'Meadow North';
+    assert.equal(item.privateName, expected);
+    const entry = (await restored('home')).saved.find(s => s.key === key);
+    assert.equal(entry.privateName, expected);
+    assert.equal(entry.name, pitch.name);
+    assert.equal((await restored('open', { key })).privateName, expected);
+    const preview = await restored('export', { key });
+    assert.equal(preview.privateName, expected);
+    assert.equal(preview.revision, revision);
+    assert.match(preview.filename, /^story-pitch-revision-[12]-[a-f0-9]{10}\.zip$/);
+    assert.ok(!(await extract(t, restored, preview)).contents.includes('Meadow'));
+  }
+  for (const file of readdirSync(root).filter(name => name.endsWith('.json'))) {
+    const { privateName, ...record } = JSON.parse(readFileSync(join(root, file)));
+    assert.doesNotMatch(JSON.stringify(record), /Meadow/);
+  }
+});
+
+test('blank names use the normal label and invalid names never echo back', async t => {
+  const app = workspace(temporary(t));
+  const saved = await approve(app, { ...input(books), privateName: '   ' });
+  assert.equal(saved.name, books.name);
+  assert.equal(saved.privateName, undefined);
+  for (const privateName of [null, ['Meadow'], 'Meadow\nWest', 'Meadow\u202e', 'Meadow'.repeat(21)]) {
+    await assert.rejects(app('preview', { ...input(books), privateName }), error =>
+      error instanceof Problem && error.field === 'privateName' && !error.message.includes('Meadow'));
+  }
+});
+
 test('ZIP names identify the public task, revision and same-task copies without private input', async t => {
   const root = temporary(t);
   const app = workspace(root);

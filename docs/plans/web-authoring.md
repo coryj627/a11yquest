@@ -16,6 +16,14 @@ For a new public URL, [explore a new site](#explore-a-new-site). For a prepared 
 
 Use Tab and Shift+Tab to move, Enter or Space to activate a button and arrow keys to choose a radio option. The skip link takes you to the current heading. A field error links back to the field. **Previous errors** retains messages for this page session. Saved run interruptions remain with their revision after restart.
 
+## Name a journey
+
+For a prepared site or a new site, enter up to 100 characters in **Journey name (optional)** after the steps. A short label such as “Meadow North” can help you find a journey later. Leave the field blank to use the prepared site label or the site’s domain. You can change the name while editing the first draft. Choosing an example keeps your name.
+
+Check the name and revision near the heading during review. Once you save, the name stays with the journey through later revisions. In **Saved journeys**, use the name, revision, site and steps to choose a version. **Review export** shows the private name alongside the separate ZIP filename.
+
+Anyone with access to the local workspace can see the name. Leave out secrets and personal details. The [name field](specs/web-authoring.md#private-journey-names) stays out of site visits, AI requests, scripts, reader evidence and downloads. Anything you repeat in the instructions follows the usual sharing rules for instructions.
+
 ## Explore a new site
 
 Use a public site you have permission to visit. The default browser can follow a link, focus or hover over a link or button, expand a button, change a checkbox, select a choice under a heading and open a dialog from a named button. It can also check a simple dismissal. You can save a verified plan and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
@@ -179,7 +187,7 @@ Two pitch revisions and a book journey extracted with macOS `ditto` and Windows 
 
 ## Examples and steps at high zoom
 
-Open **Preview example steps** to read a numbered example while keeping your work. The **Use** buttons replace both fields with the chosen example and move focus to the first step. You can edit either field before review.
+Open **Preview example steps** to read a numbered example while keeping your work. The **Use** buttons replace the URL and steps with the chosen example and move focus to the first step. You can edit either field before review.
 
 The instruction sits directly above the **Steps to follow** text area. A long action may wrap across several visible lines. Press Enter only when you want to start a new action. If a step needs correction, follow the error link to return to your text.
 

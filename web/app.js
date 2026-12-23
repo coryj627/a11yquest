@@ -1,4 +1,4 @@
-import { actionText, checkText, decisionText, requirement, explanation, startingAddress } from './guided.js';
+import { actionText, checkText, decisionText, requirement, explanation, startingAddress, validPrivateName } from './guided.js';
 
 const $ = id => document.getElementById(id);
 const work = $('work');
@@ -174,11 +174,20 @@ function progress(step, stages) {
   }));
 }
 
-function show(step, heading, name = 'New journey', initial = false, stages = preparedStages) {
-  $('journeyName').textContent = name;
+const version = s => (s.privateName || s.name) + ' · Revision ' + s.revision;
+const nextRevision = s => ({ privateName: s.privateName, revision: s.revision + 1 });
+
+function show(step, heading, { journey, name, initial = false, stages = preparedStages } = {}) {
+  $('journeyName').textContent = name ?? (journey?.name ? version(journey) : 'New journey');
   progress(step, stages);
   $('saved').hidden = stages === guestStages && step > 1 && step < 4;
   document.title = heading + ' · a11yQuest';
+  // The progress sidebar is hidden at high zoom. Describe the focused
+  // heading in the main content without putting private text in tab history.
+  const identity = $('identity');
+  identity.hidden = !journey?.privateName;
+  identity.textContent = identity.hidden ? '' : 'Private name — ' + version(journey);
+  $('title').setAttribute('aria-describedby', identity.hidden ? 'position' : 'position identity');
   $('title').textContent = heading;
   $('error').hidden = true;
   status.textContent = '';
@@ -187,8 +196,11 @@ function show(step, heading, name = 'New journey', initial = false, stages = pre
 }
 
 function editor(input = {}, initial = false) {
-  show(1, input.source ? 'Revise your journey' : 'Describe your journey', input.source ? 'New revision' : undefined, initial);
+  show(1, input.source ? 'Revise your journey' : 'Describe your journey',
+    { initial, name: input.source ? 'New revision' : undefined, journey: input.source && input });
   work.append($('editor').content.cloneNode(true));
+  if (input.source) $('naming').remove();
+  else $('privateName').value = input.privateName ?? '';
   const url = $('url');
   const brief = $('brief');
   url.value = input.url || '';
@@ -199,7 +211,8 @@ function editor(input = {}, initial = false) {
   let exploring = false;
   function draft() {
     const lines = stepLines(brief.value);
-    return { url: url.value, brief: brief.value, source: input.source,
+    return { url: url.value, brief: brief.value, source: input.source, revision: input.revision ?? 1,
+      privateName: input.source ? input.privateName : $('privateName').value.trim() || undefined,
       earlier: input.earlier?.filter(answer => url.value === input.url &&
         answer.prefix.every((line, i) => lines[i]?.[0].trim() === line)),
       replacements: replacements.filter(({ index, value }) =>
@@ -221,13 +234,18 @@ function editor(input = {}, initial = false) {
     const tools = el('section', '', 'guestTools');
     tools.append(el('h2', 'Check just the page'), el('p', 'Optional. Open one page without building a plan.', 'hint'));
     const check = button('Review a guest visit', () => {
+      if (!checkName()) return;
       const current = draft();
       observedUrl = undefined;
       updateAddressActions();
       request('visitpreview', { url: current.url }, choice => reviewVisit(current, choice));
     });
-    const suggest = button('Review AI request', () => reviewProvider(draft()));
-    const interpret = button('Review AI interpretation', () => reviewInterpretation(draft()));
+    const suggest = button('Review AI request', () => {
+      if (checkName()) reviewProvider(draft());
+    });
+    const interpret = button('Review AI interpretation', () => {
+      if (checkName()) reviewInterpretation(draft());
+    });
     const help = el('p', 'Optional. Check how AI would interpret your wording before visiting. Review the text before sharing.', 'hint');
     help.id = 'interpretHint';
     interpret.setAttribute('aria-describedby', help.id);
@@ -279,9 +297,15 @@ function editor(input = {}, initial = false) {
     $('examples').append(option);
     $('exampleSteps').append(el('h3', site.name), list(site.example, true));
   }
+  function checkName() {
+    if (input.source || validPrivateName($('privateName').value)) return true;
+    problem('Use a journey name of up to 100 characters on one line. Remove any hidden direction or control characters.', 'privateName');
+    return false;
+  }
   if (input.source) work.querySelector('.actions').prepend(button('Back to saved version', () => openSaved(input.source)));
   work.querySelector('form').onsubmit = e => {
     e.preventDefault();
+    if (!checkName()) return;
     if (exploring) {
       observedUrl = undefined;
       url.oninput();
@@ -443,8 +467,9 @@ function providerDisclosure(review, purpose, { interview, visit }) {
 
 function reviewProvider(draft, back = () => editor(draft), guided = false, interview) {
   const display = heading => guided || interview
-    ? show(guided ? 3 : 1, heading, draft.previous ? version(draft.previous) : 'New site', false, guestStages)
-    : show(1, heading);
+    ? show(guided ? 3 : 1, heading, { stages: guestStages, name: draft.previous ? 'Revising ' + version(draft.previous) : 'New site',
+      journey: draft.previous ? nextRevision(draft.previous) : draft })
+    : show(1, heading, { journey: draft });
   const failed = (message, field, step) => {
     back();
     if (!interview || field) return problem(message, field, step);
@@ -475,17 +500,17 @@ function reviewProvider(draft, back = () => editor(draft), guided = false, inter
 function reviewVisit(draft, { token, url, details }) {
   const back = () => editor(draft);
   const failed = message => { back(); problem(message); };
-  show(1, 'Allow one guest visit?');
+  show(1, 'Allow one guest visit?', { journey: draft });
   work.append(el('p', url, 'lead'), list(details));
   actions(button('Return without visiting', () => request('visitstop', { token }, back, '', failed)),
     button('Allow one guest visit', () => {
-      show(1, 'Checking the page');
+      show(1, 'Checking the page', { journey: draft });
       work.append(el('p', url, 'lead'));
       actions(stopButton('Stop visit', 'visitstop', token));
       request('visitallow', { token, url }, result => {
         const titles = { completed: 'The page opened', cancelled: 'Visit stopped',
           expired: 'Visit timed out', unverified: 'Could not verify the page' };
-        show(1, titles[result.outcome]);
+        show(1, titles[result.outcome], { journey: draft });
         work.append(el('p', url, 'lead'),
           el('p', result.uncertain ? 'A request was sent. Its effect is uncertain.' :
             result.requests ? 'One page was requested.' : 'No page request was sent.'));
@@ -512,8 +537,9 @@ function reviewVisit(draft, { token, url, details }) {
 // Only text about earlier choices survives, never a token or a selection.
 function explore(draft, interpretation) {
   const { previous } = draft;
-  const display = (stage, heading) => show(stage, heading,
-    previous ? 'Revising ' + version(previous) : 'New site', false, guestStages);
+  const proposed = previous ? nextRevision(previous) : draft;
+  const display = (stage, heading) => show(stage, heading, {
+    name: previous ? 'Revising ' + version(previous) : 'New site', stages: guestStages, journey: proposed });
   const original = () => {
     const copy = el('div');
     if (interpretation && !previous) copy.append(el('p', draft.brief, 'briefCopy'), el('h3', 'Steps to check'));
@@ -728,7 +754,8 @@ function explore(draft, interpretation) {
       work.append(el('p', 'Optional. Review the text before asking for a suggestion. You can continue without AI.', 'hint'),
         button('Review AI request', () => {
           const value = selected();
-          reviewProvider({ url: state.page, brief: state.wording }, () => question(state, value), true);
+          reviewProvider({ url: state.page, brief: state.wording, privateName: proposed.privateName, revision: proposed.revision },
+            () => question(state, value), true);
         }));
     }
     history(state);
@@ -1055,7 +1082,7 @@ function explore(draft, interpretation) {
   }
 
   if (interpretation) {
-    request('interpretuse', { token: interpretation.accept }, state => {
+    request('interpretuse', { token: interpretation.accept, privateName: draft.privateName }, state => {
       if (previous) draft.brief = state.tasks.join('\n');
       render(state);
     }, 'Checking the proposed steps locally…', message => {
@@ -1068,17 +1095,18 @@ function explore(draft, interpretation) {
       draft.brief = state.tasks.join('\n');
       render(state);
     }, 'Checking your change locally…');
-  } else request('explorepreview', { url: draft.url, brief: draft.brief }, render, 'Checking your instructions locally…');
+  } else request('explorepreview', { url: draft.url, brief: draft.brief, privateName: draft.privateName }, render, 'Checking your instructions locally…');
 }
 
 function preview(input) {
-  const { replacements, earlier, ...draft } = input;
+  const { replacements, earlier, revision, privateName, ...draft } = input;
+  if (!input.source) draft.privateName = privateName;
   draft.clarifications = replacements.map(({ index, task, value, repeated }) => repeated
     ? 'Removed “' + task + '” because it repeats the result of step ' + (index + 1) + '.'
     : 'Step ' + (index + 1) + ' changed from “' + task + '” to “' + value + '”.');
   request('preview', draft, data => {
     if (data.question) return clarify(input, data.question);
-    show(2, 'Review your plan', data.name);
+    show(2, 'Review your plan', { name: data.name, journey: data });
     work.append(el('p', 'Check the actions, values and stopping point. Approval saves this version without visiting the site.', 'lead'));
     if (data.changes) work.append(el('h2', 'Changes in revision ' + data.revision), list(data.changes));
     work.append(details('Your steps', list(data.tasks)));
@@ -1093,7 +1121,7 @@ function preview(input) {
 }
 
 function clarify(input, { task, index, options, previous }) {
-  show(1, 'Clarify step ' + (index + 1), input.source ? 'New revision' : undefined);
+  show(1, 'Clarify step ' + (index + 1), { name: input.source ? 'New revision' : undefined, journey: input });
   const context = el('div');
   context.id = 'questionContext';
   context.append(el('p', 'You wrote “' + task + '”.', 'lead'));
@@ -1183,9 +1211,8 @@ function route(data, container = work) {
   if (data.forbid.length) container.append(el('h2', 'Never do these actions'), list(data.forbid));
 }
 
-const version = s => s.name + ' · Revision ' + s.revision;
 function revisionEditor(previous, change) {
-  show(1, 'Revise your journey', version(previous), false, guestStages);
+  show(1, 'Revise your journey', { journey: previous, stages: guestStages });
   work.append(el('p', 'Describe one change. The original journey and its results stay saved.', 'lead'));
   const label = el('label', 'What should change?');
   label.htmlFor = 'change';
@@ -1212,14 +1239,14 @@ function revisionEditor(previous, change) {
 }
 
 const edit = s => button('Revise journey', () => s.discovered ? revisionEditor(s) :
-  editor({ source: s.key, url: s.url, brief: s.tasks.join('\n') }));
+  editor({ source: s.key, ...nextRevision(s), url: s.url, brief: s.tasks.join('\n') }));
 const exportButton = s => button('Review export', () => request('export', { key: s.key }, e => reviewExport(s, e),
   'Preparing a private preview…'), true);
 
 function permit(s, reader = false) {
   const target = reader ? 'Guidepup Virtual' : 'Playwright';
-  show(s.discovered ? 6 : 3, 'Allow one ' + target + ' run?', version(s), false,
-    s.discovered ? [...guestStages, 'Review run'] : preparedStages);
+  show(s.discovered ? 6 : 3, 'Allow one ' + target + ' run?', {
+    journey: s, stages: s.discovered ? [...guestStages, 'Review run'] : preparedStages });
   work.append(el('p', 'Your plan is saved. This will open the site once on this computer and try only the steps below. The site may record the visit.', 'lead'));
   if (s.discovered) {
     work.append(el('p', 'This fresh guest run uses no AI. The browser has ' + s.limits.timeoutMs / 1000 +
@@ -1290,9 +1317,9 @@ function scriptStop({ scriptRule, scriptStage }) {
 
 function results(s) {
   const saved = s.discovered && !s.blocked && !s.busy && !s.attempts.length;
-  if (saved) show(5, 'Revision ' + s.revision + ' saved', version(s), false, guestStages);
-  else show(s.discovered ? 6 : 4, 'Journey results', version(s), false,
-    s.discovered ? [...guestStages, 'Results'] : preparedStages);
+  if (saved) show(5, 'Revision ' + s.revision + ' saved', { journey: s, stages: guestStages });
+  else show(s.discovered ? 6 : 4, 'Journey results', {
+    journey: s, stages: s.discovered ? [...guestStages, 'Results'] : preparedStages });
   work.append(el('p', s.url, 'lead'));
   if (saved) {
     work.append(el('p', 'The browser checked the steps during exploration. No separate test has run.'),
@@ -1353,8 +1380,8 @@ function results(s) {
 }
 
 function reviewExport(s, data) {
-  show(s.discovered ? 6 : 5, 'Review your export', version(s), false,
-    s.discovered ? [...guestStages, 'Export'] : preparedStages);
+  show(s.discovered ? 6 : 5, 'Review your export', {
+    journey: data, stages: s.discovered ? [...guestStages, 'Export'] : preparedStages });
   work.append(el('p', 'Download one revision for your team. No files are sent to anyone.', 'lead'));
   const filename = el('strong', data.filename);
   filename.id = 'downloadName';
@@ -1371,7 +1398,7 @@ function reviewExport(s, data) {
     'No matching native scripts are available for this route.'));
   work.append(details('Review all files', list(data.inventory)), details('ZIP checksum (SHA-256)', el('code', data.sha256)),
     el('h2', 'Kept out'),
-    el('p', 'Your original brief, edit requests, AI exchanges, other revisions, credentials, session data, run permissions, raw observations and reader transcripts.'));
+    el('p', 'Your private journey name, original brief, edit requests, AI exchanges, other revisions, credentials, session data, run permissions, raw observations and reader transcripts.'));
   const download = button('Download journey ZIP', () =>
     request('download', { token: data.download }, blob => {
       const link = el('a');
@@ -1400,6 +1427,7 @@ $('saved').onclick = () => request('home', {}, home => {
       $('library').close();
       openSaved(s.key);
     });
+    if (s.privateName) entry.append(el('small', s.name));
     entry.append(el('small', s.tasks.join(' · ')), el('small', new Date(s.savedAt).toLocaleString()));
     versions.append(entry);
   }

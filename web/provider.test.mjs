@@ -488,11 +488,18 @@ test('keyboard review, refusal, failure, success and cancellation preserve the d
   await expect(suggest).toBeHidden();
   await address.fill(draft.url);
   await brief.fill(draft.brief);
+  const name = page.getByLabel('Journey name (optional)');
+  await name.fill('Meadow\u202e');
+  await press('Review a guest visit');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#error')).not.toContainText('Meadow');
+  await name.fill('Meadow East');
   await expect(suggest).toBeHidden();
   await press('Review a guest visit');
   await press('Allow one guest visit');
   await expect(heading('The page opened')).toBeFocused();
-  await review();
+  assert.doesNotMatch(await review(), /Meadow East|privateName/);
   await page.keyboard.press('Tab');
   await expect(button('Return without sharing')).toBeFocused();
   await page.keyboard.press('Enter');
@@ -532,6 +539,8 @@ test('keyboard review, refusal, failure, success and cancellation preserve the d
   await page.keyboard.press('Enter');
   await expect(heading('Request stopped')).toBeFocused();
   await press('Return to your draft');
+  await expect(name).toHaveValue('Meadow East');
+  for (const message of api.requests) assert.doesNotMatch(message.body, /Meadow East|privateName/);
   await expect(brief).toHaveValue(draft.brief);
   await expect(address).toHaveValue(draft.url);
   await expect(suggest).toBeVisible();
@@ -735,6 +744,8 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   const heading = name => expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
   const brief = page.getByLabel('Steps to follow');
   const unknown = '1. Open one of them\n2. Stop somewhere';
+  const label = 'Meadow West';
+  const name = page.getByLabel('Journey name (optional)');
   const send = async parts => {
     api.data = reply({ parts });
     await press('Review AI interpretation');
@@ -745,8 +756,10 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await page.goto(url);
   await page.getByLabel('Starting URL').fill(start);
   await brief.fill(unknown);
+  await name.fill(label);
   await press('Review AI interpretation');
   await press('Return without sharing');
+  await expect(name).toHaveValue(label);
   await expect(brief).toHaveValue(unknown);
   assert.equal(api.requests.length, 0);
   await send([{ kind: 'askTarget', source: 'Open one of them', target: '', value: '' },
@@ -821,17 +834,24 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   await press('Allow this action');
   await heading('Review your new plan');
   await expect(page.locator('#work')).toContainText('Changes from revision 1 to revision 2');
+  await expect(page.locator('#title')).toHaveAccessibleDescription(/Meadow West · Revision 2/);
   await press('Approve and save plan');
   await heading('Revision 2 saved');
   const reopened = workspace(root);
   const { saved } = await reopened('home');
   assert.equal(saved.length, 2);
+  assert.ok(saved.every(entry => entry.privateName === label));
+  for (const message of api.requests) assert.doesNotMatch(message.body, /Meadow West|privateName/);
   const edited = await reopened('open', { key: saved.find(s => s.revision === 2).key });
   assert.ok(!edited.blocked);
   assert.deepEqual(edited.forbid, ['Submit']);
   assert.equal(reopened.handoff(edited.key).steps[0].transition.shows.name, 'Events');
+  assert.doesNotMatch(JSON.stringify(reopened.handoff(edited.key)), /Meadow West|privateName/);
   assert.ok(edited.clarifications.includes('Original wording — ' + request));
   const bundle = await reopened('export', { key: edited.key });
+  assert.equal(bundle.privateName, label);
+  assert.match(bundle.filename, /^journey-revision-2-[a-f0-9]{10}\.zip$/);
+  assert.ok(!(await extract(t, reopened, bundle)).contents.includes(label));
   assert.ok(bundle.inventory.every(name => !/provider|interpretation/.test(name)));
 
   // As in the standalone guest tests, replace DNS and HTTPS inside this
@@ -852,7 +872,7 @@ test('keyboard author can decline, clarify one line, approve, change and reopen 
   ].join('\n'));
   assert.equal((await run(revision, 'browser', dir.path)).outcome, 'completed');
   for (const file of ['journey.spec.mjs', 'definition.json', 'replay.json']) {
-    assert.doesNotMatch(readFileSync(join(dir.path, file), 'utf8'), /this time|Please take me|synthetic-key|provider\.example/);
+    assert.doesNotMatch(readFileSync(join(dir.path, file), 'utf8'), /Meadow West|privateName|this time|Please take me|synthetic-key|provider\.example/);
   }
   assert.equal(api.requests.length, 5);
 });

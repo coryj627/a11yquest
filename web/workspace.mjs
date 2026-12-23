@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { finalize, verify } from '../skills/a11yquest-interview/scripts/review.mjs';
 import { compile } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { changes, describe, Problem, propose } from './author.mjs';
+import { validPrivateName } from './guided.js';
 import { bundle, payload, run, write } from './artifacts.mjs';
 import { sites } from './sites.mjs';
 import { discovery, reviewedMenu, stylesheetInventory } from './discovery.mjs';
@@ -21,6 +22,12 @@ const fingerprint = revision => hash('sha256', payload(revision)['replay.json'])
 const expired = 'This choice expired. Reopen the saved journey or review your brief again.';
 const changed = 'The saved plan, evidence or runner could not be verified. Start a separate review. Your original files are unchanged.';
 
+function localLabel(value) {
+  if (value === undefined) return;
+  if (!validPrivateName(value)) throw new Problem('Use a journey name of up to 100 characters on one line.', 'privateName');
+  if (value.trim()) return { privateName: value.trim() };
+}
+
 export function workspace(root, { prepared = sites, project, bindings, provider, allowDiscovery = false, fixture, guestMode = 'interactive', stylesheetRules, menuDataRule } = {}) {
   if (!['restricted', 'interactive'].includes(guestMode)) throw new Error('Unknown guest mode.');
   const inventory = stylesheetInventory(stylesheetRules);
@@ -32,6 +39,15 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
     throw new Error('Choose a private folder accessible only to the operator.');
   }
   const saved = new Map();
+  // Only the first private record carries the label. Index it by the stable
+  // journey ID, separately from the objects used for AI, replay and export.
+  const names = new Map();
+  const labelFor = record => names.get(record.draft?.definition.journey.id);
+  function index(record, privateName) {
+    const { id, revision } = record.draft.definition.journey;
+    if (revision === 1 && privateName && validPrivateName(privateName)) names.set(id, localLabel(privateName));
+    saved.set(record.key, record);
+  }
   const discoveredFiles = new Map();
   const conflicts = new Set();
   const tickets = new Map();
@@ -47,11 +63,19 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
     const parent = source.edit && discoveredFiles.get(source.edit.key);
     return discovered(root, source, fixture?.url, collect, parent, fixture?.simulateCart);
   }
-  let pending;
+  let pending, namedVisit;
+  async function previewNew(data, disconnect, interpretation) {
+    const { privateName, ...input } = data;
+    const label = localLabel(privateName);
+    const visit = await visits('explorepreview', input, disconnect, undefined, interpretation);
+    namedVisit = label && { id: visit.id, label };
+    return visit;
+  }
   function complete(source) {
     try {
       const next = rebuild(source);
-      pending = { visit: source.visit, token: ticket('approve', next),
+      const label = namedVisit?.id === source.visit ? namedVisit.label : undefined;
+      pending = { visit: source.visit, token: ticket('approve', { next, label }),
         changes: source.edit && changes(lookup(source.edit.key), next) };
     } catch { pending = undefined; }
   }
@@ -86,13 +110,13 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       continue;
     }
     if (path !== join(root, entry) || !/^j-[a-f0-9]{8}x?[a-f0-9]{8}-\d+\.json$/.test(entry)) continue;
-    const record = read(path);
+    const { privateName, ...record } = read(path);
     verify(record.reviewed);
     const { id, revision } = record.reviewed.draft.definition.journey;
     if ('source' in record || 'guestPolicy' in (record.plan ?? {}) || 'discovered' in (record.plan ?? {}) ||
         record.key !== record.reviewed.review.key || !isDeepStrictEqual(record.draft, record.reviewed.draft) ||
         entry !== id + '-' + revision + '.json') throw new Error('Restore the original local review.');
-    saved.set(record.key, record);
+    index(record, privateName);
   }
   for (const [key, { path, digest }] of discoveredFiles) {
     const unreadable = { key, name: 'Unverified journey', savedAt: lstatSync(path).mtimeMs };
@@ -101,14 +125,14 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
     try {
       const bytes = readFileSync(path);
       if (hash('sha256', bytes) !== digest) continue;
-      const record = JSON.parse(bytes);
+      const { privateName, ...record } = JSON.parse(bytes);
       verify(record.reviewed);
       if (record.key !== key || record.reviewed.review.key !== key ||
           !isDeepStrictEqual(record.draft, record.reviewed.draft)) continue;
       // Keep the verified brief for a separate review if the runner changed.
       saved.set(key, { ...unreadable, reviewed: record.reviewed, draft: record.draft });
       check(record);
-      saved.set(key, record);
+      index(record, privateName);
     } catch {
       // An unreadable revision cannot disable unrelated journeys.
     }
@@ -209,7 +233,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   function view(key) {
     const record = lookup(key);
     const history = attempts(key);
-    const state = { key, attempts: history, busy: running.has(key) };
+    const state = { key, ...labelFor(record), attempts: history, busy: running.has(key) };
     if (discoveredFiles.has(key)) {
       state.discovered = true;
       try { check(record); }
@@ -249,10 +273,12 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         return suggestions.handle(action, data, disconnect);
       case 'interpretuse': {
         if (!suggestions) throw new Problem(expired);
-        const { input, result } = await suggestions.handle(action, data);
+        const { privateName, ...decision } = data;
+        const { input, result } = await suggestions.handle(action, decision);
         pending = undefined;
+        if (result.request && privateName !== undefined) throw new Problem(expired);
         if (result.request) return previewEdit(input.key, result.request, disconnect, result);
-        return visits('explorepreview', { url: input.url, brief: result.brief }, disconnect, undefined, result);
+        return previewNew({ url: input.url, brief: result.brief, privateName }, disconnect, result);
       }
       case 'revise': {
         pending = undefined;
@@ -272,6 +298,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         if (!visits) throw new Problem('New site visits are disabled in this workspace.');
         if (['explorepreview', 'visitpreview'].includes(action) ||
             (action === 'explorestop' && pending?.visit === data.id)) pending = undefined;
+        if (action === 'explorepreview') return previewNew(data, disconnect);
         const result = await visits(action, data, disconnect);
         if (result.status === 'complete' && result.id === pending?.visit &&
             tickets.get(pending.token)?.until >= Date.now()) {
@@ -283,21 +310,27 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
       case 'home': return {
         ...(visits && { discovery: true, ...(interactive && { interactive }) }),
         sites: prepared.map(({ name, url, example }) => ({ name, url, example })),
-        saved: [...saved.values()].sort((a, b) => b.savedAt - a.savedAt).map(({ key, name, draft, savedAt }) =>
-          ({ key, name, savedAt, revision: draft?.definition.journey.revision ?? 1, tasks: draft?.tasks ?? [] })),
+        saved: [...saved.values()].sort((a, b) => b.savedAt - a.savedAt).map(record =>
+          ({ key: record.key, name: record.name, ...labelFor(record), savedAt: record.savedAt,
+            revision: record.draft?.definition.journey.revision ?? 1, tasks: record.draft?.tasks ?? [] })),
       };
       case 'preview': {
         pending = undefined;
         if (discoveredFiles.has(data.source)) throw new Problem('Start a separate review for this journey.');
         const previous = data.source ? lookup(data.source) : undefined;
-        const next = propose(data, previous, prepared);
+        const { privateName, ...input } = data;
+        if (previous && privateName !== undefined) throw new Problem('A revision keeps the original journey name.');
+        const label = localLabel(privateName);
+        const next = propose(input, previous, prepared);
         if (next.question) return next;
-        return { ...describe(next), changes: previous && changes(previous, next), approve: ticket('approve', next) };
+        return { ...describe(next), ...(previous ? labelFor(previous) : label),
+          changes: previous && changes(previous, next), approve: ticket('approve', { next, label }) };
       }
       case 'approve': {
-        const next = consume(action, data.token);
+        const { next, label } = consume(action, data.token);
+        if (Object.keys(data).length !== 1) throw new Problem(expired);
         if (next.source) {
-          if (pending?.token !== data.token || Object.keys(data).length !== 1) throw new Problem(expired);
+          if (pending?.token !== data.token) throw new Problem(expired);
           pending = undefined;
           if (next.source.edit) check(lookup(next.source.edit.key));
         }
@@ -309,7 +342,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         record.digest = fingerprint(record);
         const { id, revision } = plan.journey;
         try {
-          const bytes = JSON.stringify(record);
+          const bytes = JSON.stringify({ ...record, ...label });
           if (next.source) {
             const digest = hash('sha256', bytes);
             const name = 'd-' + key + '-' + digest + '.json';
@@ -329,7 +362,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
           throw error;
         }
         if (!next.source) mkdirSync(join(root, key), { mode: 0o700 });
-        saved.set(key, record);
+        index(record, label?.privateName);
         return view(key);
       }
       case 'open': return view(data.key);
@@ -359,7 +392,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         const history = attempts(data.key);
         const label = discovered ? undefined : prepared.find(item => item.url === revision.plan.start).exportLabel;
         const { bytes, filename, inventory, sha256, reference } = await bundle(revision, history, label);
-        return { ...describe(revision), discovered, filename, inventory, sha256, reference, attempts: history,
+        return { ...describe(revision), ...labelFor(revision), discovered, filename, inventory, sha256, reference, attempts: history,
           download: ticket('download', { key: data.key, filename, bytes, count: history.length }) };
       }
       case 'download': {
