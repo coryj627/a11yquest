@@ -190,6 +190,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
     const current = await destination(url.hostname);
     stopped.throwIfAborted();
     requireScope(addresses.join(',') === current.join(','), 'address');
+/* settle */    requireScope(!evaluation?.waiting, 'evaluationRequest', kind);
 /* author */    if (styleProgress) styleProgress.stage = 'connection';
     return documentBytes(url, addresses[0], stopped, counts, async response => {
 /* author */      if (styleProgress) styleProgress.stage = 'reading';
@@ -284,6 +285,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       stopped.throwIfAborted();
       const request = route.request();
       const kind = request.resourceType();
+/* settle */      requireScope(!evaluation?.waiting, 'evaluationRequest', kind);
 /* dismiss */      requireScope(!native?.locked, 'request', kind);
       if (['document', 'script', 'stylesheet'].includes(kind)) resource = kind;
 /* author */      if (kind === 'stylesheet') styleProgress = { stage: 'unknown' };
@@ -325,6 +327,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* author */        styleProgress.stage = 'unknown';
 /* styles */        const file = await read(url, kind, false, styleProgress);
 /* styles */        stopped.throwIfAborted();
+/* settle *//* styles */        requireScope(!evaluation?.waiting, 'evaluationDelivery', kind);
 /* styles */        styles.loaded(url, file.body);
 /* author */        styleProgress.stage = 'delivery';
 /* styles */        return await route.fulfill({ status: 200, ...file });
@@ -346,6 +349,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* scripts */      const verifyScript = kind === 'script' && scripts.request(target);
       response ??= await read(target, kind, false, styleProgress);
       stopped.throwIfAborted();
+/* settle */      requireScope(!evaluation?.waiting, 'evaluationDelivery', kind);
 /* scripts */      if (kind === 'document') scripts.document();
 /* scripts */      if (verifyScript) verifyScript(response);
 /* styles */      if (kind === 'document') styles.document(target.href, response.body);
@@ -366,13 +370,15 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* denial */      requireScope(!expected && !evaluation, 'evaluation');
 /* denial */      evaluation = await blockedEvaluation(page, auditSession, rule => {
 /* author */        if (!stopped.aborted && rule === 'repeated') counts.evaluationReports = initiators?.compareReports() ?? 'unknown';
+/* author */        if (!stopped.aborted && rule === 'incomplete' && evaluation?.missing) counts.evaluationMissing = evaluation.missing;
 /* denial */        if (!stopped.aborted) counts.evaluationRule = rule;
 /* denial */        outside('evaluation', 'script');
 /* denial */      }, digest, initiators);
 /* denial */      stopped.throwIfAborted();
 /* denial */    },
 /* denial */    async sealEvaluation() {
-/* denial */      evaluationDigests = await evaluation?.seal();
+/* denial */      evaluationDigests = await evaluation?.seal(stopped);
+/* author */      if (!stopped.aborted && evaluation?.delayed) counts.evaluationDelay = evaluation.delayed;
 /* denial */      stopped.throwIfAborted();
 /* denial */      if (evaluationDigests) counts.blockedEvaluation = evaluationDigests.length;
 /* denial */    },

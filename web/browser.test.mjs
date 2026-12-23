@@ -1431,3 +1431,21 @@ test('keyboard and Virtual explain script insertion without disclosing the file 
     assert.deepEqual(net.requests.splice(0), ['/', '/parent-marker.js', '/child-marker.js']);
   }
 });
+
+test('keyboard and Virtual explain a missing guest notification and keep the first action unconfirmed', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  net.body = '<header><nav><a href="/article">Exhibits</a></nav></header>' +
+    '<script>addEventListener("securitypolicyviolation",e=>e.stopImmediatePropagation(),true);try{eval("1")}catch{}</script>';
+  await input.fill(start);
+  await brief.fill('Go to Exhibits using the header navigation');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.deepEqual(net.requests, []);
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const stop = await read('Start a new journey');
+  assert.match(stop, /guest session notification was still missing[\s\S]*before your first action[\s\S]*First unconfirmed instruction[\s\S]*Exhibits/);
+  assert.doesNotMatch(stop, /evaluationMissing|evaluationRule|reportRefusal|scriptId|columnNumber|securitypolicyviolation/);
+  assert.deepEqual(net.requests, ['/']);
+});

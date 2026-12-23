@@ -46,6 +46,8 @@ If a [browser operation stops the visit](specs/guest-permissions.md#guest-operat
 
 When you start a new journey with a link in the header navigation, the guest can [check your route after up to two verified blocks](specs/guest-permissions.md#recovery-after-distinct-evaluation-refusals) while the first page opens. The code stays blocked. Two reports must come from different places in the code. A repeat, an unclear report or a third report stops the visit.
 
+Sometimes the browser reports a block before all its confirmations arrive. The guest can [wait briefly for those confirmations](specs/guest-permissions.md#matching-delayed-evaluation-reports) before your first action. If a confirmation is still missing, the message tells you which one. You can keep your original instructions. A later run checks the reports again in a fresh session.
+
 The guest still has to find your link in the header, open the right page and check every remaining step. Other features may be missing. You’ll see how many blocks the guest verified before you save. A separate run must verify the same blocks in order and check each step again. All earlier saved journeys keep their original limits.
 
 For a journey that starts by opening a top navigation menu and following a link under a named section, a11yQuest may [continue with the shopping bag request blocked](specs/guest-permissions.md#blocking-a-shopping-bag-request-during-menu-setup). The bag may be missing or out of date. The browser still has to see the menu open, find the requested link in the right section and verify the page it opens. A new run must block the same request and check each step for itself. Shopping bag actions remain blocked.

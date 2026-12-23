@@ -2696,7 +2696,7 @@ test('blocked evaluation recovery requires the named header, link and actual arr
   net.article = '<h1>Exhibits</h1>';
   net.body = afterDenial;
   const visit = await preview(headerLink);
-  assert.equal(visit.evaluationPolicy, 2);
+  assert.equal(visit.evaluationPolicy, 3);
   assert.deepEqual(net.requests, []);
   const result = await allow(visit);
   assert.equal(result.status, 'complete', JSON.stringify(result));
@@ -2826,6 +2826,112 @@ test('blocked evaluation recovery cannot excuse other stops, fabricated signals 
   assert.deepEqual((await app('home')).saved, []);
 });
 
+// Let the original Chromium command finish before injecting test timing.
+function atEvaluationCutoff(t, context, action, observe) {
+  const attach = context.newCDPSession.bind(context);
+  t.mock.method(context, 'newCDPSession', async target => {
+    const session = await attach(target);
+    observe?.(session);
+    const send = session.send.bind(session);
+    t.mock.method(session, 'send', async (method, ...args) => {
+      const reply = await send(method, ...args);
+      if (method === 'Page.removeScriptToEvaluateOnNewDocument') setImmediate(action);
+      return reply;
+    });
+    return session;
+  });
+}
+
+// Hold Chromium's real events at the test boundary. Release them on the
+// next turn after the cutoff, or omit them. Never manufacture evidence.
+test('blocked evaluation synchronization distinguishes delayed and missing reports in isolated guests', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const net = transport(t.mock);
+  for (const count of [1, 2]) for (const gap of ['event', 'signal', 'both']) for (const release of [true, false]) {
+    net.body = exhibits + setupScript(caughtEvaluation.repeat(count));
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const context = page.context();
+    const held = [];
+    function hold(target, name, matches) {
+      const emit = target.emit.bind(target);
+      t.mock.method(target, 'emit', (event, ...args) => {
+        if (event !== name || !matches(args[0])) return emit(event, ...args);
+        held.push(() => emit(event, ...args));
+        return true;
+      });
+    }
+    if (gap !== 'event') hold(page, 'console', m => m.text().startsWith('a11yQuest:blocked-evaluation'));
+    atEvaluationCutoff(t, context, () => {
+      if (release) held.forEach(emit => emit());
+    }, session => {
+      if (gap !== 'signal') hold(session, 'Runtime.bindingCalled', e => e.name === 'reportRefusal');
+    });
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    await guard.forHeader();
+    await page.goto(await guard.begin());
+    assert.equal(await page.title(), '');
+    if (release) {
+      await guard.sealEvaluation();
+      guard.confirm();
+      assert.equal(counts.evaluationDelay, gap);
+      assert.equal(counts.evaluationMissing, undefined);
+      assert.equal(counts.blockedEvaluation, count);
+      assert.equal(counts.blockedRequests, 0);
+    } else {
+      await assert.rejects(guard.sealEvaluation());
+      assert.throws(() => guard.confirm());
+      assert.equal(counts.evaluationRule, 'incomplete');
+      assert.equal(counts.evaluationMissing, gap);
+      assert.equal(counts.evaluationDelay, undefined);
+      assert.equal(counts.blockedEvaluation, undefined);
+      assert.equal(counts.blockedRequests, 1);
+    }
+    assert.equal(held.length, gap === 'both' ? 2 * count : count);
+    assert.deepEqual(net.requests.splice(0), ['/']);
+    await context.close();
+  }
+});
+
+test('blocked evaluation synchronization stops a new request or a pending delivery before the first action', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const net = transport(t.mock);
+  net.body = exhibits + setupScript('addEventListener("securitypolicyviolation",e=>e.stopImmediatePropagation(),true);' +
+    caughtEvaluation);
+  for (const pending of [false, true]) {
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const context = page.context();
+    const request = () => page.evaluate(() => {
+      const script = document.createElement('script');
+      script.src = '/other.js';
+      document.head.appendChild(script);
+    });
+    const held = Promise.withResolvers();
+    let deliver;
+    atEvaluationCutoff(t, context, () => pending ? deliver() : request().catch(() => {}));
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    await guard.forHeader();
+    await page.goto(await guard.begin());
+    if (pending) {
+      net.hold = (_, respond) => held.resolve(() => respond(Object.assign(Readable.from([Buffer.from('void 0')]), {
+        statusCode: 200, complete: true, headers: { 'content-type': 'text/javascript' },
+      })));
+      await request();
+      deliver = await held.promise;
+    }
+    await assert.rejects(guard.sealEvaluation());
+    assert.throws(() => guard.confirm());
+    assert.equal(counts.boundary, pending ? 'evaluationDelivery' : 'evaluationRequest');
+    assert.equal(counts.evaluationMissing, undefined);
+    assert.equal(counts.blockedRequests, 1);
+    assert.deepEqual(net.requests.splice(0), pending ? ['/', '/other.js'] : ['/']);
+    await context.close();
+  }
+});
+
 test('blocked evaluation recovery matches every ordered audit, event and guest signal before sealing', async () => {
   async function trial(sequence, expected, bytes = 'sample') {
     const session = new EventEmitter();
@@ -2835,8 +2941,15 @@ test('blocked evaluation recovery matches every ordered audit, event and guest s
     const proof = await blockedEvaluation(null, session, reject, expected, { verifiedPosition: () => verified });
     proof.policy('synthetic policy');
     proof.source(start, Buffer.from(bytes));
-    let result;
-    for (const item of sequence.split(' ')) {
+    const controller = new AbortController();
+    let result, settling;
+    async function deliver(item) {
+      if (item === 'wait') {
+        settling = proof.seal(controller.signal);
+        await Promise.resolve();
+        assert.equal(proof.waiting, true);
+      }
+      if (item === 'cancel') controller.abort();
       const column = Number(item.at(-1));
       if (item.startsWith('audit') || item === 'report') session.emit('Audits.issueAdded', { issue: { details: {
         contentSecurityPolicyIssueDetails: { violatedDirective: 'script-src', isReportOnly: item === 'report',
@@ -2850,7 +2963,14 @@ test('blocked evaluation recovery matches every ordered audit, event and guest s
         name: 'reportRefusal', payload: JSON.stringify([start, 2, column + 1]),
       });
     }
-    return result;
+    try {
+      for (const item of sequence.split(' ')) await deliver(item);
+      return settling ? await settling : result;
+    } finally {
+      controller.abort();
+      await settling?.catch(() => {});
+      assert.equal(proof.waiting, false);
+    }
   }
   const first = 'audit1 event1 signal1';
   const both = first + ' audit2 event2 signal2';
@@ -2860,6 +2980,18 @@ test('blocked evaluation recovery matches every ordered audit, event and guest s
   assert.notEqual(pair[0], pair[1]);
   assert.deepEqual(single, [pair[0]]);
   assert.deepEqual(await trial('audit1 signal1 event1 seal', single), single);
+  assert.deepEqual(await trial('audit1 signal1 wait event1', single), single);
+  assert.deepEqual(await trial('audit1 audit2 event1 wait signal1 signal2 event2', pair), pair);
+  await assert.rejects(trial('audit1 wait cancel'), { name: 'AbortError' });
+  await assert.rejects(trial('audit1 wait audit2 event1 signal1'), /late/);
+  await assert.rejects(trial('audit1 wait stale signal1 event1'), /source/);
+  await assert.rejects(trial('audit1 wait signal1'), /incomplete/);
+  for (const sequence of [
+    'audit1 wait otherGuest', 'audit1 wait signal2', 'audit1 wait event2',
+    'audit1 event1 wait event1', 'audit1 signal1 wait signal1',
+    'audit1 audit2 wait signal2 signal1', 'audit1 audit2 wait event2 event1',
+    'audit1 wait event1 signal1 event1', 'audit1 wait event1 signal1 signal1',
+  ]) await assert.rejects(trial(sequence), /refused/, sequence);
   assert.deepEqual(await trial('audit1 audit2 signal1 event1 event2 signal2 seal', pair), pair);
   assert.equal(await trial('seal'), undefined);
   for (const sequence of [
@@ -2889,7 +3021,8 @@ test('blocked evaluation recovery binds the original document and cannot be adde
       const { cwd } = await extract(t, app, await app('export', saved));
       const script = readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8');
       assert.equal(script.includes('reportRefusal'), first === afterDenial);
-      assert.doesNotMatch(script, /compareReports|evaluationReports/);
+      assert.equal(script.includes('async function synchronize('), first === afterDenial);
+      assert.doesNotMatch(script, /compareReports|evaluationReports|evaluationDelay|evaluationMissing|get delayed/);
       const files = extraPolicy ? { '/': { headers: { 'content-security-policy': extraPolicy } } } : {};
       simulateDocuments(cwd, body, net.article, false, {}, files);
       return replayExtraction(cwd);
@@ -2976,18 +3109,24 @@ test('blocked evaluation recovery requires the same ordered positions in fresh Z
   assert.equal(result.blockedEvaluation, 2);
   const saved = await app('approve', { token: result.approve });
   const { plan } = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  assert.equal(plan.evaluationPolicy, 3);
+  assert.throws(() => render({ ...plan, evaluationPolicy: 2 }));
+  assert.throws(() => render({ ...plan, evaluationDigests: undefined }));
   const [one, two] = plan.evaluationDigests;
   assert.notEqual(one, two);
   for (const invalid of [[], [one, one], [two, 'bad'], [one, two, 'f'.repeat(64)], null, [one, undefined]]) {
     assert.throws(() => render({ ...plan, evaluationDigests: invalid }));
   }
   assert.throws(() => render({ ...plan, evaluationDigest: one }));
-  for (const order of ['01', '10', '0', '02', '00', '012', '', 'policy']) {
+  for (const order of ['01', '10', '0', '02', '00', '012', '', 'policy', 'signal']) {
     const { cwd } = await extract(t, app, await app('export', saved));
     assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /verify both blocks in order/);
     // Keep the same two calls but change an unrelated site restriction.
     const files = order === 'policy' ? { ...net.scripts, '/': { headers: { 'content-security-policy': "object-src 'none'" } } } : net.scripts;
-    simulateDocuments(cwd, markup(order === 'policy' ? '01' : order), net.article, false, {}, files);
+    const first = order === 'signal'
+      ? setupScript('addEventListener("securitypolicyviolation",e=>e.stopImmediatePropagation(),true)') + markup('01')
+      : markup(order === 'policy' ? '01' : order);
+    simulateDocuments(cwd, first, net.article, false, {}, files);
     if (order === '01') assert.equal((await replayExtraction(cwd)).unassisted.outcome, 'completed');
     else await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / }, order);
   }

@@ -74,7 +74,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     // A later page or an unrelated action cannot establish the effect of
     // missing data on this page. Never infer filtering from selection alone.
     if (interactive && !revision && route.actions.length === 1 && only.requireFilter) mode.xhrPolicy = 1;
-    if (interactive && !revision && only?.kind === 'link' && only.navigation?.area === 'header') mode.evaluationPolicy = 2;
+    if (interactive && !revision && only?.kind === 'link' && only.navigation?.area === 'header') mode.evaluationPolicy = 3;
     const menu = interactive && !revision && menuRequest(route.actions);
     if (menu) mode.xhrPolicy = 3;
     if (menu && ['focus', 'hover'].includes(only.kind)) mode.menuWait = 1;
@@ -130,9 +130,10 @@ export function exploration(root, { address, open, environment, simulateCart, in
       controller.abort();
       try { await browser?.close(); } catch { reason ??= 'unavailable'; }
       const interrupted = Boolean(reason);
+      const { evaluationDelay, ...recorded } = counts;
       const result = { id, ...mode, status: interrupted ? 'interrupted' : 'complete', environment, url,
         tasks: route.tasks, forbid: route.forbid, stop: route.stop, answers, confirmed: steps,
-        commands, browserMs, ...counts, uncertain };
+        commands, browserMs, ...recorded, uncertain };
       if (interactive && context.initial) result.landing = context.initial.url;
       if (interrupted) {
         result.reason = reason;
@@ -168,6 +169,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
         delete result.candidate;
       }
       // Explain this visit without turning its counts into replay requirements.
+      if (evaluationDelay) result.evaluationDelay = evaluationDelay;
       if (Object.keys(filterCounts).length) result.filterCounts = filterCounts;
       last = result;
       session = undefined;

@@ -20,6 +20,37 @@ export async function blockedEvaluation(page, session, reject, expected, observe
   const sources = new Map();
   const audits = [];
   let policyDigest, events = 0, signals = 0, sealed = false;
+  let waiting;
+/* author */  let delayed;
+  function missing() {
+    if (events < audits.length) return signals < audits.length ? 'both' : 'event';
+    if (signals < audits.length) return 'signal';
+  }
+  function matched() {
+    if (waiting && !missing()) waiting.resolve(true);
+  }
+  // Freeze the verified audits at the original cutoff. Only their outstanding
+  // events and signals may catch up. The journey deadline can end this sooner.
+  async function synchronize(stopped) {
+/* author */    const gap = missing();
+    stopped?.throwIfAborted();
+    const limit = 100;
+    const pending = Promise.withResolvers();
+    const expire = () => pending.resolve(false);
+    waiting = { until: performance.now() + limit, resolve: pending.resolve };
+    const timer = setTimeout(expire, limit);
+    stopped?.addEventListener('abort', expire, { once: true });
+    try {
+      const complete = await pending.promise;
+      stopped?.throwIfAborted();
+/* author */      if (complete) delayed = gap;
+      return complete;
+    } finally {
+      waiting = undefined;
+      clearTimeout(timer);
+      stopped?.removeEventListener('abort', expire);
+    }
+  }
   function location(url, line, column) {
     const bytes = sources.get(url);
     if (!policyDigest || !bytes || !Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(column) || column < 1) return;
@@ -37,7 +68,7 @@ export async function blockedEvaluation(page, session, reject, expected, observe
     session.on('Audits.issueAdded', ({ issue }) => {
       const detail = issue.details.contentSecurityPolicyIssueDetails;
       if (!detail || ['img-src', 'font-src', 'media-src', 'style-src-attr'].includes(detail.violatedDirective)) return;
-      if (sealed && detail.contentSecurityPolicyViolationType !== 'kEvalViolation') return;
+      if (sealed && !waiting && detail.contentSecurityPolicyViolationType !== 'kEvalViolation') return;
       if (sealed) return reject('late');
       if (detail.isReportOnly !== false || detail.contentSecurityPolicyViolationType !== 'kEvalViolation' ||
           detail.violatedDirective !== 'script-src') return reject('conflict');
@@ -56,16 +87,22 @@ export async function blockedEvaluation(page, session, reject, expected, observe
     await session.send('Runtime.addBinding', { name: 'reportRefusal', executionContextName: worldName });
     session.on('Runtime.bindingCalled', ({ name, payload }) => {
       if (name !== 'reportRefusal') return;
-      if (sealed || !audits[events]) return reject('unmatched');
+      if (sealed && !waiting) return reject('late');
+      if (waiting && performance.now() >= waiting.until) return reject('incomplete');
+      if (!audits[events]) return reject('unmatched');
       let point;
       try { point = JSON.parse(payload); } catch { return reject('unmatched'); }
       if (!Array.isArray(point) || point.length !== 3 || location(...point) !== audits[events].digest) return reject('unmatched');
       events++;
+      matched();
     });
     const { identifier } = await session.send('Page.addScriptToEvaluateOnNewDocument', {
       worldName, source: '(' + observeRefusal.toString() + ')()',
     });
     return {
+      get waiting() { return Boolean(waiting); },
+/* author */      get missing() { return missing(); },
+/* author */      get delayed() { return delayed; },
       policy(value) {
         if (sealed) return;
         if (policyDigest || typeof value !== 'string' || !value) return reject('conflict');
@@ -78,22 +115,33 @@ export async function blockedEvaluation(page, session, reject, expected, observe
         if (replay) observer?.delivering(url, body);
       },
       reported(message, key) {
-        if (sealed || !audits[signals] || message !== 'a11yQuest:blocked-evaluation ' + key + ' ' + (signals + 1)) {
+        if (sealed && !waiting) return reject('late');
+        if (waiting && performance.now() >= waiting.until) return reject('incomplete');
+        if (!audits[signals] || message !== 'a11yQuest:blocked-evaluation ' + key + ' ' + (signals + 1)) {
           return reject('unmatched');
         }
         signals++;
+        matched();
       },
-      async seal() {
+      async seal(stopped) {
         await session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+        if (sealed) return reject('late');
         sealed = true;
-        sources.clear();
-        // Later conflicting deliveries can invalidate an initially valid source.
-        if (audits.some(({ point }, i) => !observer.verifiedPosition(i, point))) return reject('source');
-        if (replay) observer?.clear();
-        if (audits.length !== events || events !== signals || (expected && expected.length !== events)) return reject('incomplete');
-        const digests = audits.map(a => a.digest);
-        audits.length = 0;
-        if (digests.length) return digests;
+        try {
+          // A missing replay audit cannot be supplied by a later attempt.
+          if (expected && expected.length !== audits.length) return reject('incomplete');
+          const verified = () => audits.every(({ point }, i) => observer.verifiedPosition(i, point));
+          if (!verified()) return reject('source');
+          if (missing()) {
+            if (!await synchronize(stopped) || missing()) return reject('incomplete');
+            if (!verified()) return reject('source');
+          }
+          if (audits.length) return audits.map(a => a.digest);
+        } finally {
+          sources.clear();
+          audits.length = 0;
+          if (replay) observer?.clear();
+        }
       },
     };
   } catch {
