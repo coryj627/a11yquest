@@ -33,7 +33,7 @@ export function transport(mock) {
     req.end = () => {
       state.requests.push(options.path);
       state.onRequest?.();
-      if (state.hold) return state.hold();
+      if (state.hold) return state.hold(req, respond);
       const css = state.styles?.[options.path];
       const script = state.scripts?.[options.path];
       const document = options.path === '/article' ? state.article ?? '<h1>Article</h1>' : state.body;

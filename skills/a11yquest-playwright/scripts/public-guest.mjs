@@ -75,7 +75,7 @@ async function destination(hostname) {
 
 // One connection, no ambient proxy, cookies, authorization, redirect or retry.
 // Pin the socket to a checked literal while retaining the DNS name for TLS.
-async function documentBytes(url, address, signal, counts, readResponse) {
+async function documentBytes(url, address, signal, counts, readResponse, styleProgress) {
   const response = await new Promise((resolve, reject) => {
     const req = https.request({
       hostname: address, port: 443, servername: url.hostname, rejectUnauthorized: true,
@@ -88,6 +88,15 @@ async function documentBytes(url, address, signal, counts, readResponse) {
         req.destroy(unavailable());
         return;
       }
+/* author */      if (styleProgress) {
+/* author */        // A local write can finish without a reply. It cannot prove server receipt.
+/* author */        styleProgress.stage = 'dispatch';
+/* author */        const sent = () => {
+/* author */          if (styleProgress.stage === 'dispatch') styleProgress.stage = 'waiting';
+/* author */        };
+/* author */        req.once('finish', sent);
+/* author */        req.once('error', () => req.off('finish', sent));
+/* author */      }
       counts.requests++;
       req.end();
     }));

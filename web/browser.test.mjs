@@ -1159,6 +1159,47 @@ test('keyboard and Virtual review the dialog action limit, a stop and the verifi
   assert.deepEqual(net.requests, ['/', '/']);
 });
 
+test('keyboard and Virtual distinguish stylesheet stages before and after a local write', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  const path = '/hidden-marker.css';
+  net.body = '<link rel="stylesheet" href="' + path + '"><a href="/article">Read article</a>';
+  await input.fill(start);
+  await brief.fill('Follow Read article');
+  for (const [stage, pattern] of [
+    ['lookup', /look up or verify the site address[\s\S]*did not send this stylesheet request/],
+    ['connection', /establish a verified connection[\s\S]*did not send this stylesheet request/],
+    ['dispatch', /tried to send the stylesheet request[\s\S]*could not confirm how much was sent/],
+    ['waiting', /finished sending the stylesheet request[\s\S]*could not confirm that the site received it/],
+  ]) {
+    net.onLookup = net.hold = undefined;
+    net.authorized = true;
+    net.onRequest = () => {
+      if (net.requests.at(-1) === '/') {
+        if (stage === 'lookup') net.onLookup = () => { throw new Error('private-marker'); };
+        if (stage === 'connection') net.authorized = false;
+      } else net.hold = req => {
+        if (stage === 'waiting') req.emit('finish');
+        req.emit('error', new Error('private-marker'));
+      };
+    };
+    if (stage !== 'lookup') await press('Edit brief');
+    await press('Review new site');
+    await heading('Allow this guest journey?');
+    assert.deepEqual(net.requests, []);
+    await press('Allow guest journey');
+    await heading('Exploration stopped');
+    const message = await read('Start a new journey');
+    assert.match(message, /stopped while loading a stylesheet/);
+    assert.match(message, pattern);
+    assert.match(message, /Earlier requests may have reached the site[\s\S]*First unconfirmed instruction[\s\S]*Read article/);
+    assert.doesNotMatch(message, /hidden-marker|private-marker|stylesheetStage|outside this guest journey|A request may have been sent/);
+    const attempted = stage === 'dispatch' || stage === 'waiting';
+    if (attempted) assert.doesNotMatch(message, /did not send/);
+    assert.deepEqual(net.requests.splice(0), attempted ? ['/', path] : ['/']);
+  }
+});
+
 test('keyboard and Virtual explain a blocked guest response without exposing response data', async t => {
   const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
   const read = await reader(page);

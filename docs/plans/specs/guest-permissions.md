@@ -81,6 +81,35 @@ A nonempty `Content-Disposition` stops the guest except for [verified stylesheet
 - After an interrupted guest writes temporary storage, verify a new guest starts empty and can save the controlled journey. The ZIP must independently verify the full route and reject a refused status, redirect, newly introduced inline disposition or changed media type. Diagnostics remain outside the handoff, script, ZIP and run result.
 - Compare earlier runner bytes and reopen previous approvals. Retain both the original interruption and the separate diagnostic visit.
 
+### Stylesheet request stages
+
+[#201](https://github.com/coryj627/a11yquest/issues/201) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) · [Pinned connection](../../../skills/a11yquest-playwright/scripts/public-guest.mjs)
+
+**Decision.** Explain where an interactive guest stopped loading a stylesheet when no more specific cause is available. Keep the first unconfirmed instruction and the existing stop. Never infer the cause from elapsed time, request counts or another resource. In the [earlier comparison](../unfamiliar-site-sessions.md#script-loading-operation-retest), three different failures produced the same totals.
+
+**Evidence.** Chromium stays offline. Playwright observes the browser request, while the host checks the address, makes the pinned connection and verifies the response. Track the stage within that single route. Only the first unverified stylesheet failure copies a fixed `stylesheetStage` value into the private visit result. Preserve the existing [path](#request-path-diagnostics), [response](#guest-response-diagnostics), [incomplete response](#guest-operation-diagnostics) and file restrictions. Cancellation and later failures cannot replace the first reason.
+
+| Stage | Evidence available when the route stopped |
+| --- | --- |
+| `declaration` | A check against the original page failed before a stylesheet request could be sent. |
+| `lookup` | The host could not finish looking up or validating the site address. This stylesheet request was unsent. |
+| `connection` | The host could not establish the verified connection required before it can send this request. |
+| `dispatch` | The host attempted the write. There is no confirmation that it finished. |
+| `waiting` | Node reported the request’s local `finish` event before the failure. This cannot establish server receipt. Ignore a late finish after an error. |
+| `reading` | A reply arrived, but the host could not finish reading it. |
+| `verification` | A complete response reached the host, but the stylesheet check did not finish. |
+| `delivery` | The checks passed. Playwright could not confirm delivery to Chromium. The effect on the page remains unknown. |
+| `unknown` | No supported stage can be established. Leave dispatch uncertain. |
+
+The description applies to the affected file only. Earlier requests may have reached the site. Keep addresses, file names, browser data and raw exceptions out of the diagnostic. Preserve the single-use decision, request and time limits, fresh storage, evaluation block and all action checks. No extra requests, waits, retries, site rules or execution permissions. The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) omits the authoring observations. A separate ZIP run must still verify the files, controls and outcome in a fresh guest.
+
+**Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='stylesheet stages|guest response diagnostics|cancelling a pending versioned|blocked guest response' web/interactive.test.mjs web/browser.test.mjs`.
+
+- [Controlled guests](../../../web/interactive.test.mjs) distinguished preflight and response checks, lookup, connection, interrupted and completed local writes, stream failure, browser delivery and an unknown stage. Check both ordinary and versioned stylesheets. Overlapping failures preserved the first request’s stage. A script failure and cancellation carried no stylesheet stage.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) checked focus and the unsent, uncertain and locally completed write messages at 320 CSS pixels. An unverified load alone gives no evidence of a site action outside the journey.
+- A later clean visit and independent ZIP carried no failed stage. Earlier approved runners retained identical bytes. Separate lookup, connection and browser delivery failures reproduced the earlier counts with distinct stages.
+- In the [unchanged public visit](../unfamiliar-site-sessions.md#stylesheet-stage-retest), the earlier stylesheet failure did not recur. Its cause remains unknown. The first stop instead identified an [element insertion call](#script-loading-operations). [#203](https://github.com/coryj627/a11yquest/issues/203) tracks the remaining question about that request.
+
 ### Guest operation diagnostics
 
 [Issue #187](https://github.com/coryj627/a11yquest/issues/187) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs) · [Chromium evidence](../../../skills/a11yquest-playwright/scripts/operation-diagnostic.mjs)
@@ -619,7 +648,7 @@ These descriptions identify syntax. They cannot establish the runtime contents o
 - [Twenty-five isolated cases](../../../web/script-media.test.mjs) classified 18 locations and left seven unknown. Every case stopped once. Chromium received only the initial page and requesting script. The separate 16 direct import refusals still withheld the file.
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguished a page insertion call from an uncertain location on the next attempt. The first instruction remained unconfirmed. A later verified attempt could be saved without retaining the explanation.
 - ZIPs from before this change reopened and ran with their original checks, including direct imports with and without two verified evaluation refusals. Replacing the approved import with an insertion stopped both replays.
-- The [unchanged public visit](../unfamiliar-site-sessions.md#script-loading-operation-retest) stopped on a stylesheet. The earlier script operation remains unknown. [#201](https://github.com/coryj627/a11yquest/issues/201) tracks the missing evidence for the first failure.
+- The [unchanged public visit](../unfamiliar-site-sessions.md#script-loading-operation-retest) stopped on a stylesheet. The earlier script operation remains unknown. The [subsequent visit](../unfamiliar-site-sessions.md#stylesheet-stage-retest) under [#201](https://github.com/coryj627/a11yquest/issues/201) identified an `appendChild` call. It cannot establish which operation ran on the earlier visit.
 
 ### Script source diagnostics
 

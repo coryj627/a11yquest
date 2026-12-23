@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { blockedEvaluation } from '../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs';
@@ -526,6 +527,7 @@ test('cancelling a pending versioned stylesheet consumes the visit without any c
   stop.abort();
   const result = await active;
   assert.equal(result.reason, 'cancelled');
+  assert.equal(result.stylesheetStage, undefined);
   assert.equal(result.commands, 1);
   await assert.rejects(allow(grant));
   assert.deepEqual(net.requests, ['/', cssPath]);
@@ -2105,6 +2107,7 @@ test('guest response diagnostics report only the first failed rule and resource 
     assert.equal(result.boundary, responseRule === 'redirectTarget' ? 'redirect' : 'response');
     assert.equal(result.resource, resource, responseRule);
     assert.equal(result.responseRule, responseRule);
+    assert.equal(result.stylesheetStage, undefined);
     assert.equal(result.blockedRequests, 1);
     assert.equal(result.commands, 1);
     assert.equal(result.uncertain, true);
@@ -2134,7 +2137,14 @@ test('guest response diagnostics stay in the failed visit and out of the next gu
   assert.equal(stopped.resource, 'stylesheet');
   assert.deepEqual(net.requests.splice(0), ['/', '/test.css']);
   net.scripts = { '/test.css': style };
+  net.onRequest = () => { if (net.requests.at(-1) === '/') net.authorized = false; };
+  const connection = await explore(label);
+  assert.equal(connection.stylesheetStage, 'connection');
+  assert.deepEqual(net.requests.splice(0), ['/']);
+  net.onRequest = undefined;
+  net.authorized = true;
   const result = await explore(label);
+  assert.equal(result.stylesheetStage, undefined);
   assert.equal(result.status, 'complete', result.reason);
   assert.deepEqual(net.requests, ['/', '/test.css', '/article']);
   assert.equal(result.responseRule, undefined);
@@ -2143,7 +2153,7 @@ test('guest response diagnostics stay in the failed visit and out of the next gu
   const fresh = workspace(root);
   t.after(fresh.close);
   assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
-  const absent = /diagnoseResponse|responseRule|response-diagnostic|inlineDisposition/;
+  const absent = /diagnoseResponse|responseRule|response-diagnostic|inlineDisposition|styleProgress|stylesheetStage/;
   assert.doesNotMatch(JSON.stringify(fresh.handoff(saved.key)), absent);
   async function replay(response) {
     const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));
@@ -2171,6 +2181,112 @@ function inlineFile(disposition = 'inline', body = showMap, type = 'text/css') {
   return { body, headers: { 'content-type': type, 'content-disposition': disposition },
     fields: { 'content-type': [type], 'content-disposition': [disposition] } };
 }
+
+test('stylesheet stages distinguish lookup, connection, local write and response failures without retry', async t => {
+  const { net, root, app, preview, allow } = setup(t);
+  const failure = () => new Error('private-marker');
+  for (const stage of ['lookup', 'connection', 'dispatch', 'waiting', 'reading']) {
+    const path = stage === 'waiting' ? cssPath : plainStyle;
+    Object.assign(net, { body: (path === cssPath ? stylesheet : plainLink) + map,
+      authorized: true, onLookup: undefined, hold: undefined });
+    net.onRequest = () => {
+      if (net.requests.at(-1) === '/') {
+        if (stage === 'lookup') net.onLookup = () => { throw failure(); };
+        if (stage === 'connection') net.authorized = false;
+        return;
+      }
+      net.hold = (req, respond) => {
+        if (stage === 'reading') {
+          const stream = Readable.from((async function* () { yield Buffer.from('a'); throw failure(); })());
+          return respond(Object.assign(stream, { statusCode: 200, headers: { 'content-type': 'text/css' } }));
+        }
+        if (stage === 'waiting') req.emit('finish');
+        req.emit('error', failure());
+        req.emit('finish'); // Too late to turn a failed dispatch into a completed local write.
+      };
+    };
+    const grant = await preview(checkMap);
+    const result = await allow(grant);
+    assert.equal(result.reason, 'boundary', stage);
+    assert.equal(result.boundary, 'unverified', stage);
+    assert.equal(result.resource, 'stylesheet');
+    assert.equal(result.stylesheetStage, stage);
+    assert.equal(result.blockedRequests, 1);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(result.stoppedAt.line, 1);
+    assert.equal(result.approve, undefined);
+    assert.doesNotMatch(JSON.stringify(result), /private-marker|layout\.css|trail-map|2\.14\.7/);
+    await assert.rejects(allow(grant));
+    const sent = !['lookup', 'connection'].includes(stage);
+    assert.equal(result.requests, sent ? 2 : 1);
+    assert.deepEqual(net.requests.splice(0), sent ? ['/', path] : ['/']);
+  }
+  assert.deepEqual((await app('home')).saved, []);
+  for (const name of readdirSync(root, { recursive: true }).filter(f => f.endsWith('.json'))) {
+    assert.doesNotMatch(readFileSync(join(root, name), 'utf8'), /private-marker|layout\.css|trail-map|2\.14\.7/);
+  }
+});
+
+test('stylesheet stages distinguish verification from browser delivery for ordinary and versioned files', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const [stage, path] of [['declaration', cssPath], ['verification', plainStyle],
+    ['delivery', plainStyle], ['delivery', cssPath],
+    ['unknown', plainStyle], [undefined, '/private-marker.js']]) {
+    const js = path.endsWith('.js');
+    net.body = (js ? '<script src="' + path + '"></script>' : path === cssPath ? stylesheet : plainLink) + map;
+    net.scripts = { [path]: js ? { body: '', headers: { 'content-type': 'text/javascript' } } : inlineFile() };
+    const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const context = page.context();
+    const fail = () => { throw new Error('private-marker'); };
+    const parser = ['declaration', 'verification'].includes(stage) && t.mock.method(browser, 'newPage', fail);
+    const register = context.route.bind(context);
+    t.mock.method(context, 'route', (pattern, handler) => register(pattern, route => {
+      if (route.request().resourceType() !== 'document') {
+        if (stage === 'unknown') t.mock.method(route.request(), 'frame', fail);
+        else if (stage === 'delivery' || js) t.mock.method(route, 'fulfill', fail);
+      }
+      return handler(route);
+    }));
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    const closed = page.waitForEvent('close', { timeout: 5000 });
+    await page.goto(await guard.begin()).catch(() => {});
+    await closed;
+    if (parser) parser.mock.restore();
+    assert.throws(() => guard.confirm());
+    assert.equal(counts.boundary, 'unverified', stage);
+    assert.equal(counts.resource, js ? 'script' : 'stylesheet');
+    assert.equal(counts.stylesheetStage, stage);
+    assert.equal(counts.inlineStyles, stage === 'delivery' ? 1 : undefined);
+    assert.equal(counts.blockedRequests, 1);
+    assert.deepEqual(net.requests.splice(0), ['unknown', 'declaration'].includes(stage) ? ['/'] : ['/', path]);
+    assert.doesNotMatch(JSON.stringify(counts), /private-marker|layout\.css|trail-map|2\.14\.7/);
+  }
+});
+
+test('stylesheet stages stay with the first failed request when two sheets overlap', async t => {
+  const { net, explore } = setup(t);
+  net.body = plainLink + '<link rel="stylesheet" href="/other.css">' + map;
+  const pending = [];
+  net.onRequest = () => {
+    if (net.requests.at(-1) === '/') return;
+    net.hold = req => {
+      pending.push(req);
+      if (pending.length === 2) {
+        req.emit('finish');
+        pending[0].emit('error', new Error('first'));
+      }
+    };
+  };
+  const result = await explore(checkMap);
+  assert.equal(pending.length, 2);
+  assert.equal(result.stylesheetStage, 'dispatch');
+  assert.equal(result.blockedRequests, 1);
+  assert.equal(result.requests, 3);
+  assert.deepEqual(result.confirmed, []);
+});
 
 test('inline stylesheet needs a declared address, unique fields and the existing response checks', async t => {
   const { net, explore } = setup(t);

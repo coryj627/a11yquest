@@ -787,10 +787,11 @@ function explore(draft, interpretation) {
         ? 'Check the actions and results from this visit. Approval saves this plan and its evidence privately on this computer. Running it is a separate choice.'
         : 'This review is unavailable. Start a new review to verify the plan before saving.', 'lead'));
     } else {
+      const failedStyle = state.reason === 'boundary' && state.boundary === 'unverified' && state.resource === 'stylesheet';
       const ambiguity = state.alternatives?.length > 1 ? 'Several headings match your stopping point.'
         : 'We could not tell which result followed this action. Check the page before trying again.';
-      work.append(el('p', state.reason === 'ambiguousOutcome' ? ambiguity
-        : explanation[state.reason] || 'We could not verify this visit.'),
+      work.append(el('p', failedStyle ? 'The browser stopped while loading a stylesheet. No further steps ran.'
+        : state.reason === 'ambiguousOutcome' ? ambiguity : explanation[state.reason] || 'We could not verify this visit.'),
         el('p', 'This plan is incomplete. No journey was saved.'));
       if (state.reason === 'filterUnconfirmed' && state.filterCounts?.[state.stoppedAt.path]) {
         work.append(filterSummary(state.filterCounts[state.stoppedAt.path]));
@@ -883,7 +884,19 @@ function explore(draft, interpretation) {
           publicAddress: 'The address failed the checks for a public address. It may contain private information.',
           exactAddress: 'The browser could not match the full address exactly to the one it checked.',
         }[state.pathRule];
-        if (pathReason && background) {
+        if (failedStyle) {
+          const stage = {
+            declaration: 'The browser could not finish checking the stylesheet against the original page. It did not send this stylesheet request.',
+            lookup: 'The browser could not look up or verify the site address. It did not send this stylesheet request.',
+            connection: 'The browser could not establish a verified connection. It did not send this stylesheet request.',
+            dispatch: 'The browser tried to send the stylesheet request. It could not confirm how much was sent.',
+            waiting: 'This computer finished sending the stylesheet request. The browser could not confirm that the site received it.',
+            reading: 'The browser received a response but could not finish reading the stylesheet.',
+            verification: 'The browser read the stylesheet but could not finish checking it.',
+            delivery: 'The stylesheet passed the checks, but a11yQuest could not confirm delivery to the browser.',
+          }[state.stylesheetStage];
+          work.append(el('p', stage || 'The browser could not tell where the stylesheet request stopped or whether it was sent.'));
+        } else if (pathReason && background) {
           work.append(el('p', 'The browser blocked a background request before sending it. ' + pathReason));
         } else if (state.resource === 'xhr') {
           work.append(el('p', 'The browser blocked a request for more data. It could not verify that the page would work without it.'));
@@ -941,7 +954,7 @@ function explore(draft, interpretation) {
       }
       if (state.uncertain) work.append(el('p', state.responseRule || state.scriptSourceRule
         ? 'The browser sent the request and stopped before using the response. Check what happened before trying again.'
-        : background
+        : background || failedStyle
         ? 'Earlier requests may have reached the site. Their effects are uncertain. Check before trying again.'
         : 'A request may have been sent. Its effect is uncertain. Check before trying again.'));
       if (state.lastView) {
