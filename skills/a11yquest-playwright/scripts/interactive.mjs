@@ -69,6 +69,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* author */    counts.scriptSourceRule = rule;
 /* author */    if (['missing', 'ineligible', 'preload', 'addressSpelling'].includes(rule)) {
 /* author */      counts.scriptInitiator = initiators?.explain(url) ?? 'unknown';
+/* author */      if (rule === 'missing') counts.importOperation ??= 'unknown';
 /* author */    }
 /* author */  };
 /* inline */  const css = styleResponses(requireScope, counts, styles);
@@ -157,7 +158,14 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 /* dependency */  page.once('close', () => initiators?.clear());
 /* dependency */  styles.directImport = (doc, input) => {
 /* dependency */    const proof = directImport(doc, input, initiators?.importCaller(doc, input));
-/* author */    if (!stopped.aborted && proof.rule && proof.rule !== 'caller') counts.importRule = proof.rule;
+/* author */    const explain = doc.explainImport;
+/* author */    delete doc.explainImport;
+/* author */    if (!stopped.aborted && proof.rule && proof.rule !== 'caller') {
+/* author */      counts.importRule = proof.rule;
+/* author */      if (proof.rule === 'position' || proof.rule === 'computed') {
+/* author */        try { counts.importOperation = explain(); } catch { counts.importOperation = 'unknown'; }
+/* author */      }
+/* author */    }
 /* dependency */    return proof.digest;
 /* dependency */  };
 

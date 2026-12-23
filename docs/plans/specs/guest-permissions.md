@@ -586,12 +586,40 @@ The first privacy check with titles in headings found them in private observatio
 5. Bind the original document address and bytes, parent address and bytes, call location and child address to the existing digest of the child type, disposition and bytes. Keep raw code, file addresses and positions out of the receipt and ZIP. Only a count reaches the reader handoff. A failed check can explain the reason with a fixed category.
 6. A separately authorized run creates a fresh guest. A ZIP containing this rule repeats the browser observations, syntax and address checks, and verifies the recorded digests before delivery. Require the same set of scripts and independently confirm each action and arrival. Script errors, active restrictions and [blocked evaluation checks](#recovery-after-distinct-evaluation-refusals) still apply. Earlier approvals retain their original runner and scope.
 
-**Limits.** In the controlled comparison a DOM insertion and a dynamic import could show the same caller. Checking the exact expression separated the supported literal case. A static module import could arrive before Chromium identified the parent’s parsed bytes. Some expressions reported a different position, including the variable in a computed import. Those positions cannot authorize the response. In a separate probe, a parent without an inline disposition first triggered the offline document check when the child arrived. Page confirmation overtook that check and the guest withheld the response. The guest does not extend the visit to recover late evidence. The [unchanged public retest](../unfamiliar-site-sessions.md#direct-import-retest) reached a verified caller without a matching supported location. [#199](https://github.com/coryj627/a11yquest/issues/199) tracks the diagnostic question.
+**Limits.** In the controlled comparison a DOM insertion and a dynamic import could show the same caller. Checking the exact expression separated the supported literal case. A static module import could arrive before Chromium identified the parent’s parsed bytes. Some expressions reported a different position, including the variable in a computed import. Those positions cannot authorize the response. In a separate probe, a parent without an inline disposition first triggered the offline document check when the child arrived. Page confirmation overtook that check and the guest withheld the response. The guest does not extend the visit to recover late evidence. The [unchanged public retest](../unfamiliar-site-sessions.md#direct-import-retest) reached a verified caller without a matching supported location. [#199](https://github.com/coryj627/a11yquest/issues/199) covers [identifying the operation](#script-loading-operations) in such cases.
 
 **Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='direct import|inline script|script initiator|script source diagnostics|blocked evaluation recovery keeps one grant' web/script-media.test.mjs web/interactive.test.mjs web/browser.test.mjs`.
 
 - [Controlled guests and independent ZIPs](../../../web/script-media.test.mjs) started with empty storage and cookies. A checkbox revealed by the imported script worked. Twelve changed or missing document, script, relationship or action cases stopped on replay. In 16 unsupported cases the host requested the file but Chromium received only the document and parent. Separate checks covered duplicate requests, stale evidence, a second child and a child requesting a further file.
 - A header journey verified the import, two distinct evaluation refusals, the requested link and arrival independently. A changed destination stopped replay. [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) checked the single guest decision, review, saved result and separate run. Older runner comparisons and reopened approvals preserved the earlier checks.
+
+### Script loading operations
+
+[#199](https://github.com/coryj627/a11yquest/issues/199) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Operation check](../../../skills/a11yquest-playwright/scripts/script-loading-operation.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
+
+**Decision.** When [the direct import check](#direct-script-imports) refuses a script, explain the operation at the verified location if exactly one supported expression matches. Keep the stop. The request has already been sent. The response cannot reach Chromium. No explanation may authorize a file, action, retry or recovery.
+
+**Evidence.** The [request observer](#script-request-initiators) identifies the caller. Its stack can look alike for a dynamic import and an element insertion. Chromium can point at a method name, a variable, an assignment operator or a surrounding statement. Searching the line for an import would also find unrelated instructions, comments and strings.
+
+Use the syntax tree already parsed for the direct import check. Inspect it only for a refusal involving a computed argument or an unmatched position. Match the exact line and column within that verified parent. Never look for the nearest expression. Neither the live page nor an additional request supplies evidence.
+
+| Verified location | What the explanation can say |
+| --- | --- |
+| Method name on a direct reference to the document head, body or root | Identify `appendChild`, `append`, `prepend`, `insertBefore`, `replaceChild` or `replaceChildren`. |
+| Assignment operator for a simple `.src` write, or a call to `setAttribute` with a literal `src` name | The code sets a file address. |
+| Method name in `document.write` | The code calls the page writer. |
+| A return statement or `Promise.resolve` containing a single literal import resolving to the requested address | The position identifies the surrounding statement or call. The import still lacks the required location. |
+| An import with a nonliteral argument, its argument or a direct member read in that argument | The code uses an expression for the address. |
+| Missing, conflicting or unsupported evidence | Keep the operation unknown. Examples include aliases, indirect method calls, conditional branches and a renamed source. |
+
+These descriptions identify syntax. They cannot establish the runtime contents of an element, the identity of a method implementation or the necessity of a file. A failed explanation leaves the refusal in force. Release the reference to the parsed source immediately. The failed visit retains only a fixed operation category alongside the existing reasons. No source, file address, browser identifier or location is recorded. The explanation stays out of approvals, handoffs and generated ZIPs. Fresh guests retain the same one-use authorization, request and time limits, evaluation block, isolation, file verification and action checks.
+
+**Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='script loading operation|direct import|inline script|script initiator|script source diagnostics|blocked evaluation recovery keeps one grant' web/script-media.test.mjs web/interactive.test.mjs web/browser.test.mjs`.
+
+- [Twenty-five isolated cases](../../../web/script-media.test.mjs) classified 18 locations and left seven unknown. Every case stopped once. Chromium received only the initial page and requesting script. The separate 16 direct import refusals still withheld the file.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguished a page insertion call from an uncertain location on the next attempt. The first instruction remained unconfirmed. A later verified attempt could be saved without retaining the explanation.
+- ZIPs from before this change reopened and ran with their original checks, including direct imports with and without two verified evaluation refusals. Replacing the approved import with an insertion stopped both replays.
+- The [unchanged public visit](../unfamiliar-site-sessions.md#script-loading-operation-retest) stopped on a stylesheet. The earlier script operation remains unknown. [#201](https://github.com/coryj627/a11yquest/issues/201) tracks the missing evidence for the first failure.
 
 ### Script source diagnostics
 

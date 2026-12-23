@@ -684,6 +684,7 @@ test('script initiator remains unknown without browser evidence, and never repla
   assert.equal(counts.boundary, 'scriptSource');
   assert.equal(counts.scriptSourceRule, 'missing');
   assert.equal(counts.scriptInitiator, 'unknown');
+  assert.equal(counts.importOperation, 'unknown');
   assert.deepEqual(net.requests, ['/', asset]);
 });
 
@@ -717,12 +718,12 @@ test('direct import needs a verified parent, literal position and the requested 
   assert.equal(record.plan.directImports, 1);
   assert.throws(() => render({ ...record.plan, directImports: 2 }));
   assert.throws(() => render({ ...record.plan, directImports: undefined }));
-  const privateFields = /swallow\.js|parent\.js|synthetic-marker|columnNumber|filename=/;
+  const privateFields = /swallow\.js|parent\.js|synthetic-marker|columnNumber|filename=|importOperation|scriptLoadingOperation|explainImport/;
   assert.doesNotMatch(JSON.stringify([result, record, fresh.handoff(saved.key)]), privateFields);
   async function replay(html = importPage, scripts = net.scripts) {
     const { cwd } = await extract(t, fresh, await fresh('export', saved));
     assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /direct import/);
-    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), /swallow\.js|parent\.js|synthetic-marker/);
+    assert.doesNotMatch(readFileSync(join(cwd, 'journey.spec.mjs'), 'utf8'), /swallow\.js|parent\.js|synthetic-marker|importOperation|scriptLoadingOperation|explainImport/);
     simulateDocuments(cwd, html, '', false, {}, scripts);
     return replayExtraction(cwd);
   }
@@ -742,6 +743,27 @@ test('direct import needs a verified parent, literal position and the requested 
     [importPage, { ...net.scripts, [asset]: { ...marked(), status: 404 } }],
   ]) await assert.rejects(replay(html, files), { code: 1, stdout: /^indeterminate / });
 });
+
+async function refusedImport(browser, net, html, source) {
+  net.body = html;
+  net.scripts = { [parentFile]: parentScript(source), [asset]: marked(filename) };
+  const page = await browser.newPage({ offline: true, acceptDownloads: false, serviceWorkers: 'block' });
+  const delivered = [];
+  page.on('response', r => delivered.push(new URL(r.url()).pathname));
+  const counts = { blockedRequests: 0 };
+  const guard = await protectInteractive(page, start, counts);
+  const closed = page.waitForEvent('close', { timeout: 5000 });
+  await page.goto(await guard.begin()).catch(() => {});
+  await closed;
+  assert.throws(() => guard.confirm());
+  assert.equal(counts.boundary, 'scriptSource', source);
+  assert.equal(counts.directImports, undefined);
+  assert.equal(counts.blockedRequests, 1);
+  assert.deepEqual(delivered, ['/', parentFile]);
+  assert.deepEqual(net.requests.splice(0), ['/', parentFile, asset]);
+  assert.doesNotMatch(JSON.stringify(counts), /parent\.js|swallow|\.head|columnNumber|scriptId|\/assets\//);
+  return counts;
+}
 
 test('direct import withholds ambiguous, computed and unrelated requests before Chromium receives the response', async t => {
   const net = transport(t.mock);
@@ -770,23 +792,53 @@ test('direct import withholds ambiguous, computed and unrelated requests before 
       'import("/alternate.js")', 'address'],
   ];
   for (const [html, code, rule] of cases) {
-    net.body = html;
-    net.scripts = { [parentFile]: parentScript(code), [asset]: marked(filename) };
-    const page = await browser.newPage({ offline: true, acceptDownloads: false, serviceWorkers: 'block' });
-    const delivered = [];
-    page.on('response', r => delivered.push(new URL(r.url()).pathname));
-    const counts = { blockedRequests: 0 };
-    const guard = await protectInteractive(page, start, counts);
-    const closed = page.waitForEvent('close', { timeout: 5000 });
-    await page.goto(await guard.begin()).catch(() => {});
-    await closed;
-    assert.throws(() => guard.confirm());
-    assert.equal(counts.boundary, 'scriptSource');
+    const counts = await refusedImport(browser, net, html, code);
     assert.equal(counts.importRule, rule, code.slice(0, 75));
-    assert.equal(counts.directImports, undefined);
-    assert.deepEqual(delivered, ['/', parentFile]);
-    assert.deepEqual(net.requests.splice(0), ['/', parentFile, asset]);
-    assert.doesNotMatch(JSON.stringify(counts), /parent\.js|swallow\.js|columnNumber|scriptId|\/assets\//);
+    if (counts.scriptSourceRule === 'missing' && !['position', 'computed'].includes(rule)) {
+      assert.equal(counts.importOperation, 'unknown');
+    }
+  }
+});
+
+test('script loading operation needs a unique verified position and cannot release a refused file', async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const create = 'const s=document.createElement("script");';
+  const ready = create + 's.src="' + asset + '";';
+  const connected = create + 'document.head.appendChild(s);';
+  const insert = 'document.head.appendChild(s)';
+  const cases = [
+    [ready + insert, 'appendChild'],
+    [ready + 'document.head.append(s)', 'append'],
+    [ready + 'document.head.prepend(s)', 'prepend'],
+    [ready + 'document.head.insertBefore(s,null)', 'insertBefore'],
+    [ready + 'document.head.replaceChildren(s)', 'replaceChildren'],
+    [ready + 'document.body.replaceChild(s,document.body.firstChild)', 'replaceChild'],
+    [ready + '/* end */\r\ndocument.documentElement.appendChild(s)', 'appendChild'],
+    [connected + 's.src = "' + asset + '"', 'srcAssignment'],
+    [connected + 's.setAttribute("src","' + asset + '")', 'srcAttribute'],
+    ['document.write(\'<script src="' + asset + '"></script>\')', 'documentWrite'],
+    ['function f(){return ' + literal + '}f()', 'returnImport'],
+    ['Promise.resolve(' + literal + ')', 'argumentImport'],
+    ['const v="' + asset + '";import(v)', 'computedImport'],
+    ['const v={src:"' + asset + '"};import(v.src)', 'computedImport'],
+    ['import("/assets/"+"swallow.js")', 'computedImport'],
+    [ready + 'const idle=()=>' + literal + ';/* document.write() */' + insert, 'appendChild'],
+    [ready + '\nconst note="document.head.append(s)";\n' + insert, 'appendChild'],
+    [ready + 'function run(){return ' + insert + '}run()', 'appendChild'],
+    [ready + 'const fn=document.head.appendChild.bind(document.head);fn(s)', 'unknown'],
+    [ready + 'document.head["appendChild"](s)', 'unknown'],
+    [ready + 'document.head.appendChild.call(document.head,s)', 'unknown'],
+    [ready + 'const x={appendChild:document.head.appendChild.bind(document.head)};x.appendChild(s)', 'unknown'],
+    ['true?' + literal + ':null', 'unknown'],
+    ['false||' + literal, 'unknown'],
+    [ready + insert + '\n//# sourceURL=' + start + 'assets/parent.js', 'unknown'],
+  ];
+  for (const [source, operation] of cases) {
+    const counts = await refusedImport(browser, net, importPage, source);
+    assert.equal(counts.scriptSourceRule, 'missing', source);
+    assert.equal(counts.importOperation, operation, source);
   }
 });
 
