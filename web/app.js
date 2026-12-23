@@ -781,6 +781,7 @@ function explore(draft, interpretation) {
     display(complete ? 4 : 3, complete ? 'Review your new plan' : 'Exploration stopped');
     $('saved').hidden = false;
     resourceNotice(state);
+    if (state.evaluationDelay) work.append(el('p', 'A report arrived after the page loaded. The browser verified all the reports before continuing.'));
     if (complete && state.legacyScripts) work.append(el('p', 'A page used an older label for JavaScript. A new run will check that the same scripts load on that page.'));
     if (complete) {
       work.append(el('p', state.approve
@@ -809,12 +810,22 @@ function explore(draft, interpretation) {
           fetchRepeated: 'The starting page tried the same blocked request again.',
           fetchLate: 'The site tried to get more data after the starting page opened.',
           fetchChanged: 'The background requests changed when the starting page opened.',
+          evaluationRequest: 'The page requested more data while the browser was checking reports of blocked code. The browser stopped before sending that request.',
+          evaluationDelivery: 'A response arrived while the browser was checking reports of blocked code. The browser stopped before using it.',
           evaluation: state.evaluationRule === 'limit'
             ? 'The browser blocked the page from running text as code. A third report exceeded the two-report limit, so the visit stopped.'
             : state.evaluationRule === 'repeated'
             ? 'The browser blocked the page from running text as code. The visit stopped after a second report. ' +
               (state.evaluationReports === 'same' ? 'Both reports point to the same place in the code. One attempt can trigger several reports.'
                 : 'The browser could not verify where both reports came from. One attempt can trigger several reports.')
+            : state.evaluationRule === 'unmatched'
+            ? 'A setup report did not match a verified browser block. The browser stopped the visit.'
+            : state.evaluationRule === 'incomplete' && state.evaluationMissing
+            ? 'The browser blocked the page from running text as code. ' + ({
+                event: 'A browser notification was still missing when the check ended.',
+                signal: 'A guest session notification was still missing when the check ended.',
+                both: 'Notifications from both the browser and the guest session were still missing when the check ended.',
+              }[state.evaluationMissing] || 'The reports were incomplete.') + ' The visit stopped before your first action.'
             : 'The browser could not verify all reports of blocked code during setup. It stopped the visit.',
           scriptChanged: 'The browser could not verify the scripts for this page.',
           scriptSource: 'The browser could not confirm that the original page listed this script. It stopped before using the file.',

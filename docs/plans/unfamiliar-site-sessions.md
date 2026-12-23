@@ -223,3 +223,13 @@ One fresh signed-out guest counted 39 requests and one stop in 965 ms of browser
 This visit recorded no script insertion refusal. It cannot resolve the [earlier interruption](#stylesheet-stage-retest). In a [separate offline comparison](specs/guest-permissions.md#script-insertion-evidence), two different elements produced the same caller and requested address. Both responses were withheld.
 
 The first instruction stayed unconfirmed. Zero of five actions were verified. There was no retry, AI transfer, save or public replay. Keep the original keyboard and VoiceOver task open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+### Evaluation synchronization retest
+
+For [#205](https://github.com/coryj627/a11yquest/issues/205), Chrome 159 retained all five original instructions in order during automated keyboard review at 320 CSS pixels with forced colors. Focus reached “Allow this guest journey?” Guidepup Virtual read all five control names, the limits on imports and verified blocks, and the restriction on the final step. Review made no site requests.
+
+One fresh signed-out guest counted 39 requests and one stop in 1,182 ms of browser work. Three stylesheet and 35 external script responses passed the inline checks. The guest verified one blocked evaluation without [waiting for a notification](specs/guest-permissions.md#matching-delayed-evaluation-reports). The [previous gap](#script-insertion-retest) did not recur. This visit cannot explain it or establish what happened to the earlier insertion.
+
+The guest could not verify the scripts for the starting page. This result cannot establish that a file changed. In three separate local checks, a pending request, a repeated address and a request after confirmation produced the same stop with one verified file. [#207](https://github.com/coryj627/a11yquest/issues/207) tracks the distinction.
+
+Dynamic evaluation stayed blocked. The first instruction remained unconfirmed. Zero of five actions were verified. No retry, AI transfer, save or public replay occurred. Keep the human keyboard and VoiceOver task open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).

@@ -258,6 +258,8 @@ export function render(plan) {
   const storage = Object.hasOwn(plan, 'storagePolicy');
   const legacyRefusal = Object.hasOwn(plan, 'evaluationDigest');
   const recovery = legacyRefusal || Object.hasOwn(plan, 'evaluationDigests');
+  const settle = Object.hasOwn(plan, 'evaluationPolicy');
+  if (settle) assert(plan.evaluationPolicy === 3 && recovery && !legacyRefusal);
   if (recovery) {
     const first = plan.steps[0];
     assert(interactive && storage && scripts && first.navigation?.area === 'header' &&
@@ -416,6 +418,8 @@ export function render(plan) {
         .replace(/^import .+\n/gm, ''));
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withRecovery(withPassive(withFetch(withStorage(embed('interactive.mjs')))))
+        .replace(/^\/\* settle \*\/([^\n]*\n)/gm, (_, line) => settle ? line : '')
+        .replace('evaluation?.seal(stopped)', settle ? 'evaluation?.seal(stopped)' : 'evaluation?.seal()')
         .replace('}, digest, initiators);', '}, digest);')
         .replace('stopOperation(event)', "outside('operation')")
         .replace(/stopOperation\('[a-zA-Z]+'\)/g, 'outside()')
@@ -433,7 +437,9 @@ export function render(plan) {
             .replace("'a11yQuest:blocked-evaluation', key", "'a11yQuest:blocked-evaluation'")
             .replace('refused(++ordinal)', 'refused()');
       } else if (recovery) {
-        guard = embed('script-initiator.mjs') + '\n' + embed('blocked-evaluation.mjs') + '\n' + guard;
+        // Retain the exact immediate check for approvals made before synchronization.
+        const observer = settle ? 'blocked-evaluation.mjs' : '../assets/blocked-evaluation-v2.mjs.in';
+        guard = embed('script-initiator.mjs') + '\n' + embed(observer) + '\n' + guard;
       } else guard = guard.replace("() => warn('a11yQuest:scope-stop')", "() => console.warn('a11yQuest:scope-stop')");
       if (dependencies) {
         // A fresh observer is required even without evaluation recovery.

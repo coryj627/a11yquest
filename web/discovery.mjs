@@ -75,7 +75,7 @@ export async function openGuest(url, counts, signal, interactive = false, landin
     const guard = interactive ? await protectInteractive(page, url, counts, signal, landing)
       : await protectGuest(page, url, counts, restrictRequests, signal);
     if (nativeFrom !== undefined) guard.forDialog(nativeFrom);
-    if (evaluationPolicy === 2) await guard.forHeader();
+    if (evaluationPolicy === 3) await guard.forHeader();
     if (interactive && styles) guard.styles.configure(styles);
     // Both outcome checks reuse the original one-denial guard.
     if (interactive && [1, 2, 3].includes(xhrPolicy)) guard.background.forOutcome();
@@ -87,7 +87,7 @@ export async function openGuest(url, counts, signal, interactive = false, landin
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
     if (interactive) await guard.background.ready();
-    if (evaluationPolicy === 2) await guard.sealEvaluation();
+    if (evaluationPolicy === 3) await guard.sealEvaluation();
     guard.confirm();
     if (!response?.ok() || (!interactive && counts.requests !== 1)) throw new Error();
     return { page, guard, close: () => browser.close() };

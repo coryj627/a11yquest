@@ -74,10 +74,10 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.equal(finish.xhrPolicy, source.xhrPolicy);
   assert.equal(start.evaluationPolicy, source.evaluationPolicy);
   assert.equal(finish.evaluationPolicy, source.evaluationPolicy);
-  if (source.evaluationPolicy !== undefined) assert([1, 2].includes(source.evaluationPolicy) && interactive &&
+  if (source.evaluationPolicy !== undefined) assert([1, 2, 3].includes(source.evaluationPolicy) && interactive &&
     source.storagePolicy === 1 && !revision && actions[0]?.kind === 'link' && actions[0].navigation?.area === 'header');
   if (finish.evaluationDigests !== undefined) {
-    assert(source.evaluationPolicy === 2 && finish.evaluationDigest === undefined && !finish.boundary);
+    assert([2, 3].includes(source.evaluationPolicy) && finish.evaluationDigest === undefined && !finish.boundary);
     verifyEvaluationDigests(finish.evaluationDigests);
     assert.equal(finish.blockedEvaluation, finish.evaluationDigests.length);
   } else if (finish.blockedEvaluation !== undefined || finish.evaluationDigest !== undefined) {
@@ -307,7 +307,8 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
   if (evaluationDigest || evaluationDigests) {
     assert(checks[0].check === 'destination' && checks[0].navigation?.area === 'header');
     if (evaluationDigests) {
-      assert(source.evaluationPolicy === 2 && !evaluationDigest);
+      assert([2, 3].includes(source.evaluationPolicy) && !evaluationDigest);
+      if (source.evaluationPolicy === 3) plan.evaluationPolicy = 3;
       plan.evaluationDigests = evaluationDigests;
     } else {
       assert(source.evaluationPolicy === 1);
