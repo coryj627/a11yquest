@@ -136,7 +136,9 @@ export async function bundle(revision, attempts, exportLabel) {
       plan.evaluationDigests?.length === 2
         ? 'The browser blocked text from running as code in two places during setup. Replay must verify both blocks in order, the header link, its destination and every remaining action.'
         : (plan.evaluationDigest || plan.evaluationDigests) && 'The browser blocked one attempt to run text as code during setup. Replay must block the same attempt, verify the header link and its destination, and check every remaining action.',
-      plan.inlineScripts && 'The site marked a script for use within the page. Replay checks its declaration and the addresses, types and contents of all external scripts on that page. Changed file handling instructions stop the run.',
+      plan.directImports
+        ? 'Replay verifies each direct import against the same original page, the listed script and its exact request. Changed files, types, addresses or file handling instructions stop the run.'
+        : plan.inlineScripts && 'The site marked a script for use within the page. Replay checks its declaration and the addresses, types and contents of all external scripts on that page. Changed file handling instructions stop the run.',
       (plan.usesLegacyScripts ?? plan.scripts?.some(Boolean)) && 'Some pages used an older JavaScript media type. Replay checks the addresses, types and contents of the external scripts on those pages. Changes stop the run.',
       plan.fetchDigests?.length && 'The browser blocked background traffic while the first page opened. Content may differ. Replay must block exactly the same background requests and verify every step again.',
       plan.steps.some(s => s.protectedAnchor) && 'Focus or hover only on the marked link. Its address is included to check its identity. Never follow it.',

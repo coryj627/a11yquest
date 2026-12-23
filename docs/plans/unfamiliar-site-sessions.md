@@ -185,3 +185,11 @@ One fresh signed-out guest counted 40 requests and one stop in 933 ms of browser
 The guest stopped during initial loading, with the first instruction unconfirmed and zero of five actions verified. Dynamic evaluation stayed blocked. This visit ended before the guest could establish recovery. There was no retry, AI transfer, save or public replay.
 
 On [separate controlled pages](specs/guest-permissions.md#recovery-after-distinct-evaluation-refusals), both the guest and fresh ZIPs verified the full five-action route after two distinct refusals. [#197](https://github.com/coryj627/a11yquest/issues/197) tracks the unanswered dependency question. Keep the original keyboard and VoiceOver check open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+### Direct import retest
+
+With [#197](https://github.com/coryj627/a11yquest/issues/197), automated review in Chrome 159 at 320 CSS pixels with forced colors kept all five original lines in order. Keyboard focus reached “Allow this guest journey?” Guidepup Virtual read all five names, the direct import limit, the two-report limit and the final restriction. Local review made no site requests.
+
+One fresh signed-out guest counted 40 requests and one stop in 903 ms of browser work. Three stylesheet and 35 external script responses passed the inline checks. A further script response marked for inline use had no matching entry in the original document. The guest verified its external caller and could inspect the code. The reported position did not identify a supported [direct import](specs/guest-permissions.md#direct-script-imports). The guest withheld the response before delivery and stopped during initial loading. The first instruction remained unconfirmed. Zero of five actions were verified.
+
+Dynamic evaluation stayed blocked. The visit did not establish recovery, which loading method the site used or whether the file was needed. There was no retry, AI transfer, save or public replay. [#199](https://github.com/coryj627/a11yquest/issues/199) tracks how precisely the browser can identify the operation. The original human keyboard and VoiceOver check remains open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).

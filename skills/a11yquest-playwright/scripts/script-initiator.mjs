@@ -70,6 +70,7 @@ export async function observeScriptRequests(session) {
       if (!url && top) {
         const script = doc.scripts.get(top.scriptId);
         if (script && script.url === top.url) entry.caller = script;
+/* dependency */        if (entry.caller) entry.point = { line: top.lineNumber, column: top.columnNumber };
       }
     }
   });
@@ -128,6 +129,14 @@ export async function observeScriptRequests(session) {
       if (request.reason) return request.reason;
       return checkedSource(request.caller);
     },
+/* dependency */    importCaller(document, input) {
+/* dependency */      const request = doc?.requests.get(input);
+/* dependency */      const url = request?.caller?.url;
+/* dependency */      if (!url || !request.point || this.explain(input) !== 'externalScript' ||
+/* dependency */          doc.url !== document.url || doc.deliveries.get(doc.url) !== document.body ||
+/* dependency */          doc.requests.get(url)?.reason !== 'parser' || !doc.requests.get(url).received) return;
+/* dependency */      return { url, body: doc.deliveries.get(url), ...request.point };
+/* dependency */    },
     verifiedPosition(index, source) {
       const point = doc?.reports?.[index];
       return Boolean(point && point.script === doc.scripts.get(source.scriptId) &&
