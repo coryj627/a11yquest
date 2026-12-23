@@ -784,7 +784,7 @@ In each case the visible error came from the element identified before the abort
 
 - The [keyboard and Guidepup Virtual check](../../../web/browser.test.mjs) covers the first unconfirmed instruction and the optional **Script check details** disclosure at 320 CSS pixels. No file details or save option appear.
 - [Fresh ZIP tests](../../../web/script-media.test.mjs) verify the approved direct import and stop on insertion with identical files, changed or missing dependencies and late or repeated requests. There is no new replay permission or saved recovery state. One-use grants, isolated storage, deadlines, request limits, script-free stages and blocked dynamic evaluation remain in force.
-- Keep the [original public retest](../unfamiliar-site-sessions.md#withheld-script-retest) separate from the offline comparison. [#213](https://github.com/coryj627/a11yquest/issues/213) proposes comparing initial link navigation on isolated sites with and without scripts. No automatic fallback.
+- Keep the [original public retest](../unfamiliar-site-sessions.md#withheld-script-retest) separate from the offline comparison. The [comparison with scripts disabled](#comparing-link-navigation-with-and-without-scripts) also ruled out automatic fallback.
 
 ### Script source diagnostics
 
@@ -972,6 +972,48 @@ The [shared public policy](../../../skills/a11yquest-playwright/scripts/public-g
 4. Keep Chromium offline with scripts, service workers and downloads disabled. The [Playwright context routes](https://playwright.dev/docs/api/class-browsercontext#browser-context-route) use the [existing request policy](../../../skills/a11yquest-playwright/scripts/network.mjs) with no permitted network origin. Only an armed, exact main-document request can receive the host response. Apply a restrictive content policy and stop on an unexpected navigation, frame, dialog, download or additional page.
 
 If a destination moves during a visit, fails TLS verification, needs another origin or depends on scripts, external assets, a redirect, a proxy or unsupported content, stop or record the missing capability. Do not relax the rules to obtain a result. A static page may appear incomplete. The operator must control the host, its trust store, DNS, network routing, browser and private workspace. Address classification alone cannot establish how a custom network routes public addresses. Disable discovery on hosts that cannot enforce the boundary by passing `allowDiscovery: false` to `serve`.
+
+## Comparing link navigation with and without scripts
+
+[#213](https://github.com/coryj627/a11yquest/issues/213) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Isolated tests](../../../references/evaluation/link-modes.test.mjs)
+
+**Decision.** Keep each journey in its approved mode. Disabling scripts can change the address behind a link, remove a required control or make a keyboard barrier disappear. A restricted success cannot complete an interrupted interactive journey. Keep the [original stop](../unfamiliar-site-sessions.md#withheld-script-retest) and the human checks under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open. No automatic second visit or mode change.
+
+### Keyboard comparison
+
+On each isolated site, follow the text link in the header navigation, then the text link in a named group in the side navigation. Verify the exact address and unique matching main heading after each activation. The second page includes a same-name footer link to another address. The fixture defines the expected addresses independently of either rendering.
+
+| Which mode verified both links | Pairs | What changed |
+| --- | ---: | --- |
+| Both | 1 | Ordinary text links |
+| Interactive only | 3 | A script added a link, revealed it or corrected the address |
+| Restricted only | 10 | Scripts hid the link visually or from the accessibility tree, changed its accessible name or written title, removed it from the Tab order, cancelled Enter or activation, changed the address, removed the section name or changed the arrival heading |
+| Neither | 2 | The link was outside the requested side navigation or showed only an image |
+
+These 16 deliberately chosen examples show possible differences. Their frequency on real sites is unknown. Each pair used identical HTML in two fresh [guest browsers](../../../web/discovery.mjs) with [synthetic DNS and HTTPS](../../../references/playwright/document-transport.mjs). Restricted mode disabled page scripts from launch. No external styles or resources varied. The 32 visits sent 80 simulated document requests. Only the intended route was requested.
+
+- The diagnostic used the same parsed instructions in both browsers. It applied the [navigation checks](../../../skills/a11yquest-playwright/scripts/interactive-actions.mjs) to each rendered page, including the requested landmark and group. This test can check more than the restricted authoring flow supports.
+- The diagnostic compared link names and their counts in Chromium’s accessibility tree with the [rendered observations](../../../web/observations.mjs). With scripts enabled, one visible link disappeared from the tree while the footer copy remained. The two views can list links in different orders, so the test checked keyboard focus separately.
+- Each fixture puts the intended link first in the original Tab order. The test pressed Tab and checked focus and link identity before allowing the exact address and pressing Enter. It stopped on the first mismatch or after three seconds without navigation. It never forced focus or opened a destination directly. The first Tab stop on an unfamiliar site may be different.
+
+### Authoring and independent replay
+
+The [host](../../../web/workspace.mjs) received three separate briefs. Each kept its wording, stopping point and prohibition on submission. The two simple link cases used the same brief on different fixtures. No brief replaced an interrupted one.
+
+| Request | Interactive guest | Restricted guest |
+| --- | --- | --- |
+| Follow two ordinary links | Verified both links | Verified both links with an individual review for each |
+| Same request with a script changing the second address | Reached the changed address | Reached the original address with the same heading |
+| Require the header and named side section | Verified both complete paths | Loaded the first page and stopped on the first instruction |
+| Also select a tab under a heading | Verified both links and the selected tab and panel | Stopped at review before opening a page |
+
+Only the six completed visits could be approved. The host rejected each spent starting decision. Each [ZIP check](../../../references/playwright/zip.mjs) extracted a fresh copy, checked the approved contents and required separate one-use authorization. Of 21 replays, 10 completed and 11 stopped as expected.
+
+- Each mode pinned its own address. A different address stopped replay before the request, even with identical headings at both destinations. An incorrect heading stopped confirmation after arrival.
+- The ordinary restricted ZIP kept the named group. Moving that group into the footer still satisfied its recorded scope. The interactive ZIP checked the full path and stopped. Removing the tab behavior stopped the longer interactive journey after the two links.
+- Two interactive click replays still completed when the keyboard comparison could no longer reach the link by Tab or activate it with Enter. A click records only that action. A separate local [reader handoff](discovered-revisions.md#local-reader-handoff) check preserved the click and each destination and left reader position and speech unmeasured. [#215](https://github.com/coryj627/a11yquest/issues/215) proposes making the mode explicit.
+
+**Reproduce.** With the pinned packages cached, run `A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/link-modes.test.mjs`. The 24 checks took about 85 seconds including fresh offline installations. Three further rounds of the 16 keyboard pairs agreed. No public sites, model requests or participant sessions were involved. No guest, permission or replay code changed.
 
 ## Restricted standalone replay
 
