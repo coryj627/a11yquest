@@ -932,7 +932,6 @@ function explore(draft, interpretation) {
             externalScript: 'A script the browser had already checked on this page requested the file.',
             unknown: 'The browser could not tell what requested the file.',
           }[state.scriptInitiator];
-          if (requestedBy) work.append(el('p', requestedBy));
           const importReason = scriptReason && {
             parent: 'The browser could not link the requesting script to one entry on the original page.',
             size: 'The requesting script was too large for the browser to check its instructions.',
@@ -956,19 +955,24 @@ function explore(draft, interpretation) {
             computedImport: 'The browser pointed to an import that uses an expression for the file address.',
             unknown: ['position', 'computed'].includes(state.importRule) && 'The browser could not tell how the script requested this file.',
           }[state.importOperation];
-          if (importReason) work.append(el('p', loading || importReason));
           const insertion = loading && state.importOperation === 'appendChild' && {
             element: 'The browser could not trace the added element back to where the script created it.',
             multiple: 'The browser found more than one possible assignment for the element or its file address.',
             source: 'The browser could not find a file address set directly on that element before the call.',
-            parameter: 'The script got its file address from another part of the code. The browser could not verify which file belonged to the new element. Keep your instructions as written.',
+            parameter: 'The script got its file address from another part of the code. The browser could not verify which file belonged to the new element.',
             computed: 'The code uses a variable or expression for the file address.',
             address: 'The file address written for the element did not match the request.',
             shared: 'The code refers to the element in several places. The browser could not link it to this request.',
             unlinked: 'The code names the requested file, but the browser could not confirm which element requested it.',
             unknown: 'The browser could not check how the added element got its file address.',
           }[state.insertionRule];
-          if (insertion) work.append(el('p', insertion));
+          const reasons = [requestedBy, loading || importReason, insertion].filter(Boolean);
+          if (insertion && state.scriptSourceRule === 'missing') {
+            work.append(el('p', 'The browser kept this script from running. It stopped the visit because it could not verify that the page would work without it. Keep your instructions as written.'),
+              details('Script check details', list(reasons)));
+          } else {
+            for (const reason of reasons) work.append(el('p', reason));
+          }
         }
       }
       if (state.alternatives?.length > 1) {

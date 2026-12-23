@@ -758,6 +758,34 @@ The fixture varied the viewport to select each branch. Only the comparison inspe
 - The same approved journey used a direct import at 800 CSS pixels and a function parameter at 420. The [isolated replay fixture](../../../references/playwright/document-transport.mjs) varied only the viewport. Two fresh ZIP runs received identical page and script bytes. The narrow run stopped on the source check without confirming an action. The wider run independently verified the checkbox. The existing ZIP checks also stopped on changed or missing files. Earlier approvals keep their original checks.
 - [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) verified the source explanation, the first unconfirmed action and the absence of a save option or file details. The [public retest](../unfamiliar-site-sessions.md#parameter-dependency-retest) remains separate from the controlled comparisons. [#211](https://github.com/coryj627/a11yquest/issues/211) proposes testing recovery with the script still blocked.
 
+### Recovery with a script withheld
+
+[#211](https://github.com/coryj627/a11yquest/issues/211) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Isolated comparison](../../../references/evaluation/script-refusal.test.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
+
+**Decision.** Retain the stop before acting. The guest can identify the network request it refused. The tested observations cannot establish that the refusal accounts for every script error. Keep the file out of Chromium. Do not substitute a response, suppress an error, retry or ask the author to rewrite the step.
+
+**What the browser could verify.** The production guard stopped on all three controlled layouts. It matched the original page and external caller, found no declaration for the added script and identified a [function parameter](#script-addresses-supplied-through-parameters). Only the page and parent reached Chromium. An instantaneous simulated response sometimes arrived before the caller report. The fixture releases the simulated response to the host after parsing so the comparison exercises a verified caller. No production wait changed.
+
+Separate offline pages used the same page policy and aborted the script request through Playwright. The comparison matched the failed Playwright request by object identity and Chromium’s `Network.loadingFailed` by request ID. A private listener tracked script insertions and identified the connected candidate before the abort. This distinguished a trusted error from a replacement element showing the same address. The test also compared a DOM snapshot, resource timing, caller location and digests of the original page, parent and withheld content.
+
+**What remained ambiguous.** The same page and script bytes produced all three cases below at different viewport widths. A temporary component mounted and then left the page. Only the test inspected its element listeners to determine the actual outcome.
+
+| Case | Failed network requests | Trusted script errors seen at the window | Trusted errors at the elements |
+| --- | ---: | ---: | ---: |
+| One request on the page | 1 | 1 | 1 |
+| A component also used the same request | 1 | 1 | 2 |
+| A component independently failed on an empty address | 1 | 1 | 2 |
+
+In each case the visible error came from the element identified before the abort. All the compared evidence matched. In a separate five-round check, Chromium’s detached-node inspection exposed the shared load while it was pending. Once the component held no live references, the independent failure and the single failure both showed zero detached nodes. A current snapshot cannot establish the complete history. No page message, test instrumentation or raw event log is used to grant permission.
+
+**Independent checks.** A fresh offline page matched the first page’s refusal evidence and verified a text link, its activation, exact destination and heading. Three controls distinguished a missing link, an inactive visible link and a wrong heading. Twelve changes gave different evidence before action, including an absent refusal, different request, changed bytes, missing or synthetic events, repeated attempts, an out-of-scope request, a thrown exception and an unhandled rejection. These controls show why separate action checks matter. They cannot resolve the identical observations above.
+
+**Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='withheld script|parameter dependency|script insertion|direct import|script loading operation|script initiator|script source diagnostics|script verification|blocked evaluation recovery keeps one grant' web/script-media.test.mjs web/interactive.test.mjs web/browser.test.mjs references/evaluation/script-refusal.test.mjs`.
+
+- The [keyboard and Guidepup Virtual check](../../../web/browser.test.mjs) covers the first unconfirmed instruction and the optional **Script check details** disclosure at 320 CSS pixels. No file details or save option appear.
+- [Fresh ZIP tests](../../../web/script-media.test.mjs) verify the approved direct import and stop on insertion with identical files, changed or missing dependencies and late or repeated requests. There is no new replay permission or saved recovery state. One-use grants, isolated storage, deadlines, request limits, script-free stages and blocked dynamic evaluation remain in force.
+- Keep the [original public retest](../unfamiliar-site-sessions.md#withheld-script-retest) separate from the offline comparison. [#213](https://github.com/coryj627/a11yquest/issues/213) proposes comparing initial link navigation on isolated sites with and without scripts. No automatic fallback.
+
 ### Script source diagnostics
 
 [#185](https://github.com/coryj627/a11yquest/issues/185) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Source checks](../../../skills/a11yquest-playwright/scripts/static-styles.mjs) · [Reasons](../../../skills/a11yquest-playwright/scripts/script-source-diagnostic.mjs)
