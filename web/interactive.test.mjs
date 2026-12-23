@@ -544,6 +544,7 @@ test('a previous interactive script keeps its query ban and malformed stylesheet
     assert.throws(() => render({ ...saved.plan, styles }));
   }
   delete saved.plan.storagePolicy;
+  delete saved.plan.scriptPolicy;
   delete saved.plan.scripts;
   delete saved.plan.styles;
   const dir = join(root, 'previous');
@@ -2153,7 +2154,7 @@ test('guest response diagnostics stay in the failed visit and out of the next gu
   const fresh = workspace(root);
   t.after(fresh.close);
   assert.deepEqual((await fresh('open', saved)).steps, saved.steps);
-  const absent = /diagnoseResponse|responseRule|response-diagnostic|inlineDisposition|styleProgress|stylesheetStage/;
+  const absent = /diagnoseResponse|responseRule|response-diagnostic|inlineDisposition|resourceProgress|stylesheetStage/;
   assert.doesNotMatch(JSON.stringify(fresh.handoff(saved.key)), absent);
   async function replay(response) {
     const { cwd, contents } = await extract(t, fresh, await fresh('export', saved));

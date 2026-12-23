@@ -77,6 +77,7 @@ export async function run(revision, target, dir, bindings, simulateCart) {
   assert.equal(receipt.exit, exit);
   assert.equal(result.reviewKey, revision.reviewed.review.key);
   return { ...reportSummary(result), target, elapsedMs: result.elapsedMs, commands: result.commandCount,
+    ...(result.boundary === 'scriptChanged' && result.scriptRule && { scriptRule: result.scriptRule }),
     reason: result.unassisted.reason };
 }
 

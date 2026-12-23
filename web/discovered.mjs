@@ -48,9 +48,9 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   assert.equal(start.fetchPolicy, source.fetchPolicy);
   if (source.fetchPolicy !== undefined) assert(source.fetchPolicy === 1 && source.storagePolicy === 1);
   assert.equal(start.storagePolicy, source.storagePolicy);
-  if (source.storagePolicy !== undefined) assert(source.storagePolicy === 1 && source.scriptPolicy === 1);
+  if (source.storagePolicy !== undefined) assert(source.storagePolicy === 1 && source.scriptPolicy !== undefined);
   assert.equal(start.scriptPolicy, source.scriptPolicy);
-  if (source.scriptPolicy !== undefined) assert(interactive && source.scriptPolicy === 1 && source.stylePolicy);
+  if (source.scriptPolicy !== undefined) assert(interactive && [1, 2].includes(source.scriptPolicy) && source.stylePolicy);
   assert.equal(start.stylePolicy, source.stylePolicy);
   if (source.stylePolicy !== undefined) assert(interactive && [1, 2].includes(source.stylePolicy));
   if (interactive) assert(environment === 'Public' && start.permission);
@@ -115,7 +115,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   }
   assert.equal(finish.storagePolicy, source.storagePolicy);
   assert.equal(finish.scriptPolicy, source.scriptPolicy);
-  assert.equal(Array.isArray(finish.scripts), source.scriptPolicy === 1);
+  assert.equal(Array.isArray(finish.scripts), source.scriptPolicy !== undefined);
   if (finish.directImports !== undefined) {
     assert(source.storagePolicy === 1 && Number.isInteger(finish.directImports) &&
       finish.directImports > 0 && finish.directImports <= finish.inlineScripts);
@@ -316,6 +316,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
     }
   }
   if (source.scriptPolicy) plan.scripts = scripts;
+  if (source.scriptPolicy === 2) plan.scriptPolicy = 2;
   if (inlineScripts) Object.assign(plan, { inlineScripts, usesLegacyScripts });
   if (directImports) plan.directImports = directImports;
   if (source.stylePolicy) plan.styles = styles;

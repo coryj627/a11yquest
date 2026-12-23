@@ -7,34 +7,48 @@ export const legacyScript = /^application\/x-javascript(?:\s*;\s*charset=utf-8)?
 export function scriptChecks(requireScope, counts) {
   const pins = [];
   let current, expected;
-  const check = ok => requireScope(ok, 'scriptChanged', 'script');
+  // Several routes may fail as the guest closes. Explain only the first stop.
+  function check(ok, rule) {
+    if (!ok && !counts.boundary) counts.scriptRule = rule;
+    requireScope(ok, 'scriptChanged', 'script');
+  }
   return {
     pins,
     expect(reviewed) { expected = reviewed; },
     document() {
-      check(!current || current.sealed);
+      check(!current || current.sealed, 'replaced');
       const index = pins.length;
-      check(!expected || index < expected.length);
-      current = { index, reviewed: expected?.[index], files: {}, pending: 0 };
+      check(!expected || index < expected.length, 'extraPage');
+      current = { index, reviewed: expected?.[index], files: {}, pending: new Set() };
       pins.push(null);
     },
     // The type is unknown before dispatch. On a page that used the alias,
     // verify every external script address before sending its request.
-    request(url) {
+    request(url, resourceProgress) {
       const doc = current;
-      check(doc);
+      check(doc, 'noDocument');
       const key = hash('sha256', url.href);
       const duplicate = Object.hasOwn(doc.files, key);
-      if (doc.reviewed) check(Object.hasOwn(doc.reviewed, key));
-      if (doc.reviewed || doc.pinned) check(!doc.sealed && !duplicate);
+      if (doc.reviewed || doc.pinned) {
+        check(!doc.sealed, duplicate ? 'lateRepeat' : 'lateRequest');
+        check(!duplicate, 'repeated');
+      }
+      if (doc.reviewed) check(Object.hasOwn(doc.reviewed, key), 'address');
       doc.duplicate ||= duplicate;
       doc.files[key] = null;
-      doc.pending++;
+      // Track each request independently, even if two addresses coincide.
+      const entry = {};
+/* author */      entry.progress = resourceProgress;
+      doc.pending.add(entry);
       return response => {
+        check(doc.pending.has(entry), 'duplicateDelivery');
         const type = response.headers['content-type'].toLowerCase();
         const legacy = legacyScript.test(type);
         if (legacy || response.scriptDigest) {
-          check(doc === current && !doc.sealed && !doc.duplicate && (!expected || doc.reviewed));
+          check(doc === current, 'replaced');
+          check(!doc.sealed, 'lateResponse');
+          check(!doc.duplicate, 'repeatedResponse');
+          check(!expected || doc.reviewed, 'unexpected');
           doc.pinned = true;
         }
         let value = hash('sha256', type + '\n' + hash('sha256', response.body));
@@ -47,20 +61,30 @@ export function scriptChecks(requireScope, counts) {
 /* dependency */          }
 /* dependency */          delete response.importDigest;
 /* scriptFile */        }
-        if (doc.reviewed) check(doc.reviewed[key] === value);
+        if (doc.reviewed) check(doc.reviewed[key] === value, 'response');
 /* scriptFile */        if (value.startsWith('inline:')) counts.inlineScripts = (counts.inlineScripts ?? 0) + 1;
         if (legacy) counts.legacyScripts = (counts.legacyScripts ?? 0) + 1;
         doc.files[key] = value;
-        doc.pending--;
+        doc.pending.delete(entry);
       };
     },
     confirm() {
       const doc = current;
-      check(doc);
+      check(doc, 'noDocument');
       if (doc.sealed) return;
-      if (doc.reviewed) check(doc.pinned && Object.keys(doc.files).length === Object.keys(doc.reviewed).length);
+      if (doc.pinned || doc.reviewed) {
+        check(!doc.duplicate, 'repeatedResponse');
+/* author */        if (doc.pending.size && !counts.boundary) {
+/* author */          const [entry] = doc.pending;
+/* author */          counts.scriptStage = doc.pending.size > 1 ? 'overlap' : entry.progress?.stage ?? 'unknown';
+/* author */        }
+        check(!doc.pending.size, 'pending');
+      }
+      if (doc.reviewed) {
+        check(Object.keys(doc.files).length === Object.keys(doc.reviewed).length, 'missing');
+        check(doc.pinned, 'response');
+      }
       if (doc.pinned) {
-        check(!doc.pending && !doc.duplicate);
         pins[doc.index] = Object.fromEntries(Object.entries(doc.files).sort());
       }
       doc.sealed = true;

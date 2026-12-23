@@ -609,6 +609,35 @@ The first privacy check with titles in headings found them in private observatio
 
 **Negative controls.** Malformed and duplicate types, other aliases, unapproved destinations, response changes, script failures, changed companion scripts and changed controls prevented completion. Keyboard and Guidepup Virtual review exposed the check at 320 CSS pixels. Ten pre-change runner variants retained their bytes, and an earlier approval reopened.
 
+### Script verification timing
+
+[#207](https://github.com/coryj627/a11yquest/issues/207) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Script checks](../../../skills/a11yquest-playwright/scripts/script-media.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
+
+**Decision.** Retain the stop when a page requiring an exact script list has outstanding verification at confirmation. Do not extend the load deadline, wait for another request, reopen a sealed document or release a pending response to see what it does. A script check can fail without a file changing.
+
+**Bounded comparison.** A [controlled module](../../../web/script-media.test.mjs) loaded through the existing direct import rules. Two guests received identical pages and script bytes. The module paused at a top-level await. In a separate 100 ms observation, both guests had received the response, Playwright had reported the request finished, Chromium had reported the module parsed and the requested link was visible. The test then released the pause. One module completed and the other triggered the script error stop. No requested action was dispatched. These signals establish delivery and parsing. They cannot establish that execution has finished. A longer fixed wait has the same limitation.
+
+**First interruption.** Keep the existing checks at request, response and confirmation. Record one fixed reason alongside the existing script boundary. Later callbacks cannot replace the first stop.
+
+| Observation | Explanation |
+| --- | --- |
+| An earlier check remains open at confirmation | Pending. For one request, show its current stage when known. For several, report the overlap. |
+| A second request uses the same address before confirmation | Repeated request. If the requirement to verify the list only becomes known at response time, report where the repeat was detected. |
+| A request follows confirmation | Late request. Distinguish a repeated address from another address. Block before dispatch. |
+| A response first reveals the verification requirement after confirmation | Late response. Withhold it. A second delivery for one request also stops. |
+| A request or response cannot be tied to the current document | Identify an absent or replaced document. An earlier script error or network stop keeps precedence. |
+| The recorded script list differs on replay | Distinguish an unexpected page, address, missing entry, new verification requirement and response mismatch. The response check covers media type, bytes and any required disposition and import evidence. |
+
+Each request has its own entry until verification finishes. Count actual requests independently of the number of page elements. Chromium may reuse one request. For an unfinished authoring check, reuse the [resource stages](#stylesheet-request-stages) for lookup, connection, dispatch, waiting, reading and verification. Identify the separate check against the original script declarations. A finished local write cannot establish receipt by the site. Do not record source, addresses, identifiers or positions.
+
+**Compatibility.** New interactive receipts use script policy version 2. The [generator](../../../skills/a11yquest-playwright/scripts/generate.mjs) retains the [original checks](../../../skills/a11yquest-playwright/assets/script-media-v1.mjs.in) for earlier approvals. A fresh ZIP verifies its own requests, responses, controls and arrivals against the same saved list. Keep timing details out of approvals and handoffs. A failed new replay can record its own fixed reason in the private result. Keep scope, request and time limits, source rules, [insertion refusal](#script-insertion-evidence), evaluation block, script errors, script-free steps, one-use grants and guest isolation in force.
+
+**Verification.** With cached packages run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='script verification|explain script timing|a legacy script stays bound|old interactive approval|script insertion|direct import needs|stylesheet stages|blocked evaluation synchronization|a legacy script' web/script-media.test.mjs web/browser.test.mjs web/interactive.test.mjs`.
+
+- Isolated guests stopped on a pending request, overlapping checks, a repeat and both kinds of late request. Only the original document and script reached the host in the three request refusals. A delayed response was withheld after confirmation. In a separate navigation comparison Chromium reported a failed load first and the later response did not overwrite it.
+- [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) distinguished pending, repeated and late requests and retained the first unconfirmed action. Independently installed ZIPs rejected missing, changed, repeated and late scripts. The unchanged replay completed.
+- The [unchanged public retest](../unfamiliar-site-sessions.md#script-verification-timing-retest) stopped on a different check. The earlier timing remains unknown.
+
 ### Inline disposition on external scripts
 
 [#183](https://github.com/coryj627/a11yquest/issues/183) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Field checks](../../../skills/a11yquest-playwright/scripts/inline-disposition.mjs) · [Document checks](../../../skills/a11yquest-playwright/scripts/static-styles.mjs) · [Replay checks](../../../skills/a11yquest-playwright/scripts/script-media.mjs)

@@ -827,7 +827,7 @@ function explore(draft, interpretation) {
                 both: 'Notifications from both the browser and the guest session were still missing when the check ended.',
               }[state.evaluationMissing] || 'The reports were incomplete.') + ' The visit stopped before your first action.'
             : 'The browser could not verify all reports of blocked code during setup. It stopped the visit.',
-          scriptChanged: 'The browser could not verify the scripts for this page.',
+          scriptChanged: scriptStop(state),
           scriptSource: 'The browser could not confirm that the original page listed this script. It stopped before using the file.',
           scriptError: 'The page reported a script error. The browser stopped before continuing.',
           stylePath: 'This stylesheet address is outside the visit limits.',
@@ -1241,6 +1241,38 @@ const stopReasons = {
   'loop limit': 'The run reached its limit for repeating an action.',
 };
 
+function scriptStop({ scriptRule, scriptStage }) {
+  const reasons = {
+    pending: 'The page opened while a script check was still in progress.',
+    repeated: 'The page requested the same script again. The browser stopped before sending the repeated request.',
+    repeatedResponse: 'The browser found a repeated request while checking the script response.',
+    duplicateDelivery: 'The browser received a second response for one script request.',
+    lateRequest: 'The page requested another script after the browser finished checking the scripts for this page. The new request was blocked.',
+    lateRepeat: 'The page requested the same script again after the browser finished its checks. The repeated request was blocked.',
+    lateResponse: 'A script response arrived after the browser finished its checks. The browser stopped before using it.',
+    replaced: 'A new page opened before the browser could finish checking the scripts for the previous page.',
+    noDocument: 'The browser could not link the script check to an open page.',
+    extraPage: 'The browser reached an additional page outside the saved script checks.',
+    address: 'The page requested a script at an address outside the saved list. The browser stopped before sending the request.',
+    response: 'A script response differed from the saved version. The browser stopped before using it.',
+    unexpected: 'A script now requires checks that were absent from this page in the saved journey.',
+    missing: 'The page did not request every script in the saved list.',
+  };
+  const reason = Object.hasOwn(reasons, scriptRule) ? reasons[scriptRule] : 'The browser could not verify the scripts for this page.';
+  if (scriptRule !== 'pending') return reason;
+  const stages = {
+    lookup: 'The browser was checking the site address. It had not sent this request.',
+    connection: 'The browser was connecting to the site. It had not sent this request.',
+    dispatch: 'The browser had started sending the request.',
+    waiting: 'The browser had sent the request and was waiting for a response.',
+    reading: 'The browser was reading the script response.',
+    verification: 'The browser was checking the script response.',
+    source: 'The browser was checking which code requested the script.',
+    overlap: 'More than one script check was unfinished.',
+  };
+  return Object.hasOwn(stages, scriptStage) ? reason + ' ' + stages[scriptStage] : reason;
+}
+
 function results(s) {
   const saved = s.discovered && !s.blocked && !s.busy && !s.attempts.length;
   if (saved) show(5, 'Revision ' + s.revision + ' saved', version(s), false, guestStages);
@@ -1276,6 +1308,7 @@ function results(s) {
         a.commands + ' commands · ' + a.elapsedMs + ' ms'));
       if (!complete) {
         if (a.reason === 'selection') section.append(el('p', 'The reader reached the option but could not confirm the new selection.'));
+        else if (a.scriptRule) section.append(el('p', scriptStop(a)));
         else section.append(el('p', stopReasons[a.reason] ?? 'The test could not verify progress. Check the site and setup before retrying.'));
         if (a.unreached === s.steps.length) section.append(el('p', 'Stopped during setup. All steps remain untested.'));
         else if (s.steps[a.confirmed]) {

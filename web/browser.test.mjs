@@ -1449,3 +1449,36 @@ test('keyboard and Virtual explain a missing guest notification and keep the fir
   assert.doesNotMatch(stop, /evaluationMissing|evaluationRule|reportRefusal|scriptId|columnNumber|securitypolicyviolation/);
   assert.deepEqual(net.requests, ['/']);
 });
+
+test('keyboard and Virtual explain script timing and keep the first unconfirmed action', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  const add = 'const node=document.createElement("script");node.type="module";' +
+    'node.src="/private-marker.js";document.head.appendChild(node)';
+  net.scripts = { '/private-marker.js': { headers: { 'content-type': 'application/x-javascript' }, body: 'void 0;' } };
+  await input.fill(start);
+  await brief.fill('Check the Coastal checkbox');
+  for (const [index, [code, message]] of [
+    ['addEventListener("load",()=>{import("/other.js")})', /script check was still in progress[\s\S]*waiting for a response/],
+    [add, /same script again[\s\S]*before sending the repeated request/],
+    ['document.querySelector("input").onchange=()=>{' + add.replace('private-marker', 'other') + '}',
+      /another script after the browser finished checking/],
+  ].entries()) {
+    net.hold = undefined;
+    net.onRequest = () => {
+      if (net.requests.at(-1) === '/other.js') net.hold = req => req.emit('finish');
+    };
+    net.body = '<label><input type="checkbox">Coastal</label><script src="/private-marker.js"></script><script>' + code + '</script>';
+    if (index) await press('Edit brief');
+    await press('Review new site');
+    await heading('Allow this guest journey?');
+    assert.deepEqual(net.requests, []);
+    await press('Allow guest journey');
+    await heading('Exploration stopped');
+    const speech = await read('Start a new journey');
+    assert.match(speech, message);
+    assert.match(speech, /First unconfirmed instruction[\s\S]*Coastal/);
+    assert.doesNotMatch(speech, /private-marker|other\.js|scriptRule|scriptStage|scriptChanged/);
+    assert.equal(net.requests.splice(0).length, index === 0 ? 3 : 2);
+  }
+});

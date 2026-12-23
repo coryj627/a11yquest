@@ -4,10 +4,12 @@ import { EventEmitter } from 'node:events';
 import { mkdtempDisposableSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { extract, replayExtraction } from '../references/playwright/zip.mjs';
+import { scriptChecks } from '../skills/a11yquest-playwright/scripts/script-media.mjs';
 import { observeScriptRequests } from '../skills/a11yquest-playwright/scripts/script-initiator.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { stylesheetPolicy } from '../skills/a11yquest-playwright/scripts/static-styles.mjs';
@@ -69,6 +71,8 @@ test('one guest decision supports the compatibility type and independent ZIP ver
   assert.match(readFileSync(join(cwd, 'README.txt'), 'utf8'), /external scripts/);
   const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
   assert.equal(Object.keys(record.plan.scripts[0]).length, 1);
+  assert.equal(record.plan.scriptPolicy, 2);
+  for (const scriptPolicy of [1, 3, null, '2']) assert.throws(() => render({ ...record.plan, scriptPolicy }));
   for (const scripts of [null, [], [null, null], [{}], [{ address: 'invalid' }], [{ ['a'.repeat(64)]: 'raw' }]]) {
     assert.throws(() => render({ ...record.plan, scripts }));
   }
@@ -166,6 +170,10 @@ test('a legacy script stays bound to its page, media type, contents and independ
     if (requests !== undefined) assert.equal(log.requests, requests, name);
     if (['type', 'changed', 'address', 'added', 'removed', 'wrongPage'].includes(name)) {
       assert.equal(log.boundary, 'scriptChanged', name);
+      const reasons = { type: 'response', changed: 'response', address: 'address', added: 'address',
+        removed: 'missing', wrongPage: 'unexpected' };
+      assert.equal(log.scriptRule, reasons[name], name);
+      assert.equal(replay.scriptRule, log.scriptRule);
     }
     assert.doesNotMatch(JSON.stringify(log), /swallow\.js|synthetic-marker|private-marker/);
   }
@@ -178,6 +186,7 @@ test('an old interactive approval retains its original script response boundary'
   await app('approve', { token: result.approve });
   const record = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
   delete record.plan.storagePolicy;
+  delete record.plan.scriptPolicy;
   delete record.plan.scripts;
   assert.doesNotMatch(render(record.plan), /legacyScript|scriptChecks/);
   const dir = join(root, 'previous');
@@ -975,5 +984,169 @@ test('direct import and blocked evaluation each require fresh proof in the same 
       assert.equal(log.blockedEvaluation, 2);
       assert.equal(log.unassisted.outcome, 'completed');
     }
+  }
+});
+
+test('script verification distinguishes a late response, replaced document and overlap without changing the first stop', () => {
+  function setupChecks() {
+    const counts = {};
+    const guard = scriptChecks((ok, boundary) => {
+      if (!ok) {
+        counts.boundary ??= boundary;
+        throw Error(boundary);
+      }
+    }, counts);
+    guard.document();
+    return { guard, counts };
+  }
+  const url = new URL(asset, start);
+  for (const replaced of [true, false]) {
+    const { guard, counts } = setupChecks();
+    const deliver = guard.request(url);
+    guard.confirm();
+    if (replaced) guard.document();
+    assert.throws(() => deliver(script()), /scriptChanged/);
+    assert.equal(counts.scriptRule, replaced ? 'replaced' : 'lateResponse');
+  }
+  const duplicate = setupChecks();
+  const delivery = duplicate.guard.request(url);
+  delivery(script());
+  assert.throws(() => delivery(script()), /scriptChanged/);
+  assert.equal(duplicate.counts.scriptRule, 'duplicateDelivery');
+  const { guard, counts } = setupChecks();
+  const first = guard.request(url);
+  const other = guard.request(url);
+  assert.throws(() => other(script()), /scriptChanged/);
+  assert.equal(counts.scriptRule, 'repeatedResponse');
+  assert.throws(() => guard.document(), /scriptChanged/);
+  assert.throws(() => first(script()), /scriptChanged/);
+  assert.equal(counts.scriptRule, 'repeatedResponse');
+  assert.doesNotMatch(JSON.stringify(counts), /swallow|synthetic-marker|assets/);
+});
+
+const another = 'const node=document.createElement("script");node.type="module";' +
+  'node.src="/other.js";document.head.appendChild(node)';
+const repeat = another.replace('/other.js', asset);
+const visible = label.replace(' hidden', '');
+const immediate = tag.replace(' defer', '');
+
+test('script verification distinguishes pending, repeated and late requests without sending another request', async t => {
+  const { app, net, preview, allow } = setup(t);
+  const pending = 'addEventListener("load",()=>{import("/other.js")})';
+  const overlap = 'addEventListener("load",()=>{import("/other.js");import("/more.js")})';
+  for (const [code, rule, stage, sent] of [
+    [pending, 'pending', 'waiting', 3], [overlap, 'pending', 'overlap', 4],
+    [repeat, 'repeated', undefined, 2],
+    ['document.querySelector("input").onchange=()=>{' + another + '}', 'lateRequest', undefined, 2],
+    ['document.querySelector("input").onchange=()=>{' + repeat + '}', 'lateRepeat', undefined, 2],
+  ]) {
+    net.hold = undefined;
+    net.onRequest = () => {
+      if (net.requests.length > 2) net.hold = req => req.emit('finish');
+    };
+    net.body = visible + immediate + '<script>' + code + '</script>';
+    net.scripts = { [asset]: script(type, 'void 0;') };
+    const grant = await preview();
+    const stop = await allow(grant);
+    assert.equal(stop.boundary, 'scriptChanged', rule);
+    assert.equal(stop.scriptRule, rule);
+    assert.equal(stop.scriptStage, stage);
+    assert.equal(stop.blockedRequests, 1);
+    assert.equal(stop.requests, sent);
+    assert.equal(net.requests.splice(0).length, sent);
+    assert.deepEqual(stop.confirmed, []);
+    assert.equal(stop.stoppedAt.line, 1);
+    assert.equal(stop.approve, undefined);
+    assert.doesNotMatch(JSON.stringify(stop), /swallow|other\.js|more\.js|synthetic-marker|assets\//);
+    await assert.rejects(allow(grant));
+  }
+  assert.deepEqual((await app('home')).saved, []);
+});
+
+test('script verification retains the approved list and gives fixed reasons in independent ZIPs', async t => {
+  const { app, net, explore } = setup(t);
+  net.body = visible + immediate;
+  net.scripts = { [asset]: script(type, 'void 0;') };
+  const result = await explore();
+  assert.equal(result.status, 'complete');
+  const saved = await app('approve', { token: result.approve });
+  for (const [html, file, reason, sent] of [
+    [visible, script(), 'missing', 1],
+    [net.body, script(), 'response', 2],
+    [net.body + '<script>' + repeat + '</script>', net.scripts[asset], 'repeated', 2],
+    [net.body + '<script>document.querySelector("input").onchange=()=>{' + another + '}</script>',
+      net.scripts[asset], 'lateRequest', 2],
+    [net.body, net.scripts[asset], undefined, 2],
+  ]) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, html, '', false, {}, { [asset]: file });
+    const replay = replayExtraction(cwd);
+    if (!reason) {
+      assert.equal((await replay).unassisted.outcome, 'completed');
+      continue;
+    }
+    await assert.rejects(replay, { code: 1, stdout: /^indeterminate / });
+    const folder = join(cwd, 'runs');
+    const log = JSON.parse(readFileSync(join(folder, readdirSync(folder).find(f => f.endsWith('.json')))));
+    assert.equal(log.boundary, 'scriptChanged');
+    assert.equal(log.scriptRule, reason);
+    assert.equal(log.requests, sent);
+    assert.equal(log.blockedRequests, 1);
+    assert.deepEqual(log.unassisted.confirmed, []);
+    assert.doesNotMatch(JSON.stringify(log), /swallow|other\.js|synthetic-marker|assets\//);
+  }
+});
+
+// Test-only counterexample to waiting for the response or requestfinished.
+// Both variants deliver identical files and expose the same requested link.
+// No guest action is dispatched. The test releases the module's own await.
+test('script verification cannot infer completion from a finished request and a parsed module', { timeout: 15000 }, async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  net.body = '<header><nav><a href="/article">Exhibits</a></nav></header>' + importer;
+  net.scripts = { [parentFile]: parentScript('addEventListener("load",()=>{' + literal + '})') };
+  const child = parentScript('await new Promise(resolve=>{globalThis.releaseModule=resolve});' +
+    'if(innerWidth>1000)throw Error("synthetic-marker");document.title="Ready"');
+  for (const width of [800, 1200]) {
+    const page = await browser.newPage({ viewport: { width, height: 600 }, offline: true,
+      serviceWorkers: 'block', acceptDownloads: false });
+    const counts = { blockedRequests: 0 };
+    const guard = await protectInteractive(page, start, counts);
+    const held = Promise.withResolvers();
+    net.hold = undefined;
+    net.onRequest = () => {
+      if (net.requests.at(-1) === asset) net.hold = (_, respond) => held.resolve(respond);
+    };
+    const target = new URL(asset, start).href;
+    const session = await page.context().newCDPSession(page);
+    await session.send('Debugger.enable');
+    const parsed = Promise.withResolvers();
+    session.on('Debugger.scriptParsed', e => { if (e.url === target) parsed.resolve(); });
+    const finished = page.waitForEvent('requestfinished', r => r.url() === target);
+    await page.goto(await guard.begin());
+    const respond = await held.promise;
+    respond(Object.assign(Readable.from([Buffer.from(child.body)]), {
+      statusCode: 200, headers: child.headers, headersDistinct: child.fields, complete: true,
+    }));
+    await Promise.all([finished, parsed.promise]);
+    await page.waitForFunction(() => typeof globalThis.releaseModule === 'function');
+    guard.confirm();
+    assert.equal(counts.directImports, 1);
+    assert.equal(await page.title(), '');
+    assert.equal(await page.getByRole('link', { name: 'Exhibits' }).isVisible(), true);
+    const closed = page.waitForEvent('close', { timeout: 5000 });
+    await page.evaluate(() => { globalThis.releaseModule(); }).catch(() => {});
+    if (width > 1000) {
+      await closed;
+      assert.equal(counts.boundary, 'scriptError');
+      assert.throws(() => guard.confirm());
+    } else {
+      guard.confirm();
+      assert.equal(await page.title(), 'Ready');
+      await page.close();
+      await closed;
+    }
+    assert.deepEqual(net.requests.splice(0), ['/', parentFile, asset]);
   }
 });
