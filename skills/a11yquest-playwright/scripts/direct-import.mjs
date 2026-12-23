@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { matchesScriptAddress } from './script-source-diagnostic.mjs';
+import { scriptLoadingOperation } from './script-loading-operation.mjs';
 
 /* author */const importParser = createRequire(new URL('../../../references/ilts-04/package.json', import.meta.url));
 
@@ -33,6 +34,8 @@ export function directImport(doc, input, caller) {
       calls++;
       if (call.arguments.length === 1 && argument.type === 'StringLiteral') literal = argument;
     });
+/* author */    // Keep the already parsed source available only for the synchronous refusal explanation.
+/* author */    doc.explainImport = () => scriptLoadingOperation(tree, types, code, caller, input, atPoint);
     if (computed) return { rule: 'computed' };
     if (calls !== 1) return { rule: 'position' };
     if (!literal) return { rule: 'computed' };

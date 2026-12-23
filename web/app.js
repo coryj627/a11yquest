@@ -917,7 +917,22 @@ function explore(draft, interpretation) {
             address: 'The browser could not match the written file address to the request.',
             unavailable: 'The browser could not read the instructions in the requesting script.',
           }[state.importRule];
-          if (importReason) work.append(el('p', importReason));
+          const loading = importReason && {
+            appendChild: 'The browser pointed to a call to add an element to the page (appendChild).',
+            append: 'The browser pointed to a call to add content at the end of a page section (append).',
+            prepend: 'The browser pointed to a call to add content at the start of a page section (prepend).',
+            insertBefore: 'The browser pointed to a call to insert an element (insertBefore).',
+            replaceChildren: 'The browser pointed to a call to replace the contents of an element (replaceChildren).',
+            replaceChild: 'The browser pointed to a call to replace an element (replaceChild).',
+            srcAssignment: 'The browser pointed to code setting a file address.',
+            srcAttribute: 'The browser pointed to a call to set a file address on an element.',
+            documentWrite: 'The browser pointed to a call to write content into the page.',
+            returnImport: 'The browser pointed to the statement returning an import, so it could not verify the exact import location.',
+            argumentImport: 'The browser pointed to a call containing an import, so it could not verify the exact import location.',
+            computedImport: 'The browser pointed to an import that uses an expression for the file address.',
+            unknown: ['position', 'computed'].includes(state.importRule) && 'The browser could not tell how the script requested this file.',
+          }[state.importOperation];
+          if (importReason) work.append(el('p', loading || importReason));
         }
       }
       if (state.alternatives?.length > 1) {

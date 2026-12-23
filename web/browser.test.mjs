@@ -1236,8 +1236,18 @@ test('keyboard and Virtual explain inline script verification without exposing f
   await heading('Exploration stopped');
   const parent = await read('Start a new journey');
   assert.match(parent, /script the browser had already checked on this page requested the file[\s\S]*First unconfirmed instruction/);
-  assert.match(parent, /could not confirm that the code making the request named this file directly/);
-  assert.doesNotMatch(parent, /parent-marker|hidden-marker|externalScript|scriptInitiator/);
+  assert.match(parent, /add content at the end of a page section \(append\)/);
+  assert.doesNotMatch(parent, /parent-marker|hidden-marker|externalScript|scriptInitiator|importOperation/);
+  net.scripts['/parent-marker.js'] = { body: 'true?import("' + path + '"):null',
+    headers: { 'content-type': 'text/javascript', 'content-disposition': 'inline' },
+    fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] } };
+  await press('Edit brief');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await heading('Exploration stopped');
+  const uncertain = await read('Start a new journey');
+  assert.match(uncertain, /could not tell how the script requested this file[\s\S]*First unconfirmed instruction/);
+  assert.doesNotMatch(uncertain, /parent-marker|hidden-marker|importOperation|page section \(append\)/);
   net.body = '<script defer src="' + path + '"></script>' + label;
   await press('Edit brief');
   await press('Review new site');
@@ -1251,7 +1261,7 @@ test('keyboard and Virtual explain inline script verification without exposing f
   await press('Review Playwright run');
   await heading('Allow one Playwright run?');
   assert.match(await read('Allow one run'), /same external scripts/);
-  assert.deepEqual(net.requests, ['/', path, '/', path, '/', '/parent-marker.js', path, '/', path]);
+  assert.deepEqual(net.requests, ['/', path, '/', path, '/', '/parent-marker.js', path, '/', '/parent-marker.js', path, '/', path]);
 });
 
 test('keyboard and Virtual separate an unverified page stop from browser operation diagnostics', async t => {
