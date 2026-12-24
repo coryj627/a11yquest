@@ -4,15 +4,27 @@
 export async function routerPage(session, frame, source) {
   function inspect() {
     return new Promise(resolve => {
+      // The host also bounds the whole inspection. Release browser-side
+      // callbacks even when this observer is used on its own.
+      let frame, observer;
+      const timer = setTimeout(() => finish(null), 1000);
+      function finish(value) {
+        clearTimeout(timer);
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        observer?.disconnect();
+        resolve(value);
+      }
       function observe() {
         const state = history.state?.__PRIVATE_NEXTJS_INTERNALS_TREE;
-        if (!state) return requestAnimationFrame(observe);
+        if (!state) {
+          frame = requestAnimationFrame(observe);
+          return;
+        }
         const links = [...document.querySelectorAll('a[href^="/"]')];
-        if (!links.length || links.length > 256) return resolve(null);
-        const observer = new IntersectionObserver(entries => {
-          observer.disconnect();
-          if (entries.length !== links.length) return resolve(null);
-          resolve({
+        if (!links.length || links.length > 256) return finish(null);
+        observer = new IntersectionObserver(entries => {
+          if (entries.length !== links.length) return finish(null);
+          finish({
             source: location.href,
             links: entries.filter(entry => entry.isIntersecting && entry.intersectionRatio > 0)
               .map(entry => entry.target.href),

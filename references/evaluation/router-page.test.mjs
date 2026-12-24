@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { digest } from './deployed-assets.mjs';
 import { start } from '../playwright/document-transport.mjs';
 import { routerPage, routerPrediction } from './router-page.mjs';
@@ -44,6 +45,15 @@ test('an unknown link or unsupported history cannot supply a prediction', () => 
     change(next.tree);
     assert.throws(() => predict(next));
   }
+});
+
+test('an isolated observer stops without router history even without the host deadline', { timeout: 6000 }, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
+  const session = await page.context().newCDPSession(page);
+  const { frameTree } = await session.send('Page.getFrameTree');
+  await assert.rejects(routerPage(session, frameTree.frame.id, page.url()), /Missing page evidence/);
 });
 
 test('a page observation must come from the active frame and expected document', async () => {
