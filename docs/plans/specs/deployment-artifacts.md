@@ -47,7 +47,7 @@ Both ordinary views in both builds verified the header link, side link, choice a
 
 This is a controlled comparison with two small unminified builds, explicit entry points, stable asset names and a trusted scoring fixture. It measures coverage of script requests. It cannot establish user accessibility, consent to execute an action, or how often sites publish suitable artifacts. Optional candidates are counted without downloading them from a site.
 
-A useful next check would compare an existing operator-owned deployment and its unchanged build outputs against an independent request trace. Measure which evidence is available without new metadata, which bytes tie it to the deployed version and what remains undiscoverable. Keep a runtime-only request blocked even if the corresponding file exists elsewhere in the deployment.
+The [owner deployment comparison](deployed-assets.md) followed this experiment with an existing Next.js build. Its homepage declarations predicted more first-party requests than the startup manifest. Matching individual bytes still left release identity unresolved. A file elsewhere in a build gives no permission to load it.
 
 ## Reproduce
 
