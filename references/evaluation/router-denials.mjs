@@ -75,6 +75,12 @@ export function varyRouter(page, session, values, mode, record) {
         if (mode === 'extra parameter') url.searchParams.append('_rsc', values[1]);
         if (mode === 'other origin') url.hostname = 'other.invalid';
         if (mode === 'unlisted') url.pathname = '/unlisted';
+        if (mode === 'substitute') {
+          // A valid link in this document, outside the prefetch area.
+          const other = [...document.links].find(a => a.pathname.startsWith('/blog/') &&
+            a.getBoundingClientRect().top > innerHeight + 200);
+          url.pathname = other.pathname;
+        }
         if (mode === 'missing prefetch') return Promise.reject(new TypeError('No request'));
         if (mode === 'premature') {
           const headers = new Headers(init.headers);
