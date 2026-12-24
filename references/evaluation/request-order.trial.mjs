@@ -1,4 +1,4 @@
-// #233 and #235. Synthetic transport and disposable builds only. Neither the regular
+// #233, #235 and #237. Synthetic transport and disposable builds only. Neither the regular
 // author nor an existing ZIP can opt into the experiment.
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { simulateDocuments, start, transport } from '../playwright/document-tran
 import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
 import { notificationWindow } from './request-order.mjs';
 import { nativeResponses } from './native-responses.mjs';
+import { receiptWindow } from './receipt-timing.mjs';
 
 const home = '<header><nav><a hidden href="/article">Exhibits</a></nav></header>' +
   '<script type="module" src="/parent.js"></script>';
@@ -23,11 +24,32 @@ const script = body => ({ body, headers: { 'content-type': 'text/javascript', 'c
   fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] } });
 const files = { '/parent.js': script(caller), '/child.js': script(reveal) };
 
+// Separate diagnostic. The original stop has already aborted the guest.
+// Listen only during normal shutdown, without a timer or a path to resume.
+function observeShutdown(session, network, counts) {
+  if (network.size !== 1) return;
+  const [{ event, sent }] = network.values();
+  if (!sent || event.resourceType !== 'Script') return;
+  const start = performance.now();
+  counts.receiptCutoff = counts.idResponses;
+  counts.receiptTiming = 'unseen';
+  session.once('Network.responseReceived', report => {
+    const { response } = report;
+    const same = report.requestId === event.networkId && report.frameId === event.frameId &&
+      report.type === 'Script' && response.url === event.request.url && response.status === 200;
+    counts.receiptTiming = same ? 'after-stop' : 'other';
+    counts.receiptUs = Math.round((performance.now() - start) * 1000);
+  });
+  process.emit('trial-receipt-cutoff');
+}
+
 // Work only on copies before review. Fail on an unexpected integration point.
 // The normal generator, approval, extraction and replay integrity checks then
 // bind the experimental code to each fresh grant.
 async function build(t, variant) {
-  assert(['immediate', 'bounded', 'native'].includes(variant));
+  const timing = ['measure', 'synchronize'].includes(variant);
+  const shutdown = variant === 'shutdown';
+  assert(timing || shutdown || ['immediate', 'bounded', 'native'].includes(variant));
   const bounded = variant === 'bounded';
   const dir = temporary(t);
   for (const path of ['LICENSE', 'web', 'skills', 'references/evaluation/briefs.json']) {
@@ -35,31 +57,47 @@ async function build(t, variant) {
   }
   symlinkSync(fileURLToPath(new URL('../ilts-04/', import.meta.url)), join(dir, 'references/ilts-04'), 'junction');
   writeFileSync(join(dir, 'package.json'), '{"private":true,"type":"module"}');
-  function insert(name, marker, lines, replacement = marker) {
-    const path = join(dir, 'skills/a11yquest-playwright/scripts', name + '.mjs');
+  function edit(relative, marker, lines, replacement = marker) {
+    const path = join(dir, relative);
     const source = readFileSync(path, 'utf8');
     assert.equal(source.split(marker).length, 2);
     writeFileSync(path, source.replace(marker, () => lines + '\n' + replacement));
   }
+  const insert = (name, ...args) => edit('skills/a11yquest-playwright/scripts/' + name + '.mjs', ...args);
   // Only the direct-import session is instrumented. The independent replay
   // observer of blocked evaluation keeps its own original event stream.
   insert('script-initiator', '    delivering(url, body) {',
     '    attach() { process.emit("trial-session", session); },' +
     (bounded ? '\n    begin: notificationWindow(session, () => doc),' : ''));
   if (bounded) insert('script-initiator', 'export async function observeScriptRequests', notificationWindow.toString());
-  if (variant === 'native') {
+  if (variant === 'native' || timing || shutdown) {
     // Use the direct import observer's own session and document, including
     // in an extracted ZIP. No extra navigation, origin or browser grant.
     insert('script-initiator', '    delivering(url, body) {',
       '    native: { session, current: () => doc },');
     insert('interactive', 'export async function protectInteractive', nativeResponses.toString());
+    if (shutdown) insert('interactive', 'export async function protectInteractive', observeShutdown.toString());
+    if (timing) {
+      insert('interactive', 'export async function protectInteractive', receiptWindow.toString());
+      insert('interactive', '    confirm() {', '    confirm(setup = false) {', '');
+      // Only the first setup call can suspend. Keep the synchronous seals
+      // ahead of it and repeat the guard before clearing the observation.
+      edit('web/discovery.mjs', '    guard.confirm();\n    if (!response?.ok()',
+        '    await guard.confirm(true);', '    if (!response?.ok()');
+      edit('skills/a11yquest-playwright/assets/journey.spec.mjs.in',
+        '/* public */      guard.confirm();', '/* public */      await guard.confirm(!current);', '');
+    }
     insert('interactive', "  await context.route('**/*', async route => {",
-      "  const ids = await nativeResponses(initiators.native, counts, stopped, () => outside('unverified'));");
+      "  const ids = await nativeResponses(initiators.native, counts, stopped, () => outside('unverified')" +
+      (timing ? ", receiptWindow(initiators.native, page, stopped, counts, '" + variant +
+        "', () => process.emit('trial-receipt-cutoff'))" : shutdown ? ", undefined, observeShutdown" : "") + ");");
     insert('interactive', '      response ??= await read(target, kind, false, resourceProgress);',
       '      const deliver = await ids.hold(route);\n      stopped.throwIfAborted();');
     insert('interactive', '      await route.fulfill({ status: 200, ...response });',
       '      await deliver({ status: 200, ...response });', '');
-    insert('interactive', '/* dependency */      initiators?.clear();', '      ids.confirm();');
+    insert('interactive', '/* dependency */      initiators?.clear();', timing ?
+      '      const wait = ids.confirm(setup);\n      if (wait) return wait.then(() => this.confirm());' :
+      '      ids.confirm();');
   }
   insert('interactive', '/* dependency */  styles.directImport =', [
     '  initiators?.attach();',
@@ -95,12 +133,17 @@ async function build(t, variant) {
 // Test transport can hold or omit a genuine notification. It cannot invent
 // a caller, send a browser request or supply permission. The hooks live only
 // in the host process and in the temporary Playwright worker configuration.
-function schedule(mode) {
+function schedule(mode, client) {
   if (mode === 'natural') return () => {};
   let release, checked = false;
   function check() {
     checked = true;
     if (mode !== 'omit' && release) queueMicrotask(release);
+  }
+  function cutoff() {
+    client?.abort();
+    if (release && mode === 'receipt-shutdown') queueMicrotask(release);
+    else if (release) setImmediate(release);
   }
   function attach(session) {
     if (mode === 'native-disabled') {
@@ -110,6 +153,18 @@ function schedule(mode) {
     const emit = session.emit.bind(session);
     let parent;
     session.emit = (name, event, ...rest) => {
+      if (mode.startsWith('receipt-')) {
+        if (name === 'Network.responseReceived' && event.response.url.endsWith('/child.js')) {
+          if (mode === 'receipt-missing') return true;
+          release = () => {
+            if (mode === 'receipt-invalid') event = { ...event, response: { ...event.response, status: 403 } };
+            emit(name, event, ...rest);
+            if (mode === 'receipt-repeat') emit(name, event, ...rest);
+          };
+          return true;
+        }
+        return emit(name, event, ...rest);
+      }
       // Withhold only the independent observer's post-delivery receipt.
       // The actual request, pause, response and Playwright event are unchanged.
       if (mode === 'native-receipt' && name === 'Network.responseReceived' &&
@@ -145,15 +200,18 @@ function schedule(mode) {
   }
   process.once('trial-session', attach);
   process.once('trial-check', check);
+  if (mode.startsWith('receipt-')) process.once('trial-receipt-cutoff', cutoff);
   return () => {
     process.off('trial-session', attach);
     process.off('trial-check', check);
+    process.off('trial-receipt-cutoff', cutoff);
   };
 }
 
 function summary(result) {
   return { outcome: result.status ?? result.unassisted.outcome, notification: result.notification,
     pauses: result.idPauses, received: result.idResponses, stop: result.idStop,
+    cutoff: result.receiptCutoff, receipt: result.receiptTiming, us: result.receiptUs,
     boundary: result.boundary, script: result.scriptRule, reads: result.requests,
     imports: result.directImports, refusals: result.blockedEvaluation, delivered: result.scriptResponses,
     ms: result.browserMs ?? result.elapsedMs };
@@ -162,9 +220,10 @@ function summary(result) {
 async function explore(app, net, mode, scripts = files) {
   Object.assign(net, { body: home, article, scripts });
   const preview = await app('explorepreview', { url: start, brief: 'Go to Exhibits using the header navigation' });
-  const detach = schedule(mode);
+  const client = mode === 'receipt-disconnect' ? new AbortController() : undefined;
+  const detach = schedule(mode, client);
   try {
-    const result = await app('exploreallow', { token: preview.token });
+    const result = await app('exploreallow', { token: preview.token }, client?.signal);
     await assert.rejects(app('exploreallow', { token: preview.token }));
     return result;
   } finally { detach(); }
@@ -451,31 +510,143 @@ test('native response IDs in a fresh guest and independent ZIP', { timeout: 1200
   assert.equal(disabled.scriptResponses, undefined);
 });
 
-// Each worker alternates the order of both builds. Keep #233's classified
-// stops in the measurements. Every native interruption fails the series,
-// even if the guest correctly refused to proceed.
-const series = process.env.A11YQUEST_ORDER_SERIES;
-if (['1', 'native'].includes(series)) test('ordinary timing', async t => {
+function cutoffStop(result, timing, reason = 'incomplete') {
+  if (result.unassisted) {
+    assert.equal(result.unassisted.outcome, 'indeterminate');
+    assert.deepEqual(result.unassisted.confirmed, []);
+    assert.equal(result.startingState, 'unverified');
+    assert.equal(result.commandCount, 1);
+  } else {
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.approve, undefined);
+  }
+  assert.equal(result.boundary, 'unverified');
+  assert.equal(result.idStop, reason);
+  assert.equal(result.receiptCutoff, 2);
+  assert.equal(result.receiptTiming, timing);
+  assert.equal(result.idResponses, ['late', 'conflict'].includes(timing) ? 3 : 2);
+  assert.equal(result.requests, 3);
+  assert.equal(result.scriptResponses, 2);
+  assert.equal(result.blockedEvaluation, 2);
+  assert.equal(result.directImports, 1);
+  assert.equal(result.blockedRequests, 1);
+}
+
+test('receipt timing preserves the first cutoff and requires new evidence in each ZIP', { timeout: 120000 }, async t => {
   const net = transport(t.mock);
-  const immediate = await build(t, 'immediate');
-  const variant = series === 'native' ? 'native' : 'bounded';
-  const pair = [['immediate', immediate], [variant, await build(t, variant)]];
+  for (const variant of ['measure', 'synchronize']) {
+    const app = (await build(t, variant))(t);
+    const visit = await explore(app, net, 'receipt-late');
+    t.diagnostic(variant + ' visit ' + JSON.stringify(summary(visit)));
+    if (variant === 'measure') cutoffStop(visit, 'late');
+    else linked(visit);
+    assert.equal(visit.receiptTiming, 'late');
+    // A stopped exploration cannot supply a grant for the ZIP comparison.
+    const source = variant === 'measure' ? await explore(app, net, 'natural') : visit;
+    linked(source);
+    const saved = await app('approve', { token: source.approve });
+    const run = await replay(t, app, saved, 'receipt-late');
+    t.diagnostic(variant + ' replay ' + JSON.stringify(summary(run)));
+    if (variant === 'measure') cutoffStop(run, 'late');
+    else linked(run);
+    assert.equal(run.receiptTiming, 'late');
+    for (const result of [visit, run]) {
+      assert.equal(result.receiptCutoff, 2);
+      assert(result.receiptUs >= 0 && result.receiptUs <= 10000);
+    }
+    const omitted = await replay(t, app, saved, 'receipt-missing');
+    t.diagnostic(variant + ' missing ' + JSON.stringify(summary(omitted)));
+    cutoffStop(omitted, 'unobserved');
+    assert.equal(omitted.receiptUs, undefined);
+    if (variant === 'measure') continue;
+    const missing = await explore(app, net, 'receipt-missing');
+    cutoffStop(missing, 'unobserved');
+    const cancelled = await explore(app, net, 'receipt-disconnect');
+    t.diagnostic('Disconnected ' + JSON.stringify(summary(cancelled)));
+    assert.equal(cancelled.reason, 'cancelled');
+    assert.equal(cancelled.receiptTiming, 'cancelled');
+    assert.equal(cancelled.requests, 3);
+    assert.deepEqual(cancelled.confirmed, []);
+    assert.equal(cancelled.approve, undefined);
+    const repeated = await replay(t, app, saved, 'receipt-repeat');
+    t.diagnostic('Repeated ' + JSON.stringify(summary(repeated)));
+    cutoffStop(repeated, 'conflict');
+    const invalid = await replay(t, app, saved, 'receipt-invalid');
+    t.diagnostic('Invalid ' + JSON.stringify(summary(invalid)));
+    cutoffStop(invalid, 'cancelled', 'response');
+    for (const [child, reason] of [
+      [script(reveal + ' '), 'response'],
+      [{ ...files['/child.js'], pending: true }, 'pending'],
+    ]) {
+      const refused = await replay(t, app, saved, 'natural', { ...files, '/child.js': child });
+      stoppedAtSetup(refused);
+      assert.equal(refused.scriptRule, reason);
+      assert.equal(refused.receiptCutoff, undefined);
+    }
+    const wrong = await replay(t, app, saved, 'receipt-late', files, '<h1>Elsewhere</h1>');
+    assert.equal(wrong.receiptTiming, 'late');
+    assert.equal(wrong.unassisted.reason, 'outcome');
+    assert.deepEqual(wrong.unassisted.confirmed, []);
+    assert.equal(wrong.idResponses, 4);
+    assert.equal(wrong.blockedRequests, 0);
+  }
+});
+
+test('receipt timing during shutdown records a report without overriding the stop', async t => {
+  const net = transport(t.mock);
+  const app = (await build(t, 'shutdown'))(t);
+  const late = await explore(app, net, 'receipt-shutdown');
+  t.diagnostic('After stop ' + JSON.stringify(summary(late)));
+  cutoffStop(late, 'after-stop');
+  const absent = await explore(app, net, 'receipt-missing');
+  cutoffStop(absent, 'unseen');
+});
+
+const series = process.env.A11YQUEST_ORDER_SERIES;
+// Sample the original exploration cutoff more often, without granting
+// approval or replay. The diagnostic build cannot resume a stopped visit.
+if (['observe', 'shutdown'].includes(series)) test('observation only', async t => {
+  const net = transport(t.mock);
+  const variant = series === 'shutdown' ? 'shutdown' : 'measure';
+  const open = await build(t, variant);
+  for (let i = 1; i <= 100; i++) await t.test('visit ' + i, async run => {
+    const visit = await explore(open(run), net, 'natural');
+    run.diagnostic(variant + ' visit ' + JSON.stringify(summary(visit)));
+    if (visit.status === 'complete') linked(visit);
+    else if (variant === 'shutdown') {
+      assert(['after-stop', 'unseen'].includes(visit.receiptTiming));
+      cutoffStop(visit, visit.receiptTiming);
+    } else cutoffStop(visit, 'late');
+  });
+});
+
+// Each worker alternates the order of both builds. Keep #233's classified
+// stops in the measurements. #237 measures the first cutoff in both builds.
+// Only the diagnostic build is expected to stop on a verified late receipt.
+if (['1', 'native', 'receipts'].includes(series)) test('ordinary timing', async t => {
+  const net = transport(t.mock);
+  const names = series === 'receipts' ? ['measure', 'synchronize'] :
+    ['immediate', series === 'native' ? 'native' : 'bounded'];
+  const pair = [];
+  for (const name of names) pair.push([name, await build(t, name)]);
   for (let round = 1; round <= 40; round++) {
     for (const [name, open] of pair) await t.test(name + ' ' + round, async run => {
       const app = open(run);
       const visit = await explore(app, net, 'natural');
       run.diagnostic(name + ' visit ' + JSON.stringify(summary(visit)));
-      if (name !== 'native' && visit.status !== 'complete') {
+      if (name === 'measure' && visit.status !== 'complete') return cutoffStop(visit, 'late');
+      const verify = ['immediate', 'bounded'].includes(name) ? completed : linked;
+      if (verify === completed && visit.status !== 'complete') {
         assert.equal(visit.approve, undefined);
         assert.equal(visit.boundary, 'scriptSource');
         return;
       }
-      const verify = name === 'native' ? linked : completed;
       verify(visit);
       const saved = await app('approve', { token: visit.approve });
       const result = await replay(run, app, saved, 'natural');
       run.diagnostic(name + ' replay ' + JSON.stringify(summary(result)));
-      if (name === 'native' || result.unassisted.outcome === 'completed') return verify(result);
+      if (name === 'measure' && result.unassisted.outcome !== 'completed') return cutoffStop(result, 'late');
+      if (verify === linked || result.unassisted.outcome === 'completed') return verify(result);
       stoppedAtSetup(result);
       assert(result.boundary === 'scriptSource' || result.scriptRule === 'pending');
     });

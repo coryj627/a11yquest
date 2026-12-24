@@ -1,7 +1,7 @@
 // #235. Embedded only in the disposable header comparison. Playwright owns
 // each route, Chromium holds its empty denial, and the original guard is the
 // only source of bytes. Neither a pause nor the marker can grant a read.
-export async function nativeResponses({ session, current }, counts, signal, stop) {
+export async function nativeResponses({ session, current }, counts, signal, stop, receipt, afterStop) {
   const marker = 'x-trial-response';
   const waiting = new Map();
   const network = new Map();
@@ -66,8 +66,18 @@ export async function nativeResponses({ session, current }, counts, signal, stop
   await session.send('Fetch.enable', { patterns: ['Document', 'Script'].map(resourceType =>
     ({ resourceType, requestStage: 'Response' })) });
   return {
-    confirm() {
-      if (waiting.size || network.size) refuse('incomplete');
+    confirm(setup = false) {
+      if (setup && !failed && !waiting.size && network.size && receipt) {
+        const pending = receipt(network);
+        if (pending) return pending.then(verified => {
+          if (!verified) refuse('incomplete');
+          this.confirm();
+        });
+      }
+      if (waiting.size || network.size) {
+        refuse('incomplete');
+        if (counts.idStop === 'incomplete') afterStop?.(session, network, counts);
+      }
       signal.throwIfAborted();
       if (failed) throw Error('Native observer unavailable');
     },
@@ -90,6 +100,7 @@ export async function nativeResponses({ session, current }, counts, signal, stop
       clearTimeout(timer);
       if (performance.now() >= until) refuse('timeout');
       if (!record || failed) throw Error('No native match');
+      if (receipt) record.request = request;
       return async ({ status, headers, body }) => {
         const { doc, event } = record;
         if (failed || signal.aborted || status !== 200 || !Buffer.isBuffer(body) || record.sent ||
