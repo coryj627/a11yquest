@@ -760,6 +760,8 @@ The fixture varied the viewport to select each branch. Only the comparison inspe
 
 ### Browser evidence before script delivery
 
+The [separately isolated browser comparison](isolated-browser.md) tests a different trust boundary with fixed synthetic files. It grants no public read or execution permission and adds no fallback to the guest or its exported script.
+
 [#220](https://github.com/coryj627/a11yquest/issues/220) · [Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Isolated comparison](../../../references/evaluation/script-insertion.test.mjs) · [Reason for the comparison](../unfamiliar-site-sessions.md#original-journey-retest)
 
 **Decision.** Keep withholding the undeclared script and stop before acting. Chromium could distinguish the original element from a replacement in these fixtures. It could also show the function’s address argument. The observations could not establish that only that element would use the response. No debugger pauses, new permissions or exceptions enter the runner or ZIP.
