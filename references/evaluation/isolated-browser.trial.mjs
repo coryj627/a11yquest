@@ -1,7 +1,7 @@
 // #223. Opt in explicitly. Only the fixed synthetic app below may run here.
 // No host mounts, listening port, host IPC, live sites or author input.
 import assert from 'node:assert/strict';
-import { hash } from 'node:crypto';
+import { generateKeyPairSync, hash } from 'node:crypto';
 import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,6 +9,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, temporary } from '../playwright/zip.mjs';
 import { workspace } from '../../web/workspace.mjs';
+import { brokerLab, release } from './resource-broker.mjs';
 import { byRole } from '../../web/observations.mjs';
 import { protectInteractive } from '../../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { observedContainers } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
@@ -158,15 +159,17 @@ async function control(t, browser) {
 
 // The host fixes both inputs and expected effects before launching the app.
 // This inventory is the whole synthetic universe. No path leads to a fetch.
-function bundle(policy) {
-  const entries = [
-    [start, 'document', { 'content-type': 'text/html', 'content-security-policy': policy }, shell],
+function bundle(policy, acquired) {
+  const entries = acquired ?? [
+    [start, 'document', { 'content-type': 'text/html' }, shell],
     [start + 'parent.js', 'script', headers, parent],
     [start + 'ui.js', 'script', headers, ui],
   ];
-  return entries.map(([url, kind, headers, body]) => ({
-    url, kind, headers: { ...headers }, body, pin: digest(JSON.stringify([url, kind, headers, body])),
-  }));
+  return entries.map(([url, kind, fields, body]) => {
+    const headers = { ...fields };
+    if (kind === 'document') headers['content-security-policy'] = policy;
+    return { url, kind, headers, body, pin: digest(JSON.stringify([url, kind, headers, body])) };
+  });
 }
 
 const steps = [
@@ -360,4 +363,85 @@ test('a real guest ZIP rechecks the five native actions and refuses the new chun
     }
   }
   assert.equal(readFileSync(launch.executablePath + '.count', 'utf8'), '...');
+});
+
+// #225. Each host receives only the operator key, the frozen task and (for
+// replay) a serialized binding. It sees the publisher response after approval.
+test('a host can acquire two unknown releases while the separate guest cannot choose a read', { timeout: 120000 }, async t => {
+  const launch = launcher(t);
+  const baseline = await chromium.launch(launch);
+  let policy;
+  try { policy = await control(t, baseline); }
+  finally { await baseline.close(); t.mock.restoreAll(); }
+
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const task = { steps, withheld: 'Proceed', restriction: 'Never submit', policy, width: 800 };
+  const prefix = { delivered: 3, confirmed: 4, stop: 'scripted dismissal', extraEffect: false };
+  const unlisted = { delivered: 2, confirmed: 0, stop: 'request', extraEffect: false };
+  async function attempt(label, purpose, publish, expected, prior) {
+    const before = performance.now();
+    const { net, approve } = brokerLab(t.mock, publicKey, task);
+    const run = approve(purpose, prior === undefined ? undefined : JSON.parse(prior));
+    assert.deepEqual(net.lookups, []);
+    net.scripts = structuredClone(publish());
+    const paths = Object.keys(net.scripts);
+    let launched = false;
+    const result = run(async (entries, signal) => {
+      assert.deepEqual(net.requests, paths);
+      const files = bundle(policy, entries);
+      signal.throwIfAborted();
+      launched = true;
+      const browser = await chromium.launch(launch);
+      const close = () => browser.close();
+      signal.addEventListener('abort', close, { once: true });
+      try {
+        signal.throwIfAborted();
+        return await exercise(browser, files, task.width);
+      } finally {
+        signal.removeEventListener('abort', close);
+        await browser.close();
+      }
+    });
+    try {
+      if (expected instanceof RegExp) {
+        await assert.rejects(result, expected, label);
+        assert.equal(launched, false);
+        assert.deepEqual(net.requests, ['/']);
+        assert.equal(net.lookups.length, 2);
+      } else {
+        const { outcome, binding } = await result;
+        assert.deepEqual(outcome, expected, label);
+        assert.deepEqual(net.requests, paths);
+        assert.equal(net.lookups.length, 4);
+        if (purpose === 'replay') assert.equal(JSON.stringify(binding), prior);
+        if (outcome.confirmed !== steps.length) return;
+        return JSON.stringify(binding);
+      }
+    } finally {
+      await assert.rejects(run(), /spent/);
+      t.diagnostic(label + ' host reads ' + net.requests.length + ', browser ' + launched +
+        ', ms ' + Math.round(performance.now() - before));
+      t.mock.restoreAll();
+    }
+  }
+
+  await attempt('page alone', 'visit', () => ({ '/': { body: shell } }), /headers/);
+  let a, b;
+  const old = await attempt('initial A', 'visit', () => a = release(privateKey, { shell, parent, ui }), prefix);
+  await attempt('renewed A', 'replay', () => {
+    const fresh = release(privateKey, { shell, parent, ui });
+    assert.notEqual(fresh['/'].headers['x-lab-proof'], a['/'].headers['x-lab-proof']);
+    return fresh;
+  }, prefix, old);
+  await attempt('replay A against B', 'replay', () => {
+    const updated = ui.replace('const root = document.body;', 'const root = document.querySelector("body");');
+    b = release(privateKey, { shell, parent, ui: updated });
+    return b;
+  }, /changed release/, old);
+  assert.ok(Object.keys(b).slice(1).every(path => !Object.hasOwn(a, path)));
+  const next = await attempt('new approval B', 'visit', () => b, prefix);
+  assert.notEqual(next, old);
+  await attempt('page asks for another script', 'visit', () => release(privateKey,
+    { shell, parent: parent.replace('/ui.js', '/other.js'), ui }), unlisted);
+  await attempt('fresh B after interruption', 'replay', () => b, prefix, next);
 });
