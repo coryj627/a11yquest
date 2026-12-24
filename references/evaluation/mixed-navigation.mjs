@@ -31,14 +31,16 @@ export function linkModule(bytes) {
 
 // Embedded in both disposable guests. Accept only the simple server-rendered
 // header used here, with one visible anchor for every declared link. No
-// client-component inference, script execution or observation of traffic.
-export function linkKinds(view, pin, digest) {
+// script execution or observation of traffic. Only the separate public
+// experiment can provide an alternative check for the component record.
+export function linkKinds(view, pin, digest, checkPublic) {
   function requireEvidence(ok) {
     if (!ok) throw Error('Unsupported link evidence');
   }
   const { scripts, links, source } = view;
   requireEvidence(Array.isArray(scripts) && scripts.length > 0 && scripts.length <= 16 &&
-    digest(JSON.stringify(scripts)) === pin.payload && Number.isSafeInteger(pin.module));
+    digest(JSON.stringify(scripts)) === pin.payload &&
+    (checkPublic ? !Object.hasOwn(pin, 'module') : Number.isSafeInteger(pin.module)));
   const prefix = 'self.__next_f.push(';
   let data = '';
   for (const script of scripts) {
@@ -85,7 +87,9 @@ export function linkKinds(view, pin, digest) {
     const row = rows.get(type.slice(2));
     requireEvidence(row?.startsWith('I['));
     const ref = JSON.parse(row.slice(1));
-    requireEvidence(ref.length === 3 && ref[0] === pin.module && Array.isArray(ref[1]) && ref[2] === '');
+    requireEvidence(Array.isArray(ref) && ref.length === 3 && Array.isArray(ref[1]) && ref[2] === '');
+    if (checkPublic) checkPublic(ref, rows);
+    else requireEvidence(ref[0] === pin.module);
     if (props.prefetch === false) return 'on-click';
     requireEvidence(!Object.hasOwn(props, 'prefetch'));
     return 'prefetch';

@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { temporary } from '../playwright/zip.mjs';
-import { digest, inventory, predict, replayRecord, score } from './deployed-assets.mjs';
+import { digest, inventory, predict, publicResponses, replayRecord, score } from './deployed-assets.mjs';
 
 const origin = 'https://example.org';
 const script = '/_next/static/chunks/main.js';
@@ -26,6 +26,34 @@ function fixture(t) {
   write('static/chunks/home.css', 'body {}');
   return { root, write };
 }
+
+test('public snapshots need only response files and bind the exact two documents and scripts', t => {
+  const root = temporary(t);
+  mkdirSync(join(root, '_next/static/chunks'), { recursive: true });
+  const write = (file, bytes) => writeFileSync(join(root, file), bytes);
+  const read = (destination = '/about') => publicResponses(root, { destination, keepChunks: true });
+  write('index.html', 'home');
+  write('about.html', 'about');
+  write(script, 'script');
+  assert.throws(() => inventory(root));
+  const initial = read();
+  assert.deepEqual(initial.roots, []);
+  assert.deepEqual([...initial.files], [[script, digest('script')]]);
+  assert.equal(initial.chunks.get(script).toString(), 'script');
+  write('BUILD_ID', 'ignored');
+  write('other.html', 'ignored');
+  assert.equal(read().binding, initial.binding);
+  for (const file of [script, 'index.html', 'about.html']) {
+    const before = read();
+    write(file, 'changed');
+    assert.notEqual(read().binding, before.binding);
+  }
+  for (const path of ['/index', '/missing', '/./about', '/about?a', '../about', '/other#', null]) {
+    assert.throws(() => read(path));
+  }
+  write(script, '');
+  assert.throws(() => read());
+});
 
 test('freeze even unused bytes, reject stale IDs, incomplete builds and non-local names', t => {
   const { root, write } = fixture(t);

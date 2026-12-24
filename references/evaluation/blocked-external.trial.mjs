@@ -7,17 +7,22 @@ import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
-import { assetResponses, declarations, digest, inventory, predict } from './deployed-assets.mjs';
+import { assetResponses, declarations, digest, inventory, predict, publicResponses } from './deployed-assets.mjs';
 import { concurrent, trialGuest } from './guest-trial.mjs';
 import { routerDenial, varyRouter } from './router-denials.mjs';
 import { routerPage, routerPrediction } from './router-page.mjs';
 import { linkKinds, linkModule } from './mixed-navigation.mjs';
+import { publicLinks, registration } from './public-navigation.mjs';
 
 // #247. Only fixture inputs vary. Neither build supplies expected traffic.
 const sample = process.env.A11YQUEST_CONTEXT_BUILD;
-const mixed = process.env.A11YQUEST_MIXED_BUILD;
-assert([mixed, sample, process.env.A11YQUEST_BLOCKED_BUILD].filter(Boolean).length <= 1,
-  'Select one offline build per process.');
+const responses = process.env.A11YQUEST_PUBLIC_PAGES;
+const buildRoot = process.env.A11YQUEST_MIXED_BUILD;
+assert([responses, buildRoot, sample, process.env.A11YQUEST_BLOCKED_BUILD].filter(Boolean).length <= 1,
+  'Select one offline build or response set per process.');
+const mixed = responses || buildRoot;
+const publicOnly = Boolean(responses);
+const snapshot = publicOnly ? publicResponses : inventory;
 const output = sample || process.env.A11YQUEST_BLOCKED_BUILD;
 const choice = sample
   ? { destination: '/about', label: 'About', heading: 'ABOUT', header: false, external: false }
@@ -29,7 +34,7 @@ async function fixture(root = output, task = choice) {
   const brief = (header ? 'Go to ' + label + ' using the header navigation' : 'Open ' + label) +
     '\nStop when the main heading reads “' + heading + '”';
   const references = task.references === true;
-  const build = inventory(root, { keepChunks: true, destination, references });
+  const build = snapshot(root, { keepChunks: true, destination, references });
   const parser = await chromium.launch();
   try {
     const page = await parser.newPage({ offline: true, javaScriptEnabled: false,
@@ -58,7 +63,8 @@ async function fixture(root = output, task = choice) {
         };
       }, { body, url });
       const components = references && {
-        module: linkModule(build.manifests[pages.length]), payload: digest(JSON.stringify(payload)),
+        ...(publicOnly ? {} : { module: linkModule(build.manifests[pages.length]) }),
+        payload: digest(JSON.stringify(payload)),
       };
       locks.push({ url, links: links.map(digest), ...(references && { components }), files: {
         [digest(url)]: { kind: 'document', hash: digest(bytes) },
@@ -67,7 +73,8 @@ async function fixture(root = output, task = choice) {
       } });
       pages.push({ path, body });
     }
-    const pins = { hint: hint === null ? null : digest(hint), pages: locks, header, references };
+    if (publicOnly) assert.equal(Object.keys(files).length, build.files.size, 'Unexpected public assets');
+    const pins = { hint: hint === null ? null : digest(hint), pages: locks, header, references, publicOnly };
     const full = { ...files, [destination]: { body: pages[1].body } };
     const site = { root, brief, destination, binding: build.binding, hint, pins, pages, full };
     if (!external) return site;
@@ -88,7 +95,8 @@ async function fixture(root = output, task = choice) {
 
 // A second, fixed-input measurement. Only the test process can supply its
 // sealed fixture. No origin, deployment or page message can opt a guest in.
-async function observeBlocked(page, session, counts, pins, outside, stopped) {
+async function observeBlocked(page, native, counts, pins, outside, stopped) {
+  const { session } = native;
   const fixture = {};
   const { default: https } = await import('node:https');
   const { default: dns } = await import('node:dns/promises');
@@ -146,8 +154,15 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
     if (pins.references) {
       if (view.links.length !== source.links.length ||
           view.links.some((url, i) => hash('sha256', url) !== source.links[i])) return stop('link mismatch');
-      const kinds = linkKinds(view, source.components, value => hash('sha256', value));
+      const digest = value => hash('sha256', value);
+      const doc = pins.publicOnly && native.current();
+      const proof = pins.publicOnly && await publicLinks(session, doc, view, source.components, digest, trialParser);
+      stopped.throwIfAborted();
+      if (pins.publicOnly && (!proof || native.current() !== doc || loader !== document ||
+          doc.frame !== frame || doc.loader !== loader || source !== pins.pages[current])) return stop('document');
+      const kinds = proof ? proof.kinds : linkKinds(view, source.components, digest);
       evidence = view.links.map((url, i) => [url, kinds[i]]);
+      if (proof) evidence = { links: evidence, binding: proof.evidence };
       keys = keys.filter((_, i) => kinds[i] === 'prefetch');
       if (!keys.length) return stop('missing prefetch evidence');
       ordinary = kinds[view.links.indexOf(destination)] === 'document';
@@ -326,6 +341,14 @@ function fixedTrial(insert, edit, pins) {
     "    ({ resourceType, requestStage: 'Response', urlPattern: '" + start + "*' })) });", '');
   if (pins.router) insert('interactive', 'export async function protectInteractive', routerDenial.toString());
   if (pins.references) insert('interactive', 'export async function protectInteractive', linkKinds.toString());
+  if (pins.publicOnly && pins.references) {
+    insert('interactive', 'export async function protectInteractive', [
+      "let trialBase = import.meta.url;",
+      "/* author */trialBase = new URL('../../../references/ilts-04/package.json', import.meta.url);",
+      "const trialParser = process.getBuiltinModule('node:module').createRequire(trialBase);",
+      registration.toString(), publicLinks.toString(),
+    ].join('\n'));
+  }
   if (pins.derive) {
     insert('interactive', 'export async function protectInteractive', routerPage.toString() + '\n' + routerPrediction.toString());
     insert('interactive', '    arm(address) {', '    arm(address) {\n      lab.arm(address);', '');
@@ -341,7 +364,7 @@ function fixedTrial(insert, edit, pins) {
   insert('interactive', '  await context.addInitScript(key => {', [
     '/* author */  auditSession = await observePolicy(page, evidence);',
     '  const initiators = await observeScriptRequests(auditSession);',
-    '  const lab = await observeBlocked(page, initiators.native.session, counts, ' + JSON.stringify(pins) + ', outside, stopped);',
+    '  const lab = await observeBlocked(page, initiators.native, counts, ' + JSON.stringify(pins) + ', outside, stopped);',
   ].join('\n'), '');
   insert('interactive', '/* denial */    const warn = console.warn.bind(console);', [
     '  await context.addInitScript(({ key, nonce, hint, header, path: trialPath }) => {',
@@ -420,7 +443,7 @@ function checkVariations(values, recorded, result) {
 }
 
 async function explore(t, app, site, label, home = site.pages[0].body, files = site.full) {
-  assert.equal(inventory(site.root, { destination: site.destination, references: site.pins.references }).binding, site.binding);
+  assert.equal(snapshot(site.root, { destination: site.destination, references: site.pins.references }).binding, site.binding);
   const net = transport(t.mock);
   Object.assign(net, { body: home, scripts: files });
   const values = queryValues(site);
@@ -448,6 +471,10 @@ async function explore(t, app, site, label, home = site.pages[0].body, files = s
 async function replay(t, app, saved, site, label, home = site.pages[0].body, files = site.full, fault) {
   const { cwd, contents } = await extract(t, app, await app('export', saved));
   if (site.hint) assert.ok(!contents.includes(site.hint));
+  if (publicOnly) {
+    assert.ok(!contents.includes('page_client-reference-manifest') && !contents.includes('linkModule('));
+    assert.ok(site.pins.pages.every(p => !Object.hasOwn(p.components, 'module')));
+  }
   assert.ok(!contents.includes(site.root));
   assert.ok(site.pages.every(p => !contents.includes(p.body)));
   for (const value of explorationValues.get(app) ?? []) assert.ok(!contents.includes(value));
@@ -459,7 +486,7 @@ async function replay(t, app, saved, site, label, home = site.pages[0].body, fil
   if (site.pins.reviewed) {
     for (const key of Object.values(site.pins.reviewed)) assert.ok(contents.includes(key));
   }
-  assert.equal(inventory(site.root, { destination: site.destination, references: site.pins.references }).binding, site.binding);
+  assert.equal(snapshot(site.root, { destination: site.destination, references: site.pins.references }).binding, site.binding);
   simulateDocuments(cwd, home, '', false, {}, files, site.viewport);
   const values = queryValues(site);
   if (values) assert.ok(values.every(v => !explorationValues.get(app)?.includes(v)));
@@ -489,6 +516,17 @@ async function replay(t, app, saved, site, label, home = site.pages[0].body, fil
 // Negative controls run only in the Playwright test worker. They never
 // modify the extracted script or grant, add a route or provide a response.
 function interference(page, session, mode, destination) {
+  if (mode === 'missing listener' || mode === 'moved listeners') {
+    const send = session.send.bind(session);
+    session.send = async (method, ...args) => {
+      const report = await send(method, ...args);
+      if (method !== 'DOMDebugger.getEventListeners') return report;
+      if (mode === 'missing listener') return { listeners: [] };
+      for (const listener of report.listeners) listener.columnNumber++;
+      return report;
+    };
+    return;
+  }
   if (mode === 'missing anchor') {
     const emit = session.emit.bind(session);
     session.emit = (name, ...args) => name === 'Page.frameRequestedNavigation' ? false : emit(name, ...args);
@@ -525,6 +563,13 @@ function interference(page, session, mode, destination) {
       event.stopImmediatePropagation();
       location.assign(path);
     }, true),
+    'delegated bypass': () => addEventListener('DOMContentLoaded', () => {
+      // Leave all per-anchor evidence intact while disabling the router.
+      document.querySelector('nav').addEventListener('click', event => event.stopPropagation());
+    }),
+    'arrival listener': () => addEventListener('DOMContentLoaded', () => {
+      if (location.pathname !== '/') document.links[0].addEventListener('click', () => {});
+    }),
     'skip router': () => addEventListener('DOMContentLoaded', () => {
       for (const link of document.links) link.addEventListener('click', event => event.stopPropagation());
     }),
@@ -802,7 +847,7 @@ test('a separate frozen two-page measurement verifies the full link action offli
 // #249. Changing the kind of link must not change the task or its scope.
 const titles = ['Coast', 'Forest', 'Desert'];
 async function mixedSite(variant, label, references = false) {
-  const site = await fixture(join(mixed, variant, '.next'), {
+  const site = await fixture(publicOnly ? join(responses, variant) : join(buildRoot, variant, '.next'), {
     label, destination: '/' + label.toLowerCase(), heading: label + ' guide', header: true, external: false, references,
   });
   site.diagnostic = true;
@@ -865,7 +910,7 @@ function verifyMixed(run, variant, label) {
 }
 
 if (mixed) for (const variant of ['original', 'rotated']) for (const label of titles) {
-  test(variant + ' ' + label + ' with build evidence', async t => {
+  test(variant + ' ' + label + (publicOnly ? ' with public evidence' : ' with build evidence'), async t => {
     const site = await mixedSite(variant, label, true);
     const create = await trialGuest(t, (insert, edit) => fixedTrial(insert, edit, site.pins));
     for (let i = 0; i < (series ? 2 : 1); i++) await t.test('pair ' + i, async t => {
@@ -892,19 +937,35 @@ if (mixed) for (const variant of ['original', 'rotated']) for (const label of ti
         Forest: ['skip router', 'remove payload', 'wrong heading', 'extra script'],
         Desert: ['skip router', 'missing transition', 'changed state', 'missing prefetch', 'duplicate', 'pending headers'],
       };
+      if (publicOnly) {
+        controls.Coast.push('missing listener', 'moved listeners', 'arrival listener');
+        controls.Forest.push('delegated bypass');
+        controls.Desert.push('delegated bypass');
+      }
       for (const fault of controls[label]) await t.test(fault, async t => {
         const vary = ['missing transition', 'changed state', 'missing prefetch', 'duplicate', 'pending headers'].includes(fault);
         const run = await replay(t, app, saved, vary ? { ...site, variation: fault } : site, fault,
           undefined, undefined, vary ? undefined : fault);
         assert.equal(run.unassisted.outcome, 'indeterminate');
         assert.deepEqual(run.unassisted.confirmed, []);
-        if (fault === 'wrong heading') {
+        if (fault === 'arrival listener') {
+          assert.equal(run.requests, 14);
+          assert.equal(run.probe.clicks, 1);
+          assert.equal(run.probe.stop, 'page observation');
+        } else if (fault === 'wrong heading') {
           assert.equal(run.idResponses, 14);
           assert.equal(run.unassisted.reason, 'outcome');
         } else if (fault !== 'extra script') assert.equal(run.requests, 7);
-        if (fault === 'remove payload') assert.equal(run.probe.stop, 'page observation');
+        if (fault === 'remove payload' || fault === 'missing listener' || (publicOnly && fault === 'skip router')) {
+          assert.equal(run.probe.stop, 'page observation');
+          assert.equal(run.probe.clicks, 0);
+        }
+        if (fault === 'moved listeners') {
+          assert.equal(run.probe.stop, 'review');
+          assert.equal(run.probe.clicks, 0);
+        }
         if (fault === 'script navigation') assert.equal(run.probe.stop, 'native navigation');
-        if (fault === 'skip router') {
+        if (fault === 'delegated bypass' || (!publicOnly && fault === 'skip router')) {
           assert.equal(run.probe.clicks, 1);
           assert.equal(run.probe.actionFetch, 0);
         }
