@@ -114,7 +114,18 @@ function loaderEvidence(bytes, frames, split, target, url) {
 
 // The input is a snapshot of the existing observer at request time. Only
 // same-document, previously received scripts may supply a call site.
-export function mappingReport({ url, target, seen, frames, count, child } = {}, prediction) {
+export function mappingReport(sample, prediction) {
+  return inspectMapping(sample, prediction, true);
+}
+
+// #263. The request can support the caller, exact path and expected
+// continuation even when there is no registration to check.
+export function requestMapping(sample, prediction) {
+  const { stage } = inspectMapping(sample, prediction, false);
+  return { stage, mapped: stage === 'mapped' };
+}
+
+function inspectMapping({ url, target, seen, frames, count, child } = {}, prediction, checkFile) {
   const report = { stage: 'stack', linked: false };
   try {
     const origin = publicAddress(url).origin;
@@ -156,10 +167,11 @@ export function mappingReport({ url, target, seen, frames, count, child } = {}, 
         prediction.requester === request.key && prediction.table === selected[split].hash &&
         prediction.caller === selected.at(-1).hash);
     }
+    requireEvidence(!requester.modules.has(link.id) && !table.modules.has(link.id));
+    if (!checkFile) return { stage: 'mapped', linked: false };
     report.stage = 'registration';
     const returned = chunkRegistration(child, parser, true);
-    requireEvidence(returned?.modules.size === 1 && returned.modules.has(link.id) &&
-      !requester.modules.has(link.id) && !table.modules.has(link.id));
+    requireEvidence(returned?.modules.size === 1 && returned.modules.has(link.id));
     return { stage: 'matched', linked: true };
   } catch {
     return report;
@@ -191,7 +203,7 @@ export function snapshotStack(doc, stack) {
   return { seen, frames: stack.slice(0, 32), count: stack.length };
 }
 
-export function watchMapping(t) {
+export function watchMapping(t, onPending) {
   const stacks = new Map(), bodies = new Map();
   let sample;
   function listen(event, fn) {
@@ -202,6 +214,14 @@ export function watchMapping(t) {
     stacks.set(target, stacks.has(target) ? null : { doc, ...snapshotStack(doc, stack) });
   });
   listen('mapping-body', (url, parts) => bodies.set(url, bodies.has(url) ? null : parts));
+  if (onPending) listen('mapping-pending', (current, target, phase) => {
+    const entry = stacks.get(target);
+    const request = current?.requests.get(target);
+    if (!entry || entry.doc !== current || current.deliveries.has(target) || bodies.has(target) ||
+        request?.type !== 'Script' || request.received) return onPending(phase);
+    const { seen, frames, count } = entry;
+    onPending(phase, { url: current.url, target, seen, frames, count });
+  });
   listen('mapping-stop', (current, target) => {
     const entry = stacks.get(target);
     if (!entry || entry.doc !== current || current.deliveries.has(target) || !bodies.get(target)) return;

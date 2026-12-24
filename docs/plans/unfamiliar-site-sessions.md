@@ -321,3 +321,13 @@ No new discovery requests, retries, model transfers, saves, public replays or hu
 On [build `2d8f18c`](https://github.com/coryj627/a11yquest/tree/2d8f18c8e7021cae9d8eab7bcf9f54ef0195ff20) one fresh signed-out guest preserved all five instructions and their order. Only the header action was in scope. A script connection was pending at the existing cutoff, before the first click. **Zero of five actions were verified.** The guest recorded one command, 39 requests, one blocked request, two blocked dynamic evaluations and 964 ms of browser work.
 
 The measurement required a response withheld at the source check. There was no such sample. The pending request cannot be identified from this result or equated with the previous observation. No extra wait, retry, model transfer, save, public replay or human session followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Mapping a pending request
+
+[#263](https://github.com/coryj627/a11yquest/issues/263) · [Request comparison](specs/pending-prediction.md) · [Prior attempt](#prediction-before-delivery)
+
+On [build `c83030c`](https://github.com/coryj627/a11yquest/tree/c83030cd6d0fb4086404a5d6146d33314a89d4f0) a separate signed-out guest retained all five original instructions in order and limited dispatch to the header. It stopped at the original cutoff with a script connection still pending. The guest recorded one command, 39 requests, one blocked request, two blocked dynamic evaluations and 938 ms of browser work. **Zero of five actions were verified.**
+
+Before the request the observer had two candidate file and module pairs. One agreed with this request's address and the positions of the loader, mapping and caller. No response was available. The observer could establish the expected module, without checking what would have arrived. Neither the identity of the earlier pending request nor its response can be inferred from this visit.
+
+There was no extra wait, retry, model transfer, save, public replay or human session. Public execution permissions remain unchanged. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
