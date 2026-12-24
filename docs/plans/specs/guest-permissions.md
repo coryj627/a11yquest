@@ -676,6 +676,39 @@ Each request has its own entry until verification finishes. Count actual request
 - [Controlled guests and independent ZIPs](../../../web/script-media.test.mjs) started with empty storage and cookies. A checkbox revealed by the imported script worked. Thirteen changed or missing document, script, relationship or action cases stopped on replay. In 16 unsupported cases the host requested the file but Chromium received only the document and parent. Separate checks covered duplicate requests, stale evidence, a second child and a child requesting a further file.
 - A header journey verified the import, two distinct evaluation refusals, the requested link and arrival independently. A changed destination stopped replay. [Keyboard and Guidepup Virtual](../../../web/browser.test.mjs) checked the single guest decision, review, saved result and separate run. Older runner comparisons and reopened approvals preserved the earlier checks.
 
+### Header ZIP replay timing
+
+[#231](https://github.com/coryj627/a11yquest/issues/231) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Synthetic controls](../../../web/script-media.test.mjs) · [ZIP test helper](../../../references/playwright/zip.mjs)
+
+**Finding.** The synthetic server can supply an imported script before the browser reports the request to the observer that verifies its caller. At that instant the [direct import check](#direct-script-imports) lacks the required evidence and withholds the script. A report arriving after the decision cannot reverse it. A separate [pending response](#script-verification-timing) can also stop the guest before any action. Neither stop identifies a site defect.
+
+**Decision.** Preserve the first interruption and the existing cutoff. No retry, wait for missing evidence, new grant, change to the exported script or reuse of earlier observations. The successful control still requires the original header link and arrival, one verified import and two distinct [blocked evaluations](#recovery-after-distinct-evaluation-refusals). These tests use isolated synthetic DNS and HTTPS. No live site or model participates.
+
+**Observations.** The first stop in [#229](https://github.com/coryj627/a11yquest/issues/229) reported zero confirmed steps. Its temporary result was already gone. These later measurements identify reproducible mechanisms without assigning a cause to that lost result.
+
+| Independent comparison | Result |
+|---|---|
+| Original case, then five workers with ten paired cases each | The isolated case and all 50 pairs completed the expected replay and refused the wrong heading. The old refusal check accepted any indeterminate result. |
+| Unchanged positive replay in five workers, two batches | 100 of 100, then 199 of 200 completed. The interruption recorded a script source refusal during setup after the parent response. No link action ran. |
+| Separate instrumented build, five workers | 178 of 180 completed. In both stops the child request was absent from the observer at the caller check. Its browser notification arrived later. |
+| Controlled response timing, six comparisons per setting | The child completed at 0 and 1 ms of added delay. At 15 and 150 ms, all 12 stopped with a pending script check after both verified evaluation refusals. All 18 parent-delay controls completed. |
+
+An earlier timing probe also recorded a source refusal with a 150 ms parent delay. The controlled series did not repeat that result. The measurements describe one local workload. They establish neither a safe delay nor a failure rate for real sites.
+
+**How the evidence was separated.** The stress runs used fresh exploration, approval, extraction and independent Chromium replay per case. The instrumented comparison used a separate local build with fresh approvals. It recorded whether the request existed at the caller check and whether a matching `Network.requestWillBeSent` notification arrived afterward. No script bytes, browser identifiers or addresses are in the findings. The ordinary ZIP reports a source refusal and cannot independently establish lateness.
+
+**Regression checks.** Run with the cached Playwright dependencies from the repository root.
+
+```sh
+A11YQUEST_VERIFY_INSTALL=1 node --test \
+  --test-name-pattern='direct import and blocked evaluation|late direct import notification|header ZIP diagnostics' \
+  web/script-media.test.mjs
+```
+
+- The browser comparison holds only the observer’s copy of the actual child notification through the source decision. Confirm the browser received only the page and parent. Releasing the report cannot reopen the stopped guest.
+- The ZIP test checks the one-use exploration decision, then uses a fresh extraction and independent run permission per variant. Verify the unchanged outcome. With the wrong heading, require both script checks, navigation, no network refusal and a failed arrival. With the child response held by the [synthetic transport](../../../references/playwright/document-transport.mjs), require a pending check, zero confirmed steps and no link action.
+- Before cleanup the test checks the result digest and emits a fixed category for an indeterminate replay. Unexpected stops still fail the test. No raw evidence is retained. The test continues to exercise the original timing and can still encounter the race.
+
 ### Script loading operations
 
 [#199](https://github.com/coryj627/a11yquest/issues/199) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Operation check](../../../skills/a11yquest-playwright/scripts/script-loading-operation.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)

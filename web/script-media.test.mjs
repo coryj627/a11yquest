@@ -8,7 +8,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
-import { extract, replayExtraction } from '../references/playwright/zip.mjs';
+import { extract, replayExtraction, replayResult } from '../references/playwright/zip.mjs';
 import { scriptChecks } from '../skills/a11yquest-playwright/scripts/script-media.mjs';
 import { observeScriptRequests } from '../skills/a11yquest-playwright/scripts/script-initiator.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
@@ -1079,29 +1079,131 @@ test('direct import keeps one level, the script restrictions and independent act
   assert.deepEqual((await app('home')).saved, []);
 });
 
-test('direct import and blocked evaluation each require fresh proof in the same header ZIP', async t => {
-  const { app, net, explore } = setup(t);
+function headerFixture(net) {
   const blocked = 'try{eval("1")}catch{}';
   net.body = '<header><nav><a hidden href="/article">Exhibits</a></nav></header>' +
     importer.replace('<script ', '<script type="module" ');
   net.article = '<h1>Exhibits</h1>';
   net.scripts = { [parentFile]: parentScript(blocked.repeat(2) + '\nawait ' + literal),
     [asset]: parentScript('document.querySelector("a").hidden=false') };
-  const result = await explore('Go to Exhibits using the header navigation');
-  assert.equal(result.status, 'complete', JSON.stringify(result));
+}
+
+// Delay only the observer's copy of the real child request notification.
+// The same bytes reach the normal source check, with no permission to wait.
+test('a late direct import notification cannot undo the first source refusal', { timeout: 15000 }, async t => {
+  const net = transport(t.mock);
+  headerFixture(net);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+  const context = page.context();
+  const session = await context.newCDPSession(page);
+  t.mock.method(context, 'newCDPSession', async () => session);
+  const on = session.on.bind(session);
+  const notification = Promise.withResolvers();
+  t.mock.method(session, 'on', (name, listener) => {
+    if (name !== 'Network.requestWillBeSent') return on(name, listener);
+    return on(name, event => {
+      if (event.request.url === new URL(asset, start).href) notification.resolve(() => listener(event));
+      else listener(event);
+    });
+  });
+  const response = Promise.withResolvers();
+  net.onRequest = () => {
+    if (net.requests.at(-1) === asset) net.hold = (_, respond) => response.resolve(respond);
+  };
+  const delivered = [];
+  page.on('response', r => delivered.push(new URL(r.url()).pathname));
+  const counts = { blockedRequests: 0 };
+  const guard = await protectInteractive(page, start, counts);
+  await guard.forHeader();
+  const closed = new Promise(resolve => page.once('close', resolve));
+  const loading = page.goto(await guard.begin()).catch(() => {});
+  const [notify, respond] = await Promise.all([notification.promise, response.promise]);
+  const file = net.scripts[asset];
+  respond(Object.assign(Readable.from([Buffer.from(file.body)]), {
+    statusCode: 200, headers: file.headers, headersDistinct: file.fields, complete: true,
+  }));
+  await Promise.all([closed, loading]);
+  assert.equal(counts.boundary, 'scriptSource');
+  assert.equal(counts.scriptInitiator, 'unknown');
+  notify();
+  assert.throws(() => guard.confirm());
+  assert.equal(counts.boundary, 'scriptSource');
+  assert.equal(counts.blockedRequests, 1);
+  assert.equal(counts.directImports, undefined);
+  assert.deepEqual(net.requests, ['/', parentFile, asset]);
+  assert.deepEqual(delivered, ['/', parentFile]);
+});
+
+// Report a closed set of categories while the private extraction still exists.
+// Never print raw browser output, step paths, errors or script identifiers.
+function headerStop(run) {
+  if (run.boundary === 'scriptSource') return 'unverified script source';
+  if (run.boundary === 'scriptChanged') return run.scriptRule === 'pending'
+    ? 'script verification pending' : 'script verification failed';
+  if (run.boundary === 'evaluation') return 'evaluation evidence refused';
+  if (run.boundary) return 'other policy stop';
+  if (run.unassisted?.reason === 'outcome') return 'arrival not verified';
+  return run.startingState === 'verified' ? 'action interrupted' : 'setup interrupted';
+}
+
+test('header ZIP diagnostics never echo arbitrary evidence', () => {
+  const privateValue = 'private-marker';
+  assert.equal(headerStop({ boundary: privateValue }), 'other policy stop');
+  assert.equal(headerStop({ boundary: 'scriptSource' }), 'unverified script source');
+  assert.equal(headerStop({ boundary: 'scriptChanged', scriptRule: privateValue }), 'script verification failed');
+  assert.equal(headerStop({ unassisted: { reason: privateValue } }), 'setup interrupted');
+});
+
+test('direct import and blocked evaluation each require fresh proof in the same header ZIP', async t => {
+  const { app, net, preview, allow } = setup(t);
+  headerFixture(net);
+  const grant = await preview('Go to Exhibits using the header navigation');
+  const result = await allow(grant);
+  assert.equal(result.status, 'complete', headerStop(result));
+  await assert.rejects(allow(grant));
+  assert.deepEqual(net.requests, ['/', parentFile, asset, '/article']);
   assert.equal(result.directImports, 1);
   assert.equal(result.blockedEvaluation, 2);
   const saved = await app('approve', { token: result.approve });
-  for (const article of [net.article, '<h1>Wrong</h1>']) {
+  for (const variant of ['unchanged', 'wrong destination', 'pending child']) {
     const { cwd } = await extract(t, app, await app('export', saved));
-    simulateDocuments(cwd, net.body, article, false, {}, net.scripts);
-    if (article !== net.article) await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
-    else {
-      const log = await replayExtraction(cwd);
-      assert.equal(log.directImports, 1);
-      assert.equal(log.blockedEvaluation, 2);
-      assert.equal(log.unassisted.outcome, 'completed');
+    const article = variant === 'wrong destination' ? '<h1>Wrong</h1>' : net.article;
+    const scripts = variant === 'pending child'
+      ? { ...net.scripts, [asset]: { ...net.scripts[asset], pending: true } } : net.scripts;
+    simulateDocuments(cwd, net.body, article, false, {}, scripts);
+    let log;
+    try {
+      log = await replayExtraction(cwd);
+      assert.equal(variant, 'unchanged');
+    } catch (error) {
+      if (error.code !== 1 || !/^indeterminate /.test(error.stdout)) throw error;
+      log = replayResult(cwd);
+      t.diagnostic(variant + ' — ' + headerStop(log));
+      assert.notEqual(variant, 'unchanged', headerStop(log));
+      assert.deepEqual(log.unassisted.confirmed, []);
+      assert.equal(log.unassisted.outcome, 'indeterminate');
     }
+    assert.equal(log.blockedEvaluation, 2);
+    if (variant === 'pending child') {
+      assert.equal(log.boundary, 'scriptChanged');
+      assert.equal(log.scriptRule, 'pending');
+      assert.equal(log.directImports, undefined);
+      assert.equal(log.inlineScripts, 1);
+      assert.equal(log.blockedRequests, 1);
+      assert.equal(log.requests, 3);
+      assert.equal(log.commandCount, 1);
+      continue;
+    }
+    assert.equal(log.startingState, 'verified');
+    assert.equal(log.directImports, 1);
+    assert.equal(log.inlineScripts, 2);
+    assert.equal(log.blockedRequests, 0);
+    assert.equal(log.requests, 4);
+    assert.equal(log.commandCount, 2);
+    if (variant === 'wrong destination') assert.equal(log.unassisted.reason, 'outcome');
+    else assert.equal(log.unassisted.outcome, 'completed');
   }
 });
 
