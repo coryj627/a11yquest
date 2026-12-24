@@ -1,8 +1,8 @@
 // #245. Only the disposable owner-build experiment embeds these helpers.
 // Observe the current document in a separate JS world. No request log,
 // learned routes, guest state from another visit or network access here.
-export async function routerPage(session, frame, source) {
-  function inspect() {
+export async function routerPage(session, frame, source, components = false) {
+  function inspect(components) {
     return new Promise(resolve => {
       // The host also bounds the whole inspection. Release browser-side
       // callbacks even when this observer is used on its own.
@@ -24,7 +24,14 @@ export async function routerPage(session, frame, source) {
         if (!links.length || links.length > 256) return finish(null);
         observer = new IntersectionObserver(entries => {
           if (entries.length !== links.length) return finish(null);
+          let scripts;
+          if (components) {
+            scripts = [...document.scripts].filter(s => !s.src && s.textContent.startsWith('self.__next_f.push('))
+              .map(s => s.textContent);
+            if (scripts.length > 16 || scripts.some(s => s.length > 65536)) return finish(null);
+          }
           finish({
+            ...(components && { scripts }),
             source: location.href,
             links: entries.filter(entry => entry.isIntersecting && entry.intersectionRatio > 0)
               .map(entry => entry.target.href),
@@ -38,7 +45,8 @@ export async function routerPage(session, frame, source) {
   }
   const { executionContextId } = await session.send('Page.createIsolatedWorld', { frameId: frame });
   const { result, exceptionDetails } = await session.send('Runtime.callFunctionOn', {
-    executionContextId, functionDeclaration: inspect.toString(), awaitPromise: true, returnByValue: true,
+    executionContextId, functionDeclaration: inspect.toString(), arguments: [{ value: components }],
+    awaitPromise: true, returnByValue: true,
   });
   if (exceptionDetails || result?.value?.source !== source) throw Error('Missing page evidence');
   return result.value;

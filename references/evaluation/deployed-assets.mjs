@@ -8,7 +8,7 @@ import { isAbsolute, join } from 'node:path';
 export const digest = bytes => hash('sha256', bytes);
 const chunk = /^\/_next\/static\/chunks\/[a-zA-Z0-9_-]+\.(?:js|css)$/;
 
-export function inventory(root, { keepChunks = false, destination } = {}) {
+export function inventory(root, { keepChunks = false, destination, references = false } = {}) {
   assert(isAbsolute(root));
   const directory = path => assert(lstatSync(join(root, path)).isDirectory());
   for (const part of ['server', 'server/app', 'server/app/page', 'static', 'static/chunks']) directory(part);
@@ -58,8 +58,15 @@ export function inventory(root, { keepChunks = false, destination } = {}) {
   assert.equal(new Set(roots).size, roots.length);
   const inputs = [id, digest(data), digest(document), [...files]];
   if (arrival) inputs.push(destination, digest(arrival));
+  let manifests;
+  if (references) {
+    assert(arrival);
+    directory('server/app' + destination);
+    manifests = ['', destination].map(route => read('server/app' + route + '/page_client-reference-manifest.js', 65536));
+    inputs.push(...manifests.map(digest));
+  }
   const binding = digest(JSON.stringify(inputs));
-  return { id, document, roots, files, binding, ...(keepChunks && { chunks }), ...(arrival && { arrival }) };
+  return { id, document, roots, files, binding, ...(references && { manifests }), ...(keepChunks && { chunks }), ...(arrival && { arrival }) };
 }
 
 // Only declared first-party files already in the bounded local inventory.
