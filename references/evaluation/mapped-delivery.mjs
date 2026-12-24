@@ -115,6 +115,12 @@ async function isolatedDelivery(release, start, native, counts, requireScope, st
 // Embed the same parser, observation and decision in the approved lab
 // runner. Its fresh extraction has no dependency on the development tree.
 export function deliveryTrial(insert, release) {
+  installMapping(insert, isolatedDelivery, release);
+}
+
+// Both comparisons use the same request identity and delivery path.
+// Only the older comparison supplies a release prepared in advance.
+export function installMapping(insert, strategy, release = null) {
   concurrent(insert);
   const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
     .replace(/^import .+\n/gm, '').replace(/^export /gm, '');
@@ -129,13 +135,13 @@ export function deliveryTrial(insert, release) {
     chunkRegistration.toString(), source(scripts + 'script-loading-operation.mjs'),
     mapping, predictions.toString(), 'return { predictions, mappingReport, requestMapping };', '}',
     source(scripts + 'script-source-diagnostic.mjs'),
-    isolatedDelivery.toString(),
+    strategy.toString(),
   ].join('\n'));
   insert('script-initiator', '      if (!url && top) {',
     '      if (!url && top) entry.stack = (' +
     snapshotStack.toString() + ')(doc, stack.callFrames);');
   insert('interactive', "  await context.route('**/*', async route => {",
-    '  const trial = await isolatedDelivery(' + JSON.stringify(release) +
+    '  const trial = await ' + strategy.name + '(' + JSON.stringify(release) +
     ', start, initiators.native, counts, requireScope, styles, forecastTools());');
   insert('interactive', '      response ??= await read(target, kind, false, resourceProgress);',
     "      if (kind === 'script') trial.request(target.href);");

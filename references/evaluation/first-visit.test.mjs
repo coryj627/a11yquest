@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
+import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
+import { digest } from './deployed-assets.mjs';
+import { firstVisitTrial } from './first-visit.mjs';
+import { trialGuest } from './guest-trial.mjs';
+import { brief, child, file, pairBuild, path, registration, row, second, startup } from './module-fixture.mjs';
+
+const css = '/base.css';
+const address = input => digest(new URL(input, start).href);
+const expected = { documents: 2, declared: 4, sheets: 1, candidates: 2, children: 1 };
+
+function deployment() {
+  const site = pairBuild();
+  site.article = '<style>@media (width:1100px){h1{display:none}}</style>' + site.article;
+  site.body = site.body.replace('<body>', '<link rel="stylesheet" href="' + css + '"><body>');
+  site.scripts[css] = file('nav { display: block }');
+  site.scripts[css].headers['content-type'] = 'text/css';
+  site.scripts[css].fields['content-type'] = ['text/css'];
+  // One startup script has ordinary media with no disposition.
+  site.scripts['/start.js'].body = 'if(innerWidth===1050){}else ' + site.scripts['/start.js'].body;
+  delete site.scripts['/start.js'].headers['content-disposition'];
+  delete site.scripts['/start.js'].fields['content-disposition'];
+  return site;
+}
+
+async function visit(t, create, site) {
+  const net = Object.assign(transport(t.mock), structuredClone(site));
+  const app = create(t);
+  let counts;
+  const watch = (_, c) => { counts = c; };
+  process.once('trial-assets', watch);
+  t.after(() => process.off('trial-assets', watch));
+  const plan = await app('explorepreview', brief);
+  assert.deepEqual(net.lookups, []);
+  const result = await app('exploreallow', { token: plan.token });
+  await assert.rejects(app('exploreallow', { token: plan.token }));
+  const trace = counts?.firstVisit;
+  t.diagnostic(JSON.stringify({ status: result.status, boundary: result.boundary,
+    reason: result.reason, source: result.scriptSourceRule, requests: net.requests, trace }));
+  return { app, result, trace, net };
+}
+
+async function approve(t, create, site, selected = child, candidates = 2) {
+  const { app, result, net, trace } = await visit(t, create, site);
+  assert.equal(result.status, 'complete');
+  assert.deepEqual(trace, { ...expected, candidates });
+  assert.equal(result.confirmed[0].navigation.area, 'header');
+  assert.deepEqual(net.requests.slice().sort(), ['/', ...startup, css, selected, '/article'].sort());
+  const saved = await app('approve', { token: result.approve });
+  let pin;
+  return async () => {
+    const archive = await app('export', saved);
+    pin ??= archive.sha256;
+    assert.equal(archive.sha256, pin);
+    const { cwd, contents } = await extract(t, app, archive);
+    assert.doesNotMatch(contents.toString(), /guide\.js|other\.js|runtime\.js|base\.css|t\.A\(52\)|season\.js|sessionStorage\.variant/);
+    const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+    assert.equal(plan.scripts.length, 2);
+    assert.equal(Object.keys(plan.scripts[0]).length, 6);
+    assert.equal(Object.keys(plan.scripts[1]).length, 1);
+    for (const src of [...startup, selected]) assert.ok(plan.scripts[0][address(src)]);
+    assert.equal(plan.scripts[0][address(second)], undefined);
+    assert.deepEqual(Object.keys(plan.styleResponses[0]), [address(css)]);
+    return { cwd, plan };
+  };
+}
+
+function simulate(cwd, site, width = 1280) {
+  simulateDocuments(cwd, site.body, site.article, false, {}, site.scripts, { width, height: 640 });
+  return replayExtraction(cwd);
+}
+
+test('first visit has no release inventory and the ZIP repeats its actual selection', async t => {
+  const create = await trialGuest(t, firstVisitTrial);
+  const site = deployment();
+  const fresh = await approve(t, create, site);
+  const { cwd } = await fresh();
+  const run = await simulate(cwd, site);
+  assert.equal(run.unassisted.outcome, 'completed');
+  assert.equal(run.unassisted.confirmed.length, 1);
+  assert.deepEqual(run.firstVisit, expected);
+  assert.deepEqual(run.handoffs.slice().sort(), ['/', ...startup, css, child, '/article'].map(address).sort());
+});
+
+test('a new deployment can establish a different first-use baseline without changing the guard', async t => {
+  const create = await trialGuest(t, firstVisitTrial);
+  const site = deployment();
+  const source = 'static/autumn/chunks/season.js';
+  const target = '/_next/' + source;
+  const scripts = site.scripts;
+  scripts['/table.js'] = file(registration('65,' + row(source, 89)));
+  scripts['/caller.js'] = file(registration('41,t=>{t.A(65)}'));
+  scripts[target] = file(scripts[child].body.replace('73,', '89,'));
+  delete scripts[child];
+  delete scripts[second];
+  const { cwd, plan } = await (await approve(t, create, site, target, 1))();
+  assert.equal(plan.scripts[0][address(child)], undefined);
+  const run = await simulate(cwd, site);
+  assert.equal(run.unassisted.outcome, 'completed');
+  assert.deepEqual(run.firstVisit, { ...expected, candidates: 1 });
+});
+
+async function refused(cwd, site, width) {
+  await assert.rejects(simulate(cwd, site, width), { code: 1, stdout: /^indeterminate / });
+  const replay = replayResult(cwd);
+  assert.deepEqual(replay.unassisted.confirmed, []);
+  return replay;
+}
+
+test('an initial same-ID substitution can be accepted, but the resulting ZIPs cannot exchange files', async t => {
+  const create = await trialGuest(t, firstVisitTrial);
+  const original = deployment();
+  const changed = deployment();
+  // The altered child writes disposable state and creates exactly the same link.
+  changed.scripts[child].body = changed.scripts[child].body.replace('const a =', 'sessionStorage.variant = "changed"; const a =');
+  const pins = [];
+  for (const [site, other] of [[original, changed], [changed, original]]) await t.test(
+    site === original ? 'original first' : 'changed first', async t => {
+      const fresh = await approve(t, create, site);
+      const { cwd, plan } = await fresh();
+      pins.push(structuredClone(plan.scripts));
+      const pass = await simulate(cwd, site);
+      assert.equal(pass.unassisted.outcome, 'completed');
+      assert.deepEqual(pass.firstVisit, expected);
+      const rejected = await refused((await fresh()).cwd, other);
+      assert.equal(rejected.scriptSha256, pass.scriptSha256);
+      assert.equal(rejected.scriptRule, 'response');
+      assert.equal(rejected.firstVisit.children, 0);
+      assert.ok(!rejected.handoffs.includes(address(child)));
+      assert.equal(rejected.firstVisit.declared, 4);
+      assert.equal(rejected.requests, 7);
+    });
+  assert.notEqual(pins[0][0][address(child)], pins[1][0][address(child)]);
+  for (const pages of pins) delete pages[0][address(child)];
+  assert.deepEqual(pins[0], pins[1]);
+});
+
+test('replay rejects changed inputs and verifies the rendered outcome even with identical bytes', async t => {
+  const create = await trialGuest(t, firstVisitTrial);
+  const fresh = await approve(t, create, deployment());
+  for (const [mode, vary, width] of [
+    ['document', s => { s.body += '<script>void 0</script>'; }],
+    ['startup', s => { s.scripts['/runtime.js'].body += '\n'; }],
+    ['mapping', s => { s.scripts['/table.js'].body += '\n'; }],
+    ['plain script', s => { s.scripts['/start.js'].body += '\n'; }],
+    ['stylesheet', s => { s.scripts[css].body += '\n'; }],
+    ['disposition', s => {
+      s.scripts[child].headers['content-disposition'] = 'INLINE';
+      s.scripts[child].fields['content-disposition'] = ['INLINE'];
+    }],
+    ['media', s => {
+      s.scripts[child].headers['content-type'] = 'application/javascript';
+      s.scripts[child].fields['content-type'] = ['application/javascript'];
+    }],
+    ['missing file', () => {}, 1050],
+    ['alternate', () => {}, 800],
+    ['new address', () => {}, 500],
+    ['destination', s => { s.article += ' '; }],
+    ['hidden heading', () => {}, 1100],
+  ]) await t.test(mode, async t => {
+    const { cwd } = await fresh();
+    const site = deployment();
+    vary(site);
+    const run = await refused(cwd, site, width);
+    const trace = run.firstVisit;
+    t.diagnostic(JSON.stringify({ mode, rule: run.scriptRule, requests: run.requests,
+      boundary: run.boundary, reason: run.unassisted.reason, trace }));
+    const changed = { document: '/', startup: '/runtime.js', mapping: '/table.js', 'plain script': '/start.js',
+      stylesheet: css, media: child, disposition: child, 'missing file': child, alternate: second, 'new address': '/other.js', destination: '/article' };
+    if (changed[mode]) assert.ok(!run.handoffs.includes(address(changed[mode])));
+    if (mode === 'hidden heading') {
+      assert.deepEqual(trace, expected);
+      assert.equal(run.unassisted.reason, 'outcome');
+    } else if (mode === 'destination') {
+      assert.equal(run.scriptRule, 'response');
+      assert.equal(trace.children, 1);
+      assert.equal(trace.documents, 1);
+    } else {
+      assert.equal(trace.children, 0);
+      if (mode === 'document') assert.equal(trace.documents, 0);
+      if (mode === 'stylesheet') {
+        assert.equal(trace.sheets, 0);
+        assert.equal(run.boundary, 'styleChanged');
+      } else if (width) {
+        assert.equal(run.scriptRule, mode === 'missing file' ? 'missing' : 'address');
+        assert.equal(run.requests, 6);
+      } else {
+        assert.equal(run.scriptRule, 'response');
+        if (mode !== 'media' && mode !== 'disposition') assert.ok(trace.declared < 4);
+      }
+    }
+  });
+  const { cwd } = await fresh();
+  appendFileSync(join(cwd, 'journey.spec.mjs'), '\n');
+  await assert.rejects(simulate(cwd, deployment()), /AssertionError/);
+  assert.equal(existsSync(join(cwd, 'runs')), false);
+});
+
+test('no inventory does not grant arbitrary first-use delivery', async t => {
+  const create = await trialGuest(t, firstVisitTrial);
+  for (const [name, vary] of [
+    ['private DNS', s => { s.answers = ['127.0.0.1']; }],
+    ['unverified peer', s => { s.authorized = false; }],
+    ['other origin', s => { s.body = s.body.replace('/runtime.js', 'https://other.example.org/runtime.js'); }],
+    ['unrelated caller', s => { s.scripts['/start.js'] = file('insert("' + child + '")'); }],
+    ['preload', s => { s.body = s.body.replace('<body>', '<link rel="preload" as="script" href="' + child + '"><body>'); }],
+    ['ambiguous', s => { s.scripts['/table.js'] = file(registration('52,' + row(path, 73) + ',53,' + row(path, 74))); }],
+    ['unresolved alternatives', s => {
+      const others = Array.from({ length: 14 }, (_, i) => 't.A(' + (100 + i) + ')').join(';');
+      s.scripts['/caller.js'] = file(registration('41,t=>{if(false){' + others + '}if(innerWidth)t.A(52);else t.A(53)}'));
+    }],
+    ['substituted request', s => {
+      s.scripts['/runtime.js'].body = s.scripts['/runtime.js'].body.replace('base + input', JSON.stringify(second));
+    }],
+    ['wrong registration', s => { s.scripts[child].body = registration('74,()=>{}'); }],
+    ['wrong disposition', s => {
+      s.scripts[child].headers['content-disposition'] = 'attachment';
+      s.scripts[child].fields['content-disposition'] = ['attachment'];
+    }],
+    ['no link', s => { s.scripts[child].body = registration('73,()=>{}'); }],
+    ['wrong heading', s => { s.article = '<h1>Elsewhere</h1>'; }],
+    ['extra sheet', s => {
+      s.scripts[child].body = registration(`73,()=>{
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = '/unlisted.css';
+        document.head.appendChild(link);
+      }`);
+    }],
+    ['outside navigation', s => {
+      s.scripts[child].body = registration('73,()=>{location.assign("https://other.example.org/leave")}');
+    }],
+  ]) await t.test(name, async t => {
+    const site = deployment();
+    vary(site);
+    const { result, trace, net } = await visit(t, create, site);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(net.requests.includes(second), false);
+    assert.equal(net.requests.includes('/article'), name === 'wrong heading');
+    const delivered = ['no link', 'wrong heading', 'extra sheet', 'outside navigation'].includes(name);
+    assert.equal(net.requests.includes(child), delivered || ['wrong registration', 'wrong disposition'].includes(name));
+    assert.equal(trace.children, delivered ? 1 : 0);
+    assert.ok(!net.requests.includes('/unlisted.css') && !net.requests.includes('/leave'));
+    if (name === 'extra sheet') assert.equal(result.boundary, 'styleChanged');
+    if (name === 'outside navigation') assert.equal(result.boundary, 'origin');
+    if (name === 'private DNS' || name === 'unverified peer') assert.deepEqual(net.requests, []);
+    if (name === 'other origin') assert.ok(net.lookups.every(host => host === new URL(start).hostname + '.'));
+  });
+});
