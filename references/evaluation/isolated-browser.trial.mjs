@@ -185,7 +185,7 @@ const steps = [
     shows: { role: 'dialog', name: 'Guide notes' } },
 ];
 
-async function exercise(browser, approved, width, change) {
+async function exercise(browser, approved, width, change, onScript) {
   const page = await browser.newPage(options(width));
   page.setDefaultTimeout(3000);
   const context = page.context();
@@ -209,6 +209,7 @@ async function exercise(browser, approved, width, change) {
   await context.routeWebSocket('**/*', () => block('socket'));
   await context.route('**/*', async route => {
     const request = route.request();
+    if (request.resourceType() === 'script') onScript?.(request.url());
     const entry = files[delivered];
     if (stop || !entry || request.method() !== 'GET' || request.postData() !== null ||
         request.redirectedFrom() || request.frame() !== page.mainFrame() ||
@@ -444,4 +445,111 @@ test('a host can acquire two unknown releases while the separate guest cannot ch
   await attempt('page asks for another script', 'visit', () => release(privateKey,
     { shell, parent: parent.replace('/ui.js', '/other.js'), ui }), unlisted);
   await attempt('fresh B after interruption', 'replay', () => b, prefix, next);
+});
+
+// #227. Only the opt-in compiler comparison needs the temporary build tools.
+// The trusted fixture control knows its route independently. No discovery
+// output, even a perfect prediction, is used to choose what to deliver.
+if (process.env.A11YQUEST_BUILD_TOOLS) test('deployment artifacts and bootstrap predictions against isolated requests',
+  { timeout: 180000 }, async t => {
+    const { buildFixture, discover } = await import('./deployment-artifacts.mjs');
+    const launch = launcher(t);
+    const baseline = await chromium.launch(launch);
+    let policy;
+    try { policy = await control(t, baseline); }
+    finally { await baseline.close(); t.mock.restoreAll(); }
+
+    for (const format of ['vite', 'webpack']) {
+      const esm = format === 'vite';
+      const html = '<!doctype html><title>Guide</title><body><script ' + (esm ? 'type="module" ' : '') +
+        'src="/assets/main.js"></script>';
+      const initial = ['assets/main.js', ...(esm ? ['assets/storage.js'] : [])];
+      const optional = ['assets/compact.js', 'assets/wide.js'];
+      const allowed = [...initial, ...optional].sort();
+      const built = await buildFixture(t, format, ui);
+      const predictions = discover(built);
+      assert.deepEqual(predictions.manifest, allowed);
+      assert.deepEqual(predictions.bootstrap, esm ? allowed : initial);
+      const standalone = discover({ format, files: built.files });
+      assert.deepEqual(standalone.bootstrap, predictions.bootstrap);
+      assert.equal(standalone.manifest, undefined);
+      const stray = structuredClone(built);
+      stray.files.set('../extra.js', '');
+      assert.throws(() => discover(stray), /asset path/);
+      const missing = structuredClone(built);
+      missing.files.delete('assets/compact.js');
+      assert.throws(() => discover(missing), /unknown or duplicate file|unresolved file/);
+      const data = JSON.parse(built.metadata);
+      if (esm) data['main.js'].dynamicImports.push('late.js');
+      else data.chunks.find(c => c.id === data.entrypoints.main.chunks[0]).children.push(data.entrypoints.late.chunks[0]);
+      assert.throws(() => discover({ ...built, metadata: JSON.stringify(data) }), /other entry/);
+
+      async function visit(build, width, previous) {
+        const evidence = discover(build);
+        const scope = digest(JSON.stringify([start, html, width, steps, 'withhold Proceed', policy, evidence.version]));
+        if (previous !== undefined) assert.equal(scope, previous.scope, 'review changed');
+        assert.deepEqual(evidence.manifest, allowed);
+        // Width is part of the scoring fixture only. All predictions are
+        // frozen across layouts before any application code runs.
+        const branch = width === 800 ? 'assets/wide.js' : width === 760 ? 'assets/compact.js' : undefined;
+        const order = branch ? [...initial, branch] : initial;
+        const expected = [...initial, branch ?? 'assets/late.js'].map(file => start + file);
+        if (previous !== undefined) assert.deepEqual(expected, previous.requests);
+        const entries = [[start, 'document', { 'content-type': 'text/html' }, html],
+          ...order.map(file => [start + file, 'script', headers, build.files.get(file)])];
+        const requests = [];
+        const browser = await chromium.launch(launch);
+        try {
+          const result = await exercise(browser, bundle(policy, entries), width, undefined, url => requests.push(url));
+          assert.deepEqual(requests, expected);
+          assert.deepEqual(result, { delivered: order.length + 1, confirmed: branch ? 4 : 0,
+            stop: branch ? 'scripted dismissal' : 'request', extraEffect: false });
+          // The bootstrap is the known starting point, never a discovery.
+          const used = new Set(requests.slice(1).map(url => url.slice(start.length)));
+          for (const method of ['manifest', 'bootstrap']) {
+            const guessed = new Set(evidence[method]);
+            assert(guessed.delete(initial[0]));
+            const matches = used.intersection(guessed).size;
+            const unused = guessed.difference(used).size;
+            const missing = used.difference(guessed).size;
+            t.diagnostic([format, width, previous ? 'replay' : 'first', method,
+              'matched', matches, 'unused', unused, 'missed', missing].join(' '));
+            const full = esm || method === 'manifest';
+            assert.equal(matches, initial.length - 1 + Number(full && Boolean(branch)));
+            assert.equal(unused, full ? (branch ? 1 : 2) : 0);
+            assert.equal(missing, Number(!branch || !full));
+          }
+          if (branch) return { scope, requests };
+        } finally {
+          await browser.close();
+        }
+      }
+
+      const first = await visit(built, 800);
+      const compact = await visit(built, 760);
+      await visit(built, 780);
+      const fresh = await buildFixture(t, format, ui);
+      await assert.rejects(visit(fresh, 760, first), /review changed/);
+      await assert.rejects(visit({ ...fresh, metadata: undefined }, 800, first), /review changed/);
+      const changed = structuredClone(fresh);
+      changed.files.set('assets/compact.js', 'throw Error("changed")');
+      await assert.rejects(visit(changed, 800, first), /review changed/);
+      await visit(fresh, 800, first);
+      await visit(fresh, 760, compact);
+    }
+  });
+
+if (process.env.A11YQUEST_BUILD_TOOLS) test('bootstrap analysis never runs modules or resolves arbitrary imports', async () => {
+  const { discover } = await import('./deployment-artifacts.mjs');
+  const files = new Map([
+    ['assets/main.js', 'throw Error("must stay inert"); import "./part.js"; /* import "./late.js" */'],
+    ['assets/part.js', 'export * from "./main.js"; import("./more.js");'],
+    ['assets/more.js', 'const hint = "./unused.js";'],
+  ]);
+  assert.deepEqual(discover({ files }).bootstrap, [...files.keys()].sort());
+  for (const source of ['import("./" + name)', 'import "https://other.example.org/file.js"',
+    'import "../file.js"', 'import "./part.js?x"', 'import "./missing.js"']) {
+    files.set('assets/main.js', source);
+    assert.throws(() => discover({ files }), /unresolved/);
+  }
 });

@@ -51,7 +51,7 @@ Three consecutive series passed all ten checks each. Each series used 24 fresh c
 
 - **Trust has a cost.** A trusted publisher can influence which assets are requested. The operator must already have authority for that origin and read pattern. The experiment assumes an independently established key, an accurate clock, a trusted local controller and cooperating builds. It does not establish key distribution, revocation, rollback protection or a portable trust record. A digest provided by the same page cannot confer permission to make a request.
 - **Preloading can overfetch.** In the runtime mismatch case the host fetched a signed child the browser never used. This bounded waste is observable by the server. The execution model prevents a running page from scheduling additional host GETs. It cannot establish that any remote GET is free of side effects.
-- **Public applicability remains open.** The next useful question is whether a host can identify a complete, bounded list from existing, independently authorized deployment artifacts *before* running a page, without requiring a custom publisher integration. Compare that list with the actual files used in an isolated build. Report coverage, unused reads and missing evidence. A file named only at runtime must stay withheld. This is a research question, with no change to current permissions.
+- **Public applicability remains open.** The [deployment artifact comparison](deployment-artifacts.md) in [#227](https://github.com/coryj627/a11yquest/issues/227) tested standard build outputs and bootstrap files against requests in disconnected browsers. It needed independently supplied local builds. A runtime-only file remained withheld in both applications. The public guest policy stays unchanged.
 
 ## Reproduce
 
