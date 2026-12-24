@@ -8,6 +8,8 @@ Keep the immediate refusal in the shipped guest and runner. Existing approvals a
 
 A browser can ask Playwright for a script before Chromium tells the separate observer which code requested it. Playwright 1.66.0 exposes no Chromium request ID on the public route request. A URL match alone cannot identify the caller. The experiment checks the reported ID against the existing observer’s record within one document. It still relies on a unique address in the same document to relate that record to Playwright. No shared identifier across the two streams was established. Repeated or overlapping requests remain a reason to withhold delivery.
 
+In [#235](https://github.com/coryj627/a11yquest/issues/235), a [second experiment](native-responses.md) tested a native response pause and a one-use marker. It measured request identity separately from caller verification and the number of script elements.
+
 ## Experiment and acceptance criteria
 
 The [comparison](../../../references/evaluation/request-order.trial.mjs) prepares two disposable copies before review. One retains the immediate decision. The other adds a [single notification wait](../../../references/evaluation/request-order.mjs) when the direct import check has no report for the requested child. Both count script responses received by the browser. The build step checks for one exact match at each insertion point and stops if a marker changes. Test hooks live only in the temporary builds and the worker configuration.
