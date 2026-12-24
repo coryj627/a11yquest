@@ -1,8 +1,9 @@
 // #261. No child request, stack, response, viewport or release inventory
 // enters the predictor. Only call observe after verifying a source script.
+import { originTrial } from './pending-origin.mjs';
 import { hash } from 'node:crypto';
 import { publicAddress } from '../../skills/a11yquest-playwright/scripts/public-guest.mjs';
-import { mappingEntries, mappingReport, mappingTrial, watchMapping } from './module-mappings.mjs';
+import { mappingEntries, mappingReport, mappingTrial, requestMapping, watchMapping } from './module-mappings.mjs';
 
 export function predictions(start) {
   const origin = publicAddress(start).origin;
@@ -54,17 +55,17 @@ export function predictions(start) {
 // the Playwright route and native request observations for each address.
 export function predictionTrial(insert) {
   mappingTrial(insert);
+  originTrial(insert);
   insert('interactive', '/* scripts */      if (verifyScript) verifyScript(response);',
     "/* author */      const input = kind === 'script' && response.scriptDigest && !response.importDigest;");
   insert('interactive', '      await route.fulfill({ status: 200, ...response });',
     "/* author */      if (kind === 'document') process.emit('prediction-page', target.href);\n" +
     "/* author */      if (input) process.emit('prediction-input', response.body);");
-  insert('interactive', '      response ??= await read(target, kind, false, resourceProgress);',
-    "/* author */      if (kind === 'script') process.emit('prediction-route', target.href);");
 }
 
 export function watchPredictions(t, start) {
-  const sample = watchMapping(t);
+  const pending = [];
+  const sample = watchMapping(t, (phase, observation) => pending.push({ phase, observation }));
   const predictor = predictions(start);
   const earlier = new Map();
   let pages = 0, active = false, latest = predictor.snapshot();
@@ -81,23 +82,36 @@ export function watchPredictions(t, start) {
     predictor.observe(bytes);
     latest = predictor.snapshot();
   });
-  listen('prediction-route', freeze);
+  listen('trial-origin', (target, progress, _, observer) => {
+    freeze(target);
+    progress.sample = when => {
+      if (when !== 'pending' || !['lookup', 'connection', 'dispatch', 'waiting'].includes(progress.stage)) return;
+      process.emit('mapping-pending', observer?.mappingDocument(), target, progress.stage);
+    };
+  });
   listen('mapping-stack', (_, target) => freeze(target));
-  return () => {
-    const observation = sample();
+  function compare(observation) {
     const snapshot = active && observation && earlier.get(observation.target);
     if (!snapshot || observation.url !== start) return { measured: false };
     const { choices, single, ...totals } = snapshot;
     const matches = choices.filter(c => c.target === observation.target);
-    const report = mappingReport(observation);
+    const request = requestMapping(observation);
+    const report = observation.child && mappingReport(observation);
     const result = { measured: true, ...totals, choices: choices.length, exactFiles: matches.length,
-      single: !!single, stage: report.stage };
+      single: !!single, stage: report?.stage ?? request.stage, response: !!report };
     // A match within a set is coverage only. Never use later evidence
     // to elevate one of several candidates to a prediction.
-    if (report.linked && matches.length <= 8) {
-      result.linked = matches.filter(c => mappingReport(observation, c).linked).length;
-      result.predicted = !!single && result.linked === 1;
+    if (request.mapped && matches.length <= 8) {
+      result.mapped = matches.filter(c => requestMapping(observation, c).mapped).length;
+      result.requestPredicted = !!single && result.mapped === 1;
+      if (report) {
+        result.linked = matches.filter(c => mappingReport(observation, c).linked).length;
+        result.predicted = !!single && result.linked === 1;
+      }
     }
     return result;
-  };
+  }
+  return () => pending.length
+    ? { pending: pending.map(({ phase, observation }) => ({ phase, ...compare(observation) })) }
+    : compare(sample());
 }

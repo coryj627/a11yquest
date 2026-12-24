@@ -203,5 +203,100 @@ test('passive observer counts an exact candidate without enabling delivery', asy
   assert.equal(result.scriptSourceRule, 'missing');
   assert.equal(result.approve, undefined);
   assert.deepEqual(finish(), { measured: true, accepted: 2, skipped: 2, ambiguous: false, calls: 1,
-    rows: 2, choices: 1, exactFiles: 1, single: false, stage: 'matched', linked: 1, predicted: false });
+    rows: 2, choices: 1, exactFiles: 1, single: false, stage: 'matched', response: true, mapped: 1, requestPredicted: false, linked: 1, predicted: false });
+});
+
+test('measure the frozen request separately from a withheld or absent response', async t => {
+  for (const mode of ['held connection', 'overlap', 'unverified caller', 'wrong target', 'ambiguous', 'changed ID', 'sibling registration']) {
+    await t.test(mode, async t => {
+      const site = build();
+      const files = site.scripts;
+      // A load handler lets the ordinary confirmation cutoff see the
+      // outstanding request. No waits or special permissions are added.
+      const extra = mode === 'overlap' ? ';insert("/second.js")' : '';
+      files['/start.js'] = file('addEventListener("load",()=>{tools.r(41)' + extra + '})');
+      if (mode === 'unverified caller') files['/caller.js'].body += '\n//# sourceURL=' + start + 'caller.js';
+      if (mode === 'ambiguous') files['/caller.js'] = file(registration('41,t=>{if(innerWidth)t.A(52);else t.A(53)}'));
+      const response = mode === 'changed ID' || mode === 'sibling registration';
+      if (response) files[child].body = registration('74,()=>{}');
+      if (mode === 'sibling registration') {
+        files['/caller.js'] = file(registration('41,t=>{if(innerWidth)t.A(52);else t.A(53)}'));
+        files['/table.js'] = file(registration('52,' + row(path, 73) + ',53,' + row(path, 74)));
+      }
+      const other = '/_next/static/release/chunks/other.js';
+      if (mode === 'wrong target') {
+        files['/runtime.js'].body = files['/runtime.js'].body.replace('base + input', JSON.stringify(other));
+        files[other] = files[child];
+      }
+      const finish = watchPredictions(t, start);
+      const { result, net } = await visit(t, site, net => {
+        if (mode === 'overlap') {
+          net.scripts[child].pending = true;
+          net.scripts['/second.js'] = { ...file('void 0'), pending: true };
+        } else if (!response) net.connecting = mode === 'wrong target' ? other : child;
+      }, predictionTrial);
+      assert.equal(result.status, 'interrupted');
+      assert.equal(result.approve, undefined);
+      assert.deepEqual(result.confirmed, []);
+      assert.ok(!net.requests.includes('/article'));
+      const report = finish();
+      t.diagnostic(JSON.stringify(report));
+      if (response) {
+        assert.equal(report.exactFiles, mode === 'sibling registration' ? 2 : 1);
+        assert.equal(result.scriptSourceRule, 'missing');
+        assert.equal(report.response, true);
+        assert.equal(report.mapped, 1);
+        assert.equal(report.linked, 0);
+        return;
+      }
+      assert.equal(result.scriptRule, 'pending');
+      assert.equal(report.pending.length, mode === 'overlap' ? 2 : 1);
+      for (const record of report.pending) {
+        assert.equal(record.phase, mode === 'overlap' ? 'dispatch' : 'connection');
+        assert.equal(record.response, false);
+        assert.equal(record.predicted, undefined);
+        assert.equal(record.linked, undefined);
+      }
+      const record = report.pending.find(r => r.mapped) ?? report.pending[0];
+      if (mode === 'wrong target') {
+        assert.equal(record.exactFiles, 0);
+        assert.equal(record.stage, 'path');
+      } else if (mode === 'unverified caller') {
+        assert.equal(record.stage, 'stack');
+        assert.equal(record.mapped, undefined);
+      } else {
+        assert.equal(report.pending.filter(r => r.mapped === 1).length, 1);
+        assert.equal(record.choices, mode === 'ambiguous' ? 2 : 1);
+        assert.equal(record.requestPredicted, false);
+      }
+    });
+  }
+});
+
+test('late or replaced observations cannot repair a pending request', t => {
+  const finish = watchPredictions(t, start);
+  process.emit('prediction-page', start);
+  const inputs = fixture();
+  const doc = { url: start, requests: new Map(), scripts: new Map(), deliveries: new Map() };
+  for (const mode of ['late input', 'missing stack', 'repeat stack', 'delivered', 'replaced', 'body already seen']) {
+    const target = start + mode;
+    doc.requests.set(target, { type: 'Script' });
+    const progress = { stage: 'waiting' };
+    process.emit('trial-origin', target, progress, undefined,
+      { mappingDocument: () => mode === 'replaced' ? { ...doc } : doc });
+    if (mode === 'late input') {
+      for (const src of ['/caller.js', '/table.js']) process.emit('prediction-input', Buffer.from(inputs[src].body));
+    }
+    if (mode !== 'missing stack') process.emit('mapping-stack', doc, target, []);
+    if (mode === 'repeat stack') process.emit('mapping-stack', doc, target, []);
+    if (mode === 'delivered') doc.deliveries.set(target, Buffer.alloc(1));
+    if (mode === 'body already seen') process.emit('mapping-body', target, [Buffer.alloc(1)]);
+    progress.sample('pending');
+    if (mode === 'missing stack') process.emit('mapping-stack', doc, target, []);
+  }
+  const { pending } = finish();
+  assert.equal(pending.length, 6);
+  assert.equal(pending[0].choices, 0);
+  assert.equal(pending[0].stage, 'stack');
+  for (const record of pending.slice(1)) assert.deepEqual(record, { phase: 'waiting', measured: false });
 });
