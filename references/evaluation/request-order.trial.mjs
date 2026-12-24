@@ -1,15 +1,14 @@
 // #233, #235 and #237. Synthetic transport and disposable builds only. Neither the regular
 // author nor an existing ZIP can opt into the experiment.
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
-import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
+import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
+import { nativeDelivery, trialGuest } from './guest-trial.mjs';
 import { notificationWindow } from './request-order.mjs';
-import { nativeResponses } from './native-responses.mjs';
 import { receiptWindow } from './receipt-timing.mjs';
 
 const home = '<header><nav><a hidden href="/article">Exhibits</a></nav></header>' +
@@ -43,91 +42,57 @@ function observeShutdown(session, network, counts) {
   process.emit('trial-receipt-cutoff');
 }
 
-// Work only on copies before review. Fail on an unexpected integration point.
-// The normal generator, approval, extraction and replay integrity checks then
-// bind the experimental code to each fresh grant.
 async function build(t, variant) {
   const timing = ['measure', 'synchronize'].includes(variant);
   const shutdown = variant === 'shutdown';
   assert(timing || shutdown || ['immediate', 'bounded', 'native'].includes(variant));
   const bounded = variant === 'bounded';
-  const dir = temporary(t);
-  for (const path of ['LICENSE', 'web', 'skills', 'references/evaluation/briefs.json']) {
-    cpSync(new URL('../../' + path, import.meta.url), join(dir, path), { recursive: true });
-  }
-  symlinkSync(fileURLToPath(new URL('../ilts-04/', import.meta.url)), join(dir, 'references/ilts-04'), 'junction');
-  writeFileSync(join(dir, 'package.json'), '{"private":true,"type":"module"}');
-  function edit(relative, marker, lines, replacement = marker) {
-    const path = join(dir, relative);
-    const source = readFileSync(path, 'utf8');
-    assert.equal(source.split(marker).length, 2);
-    writeFileSync(path, source.replace(marker, () => lines + '\n' + replacement));
-  }
-  const insert = (name, ...args) => edit('skills/a11yquest-playwright/scripts/' + name + '.mjs', ...args);
-  // Only the direct-import session is instrumented. The independent replay
-  // observer of blocked evaluation keeps its own original event stream.
-  insert('script-initiator', '    delivering(url, body) {',
-    '    attach() { process.emit("trial-session", session); },' +
-    (bounded ? '\n    begin: notificationWindow(session, () => doc),' : ''));
-  if (bounded) insert('script-initiator', 'export async function observeScriptRequests', notificationWindow.toString());
-  if (variant === 'native' || timing || shutdown) {
-    // Use the direct import observer's own session and document, including
-    // in an extracted ZIP. No extra navigation, origin or browser grant.
+  return trialGuest(t, (insert, edit) => {
+    // Only the direct-import session is instrumented. The independent replay
+    // observer of blocked evaluation keeps its own original event stream.
     insert('script-initiator', '    delivering(url, body) {',
-      '    native: { session, current: () => doc },');
-    insert('interactive', 'export async function protectInteractive', nativeResponses.toString());
-    if (shutdown) insert('interactive', 'export async function protectInteractive', observeShutdown.toString());
-    if (timing) {
-      insert('interactive', 'export async function protectInteractive', receiptWindow.toString());
-      insert('interactive', '    confirm() {', '    confirm(setup = false) {', '');
-      // Only the first setup call can suspend. Keep the synchronous seals
-      // ahead of it and repeat the guard before clearing the observation.
-      edit('web/discovery.mjs', '    guard.confirm();\n    if (!response?.ok()',
-        '    await guard.confirm(true);', '    if (!response?.ok()');
-      edit('skills/a11yquest-playwright/assets/journey.spec.mjs.in',
-        '/* public */      guard.confirm();', '/* public */      await guard.confirm(!current);', '');
+      '    attach() { process.emit("trial-session", session); },' +
+      (bounded ? '\n    begin: notificationWindow(session, () => doc),' : ''));
+    if (bounded) insert('script-initiator', 'export async function observeScriptRequests', notificationWindow.toString());
+    if (variant === 'native' || timing || shutdown) {
+      if (shutdown) insert('interactive', 'export async function protectInteractive', observeShutdown.toString());
+      if (timing) {
+        insert('interactive', 'export async function protectInteractive', receiptWindow.toString());
+        insert('interactive', '    confirm() {', '    confirm(setup = false) {', '');
+        // Only the first setup call can suspend. Keep the synchronous seals
+        // ahead of it and repeat the guard before clearing the observation.
+        edit('web/discovery.mjs', '    guard.confirm();\n    if (!response?.ok()',
+          '    await guard.confirm(true);', '    if (!response?.ok()');
+        edit('skills/a11yquest-playwright/assets/journey.spec.mjs.in',
+          '/* public */      guard.confirm();', '/* public */      await guard.confirm(!current);', '');
+      }
+      nativeDelivery(insert, { timing, extra: timing ? ", receiptWindow(initiators.native, page, stopped, counts, '" + variant +
+          "', () => process.emit('trial-receipt-cutoff'))" : shutdown ? ", undefined, observeShutdown" : "" });
     }
-    insert('interactive', "  await context.route('**/*', async route => {",
-      "  const ids = await nativeResponses(initiators.native, counts, stopped, () => outside('unverified')" +
-      (timing ? ", receiptWindow(initiators.native, page, stopped, counts, '" + variant +
-        "', () => process.emit('trial-receipt-cutoff'))" : shutdown ? ", undefined, observeShutdown" : "") + ");");
-    insert('interactive', '      response ??= await read(target, kind, false, resourceProgress);',
-      '      const deliver = await ids.hold(route);\n      stopped.throwIfAborted();');
-    insert('interactive', '      await route.fulfill({ status: 200, ...response });',
-      '      await deliver({ status: 200, ...response });', '');
-    insert('interactive', '/* dependency */      initiators?.clear();', timing ?
-      '      const wait = ids.confirm(setup);\n      if (wait) return wait.then(() => this.confirm());' :
-      '      ids.confirm();');
-  }
-  insert('interactive', '/* dependency */  styles.directImport =', [
-    '  initiators?.attach();',
-    '  page.on("response", response => {',
-    '    if (response.request().resourceType() === "script") counts.scriptResponses = (counts.scriptResponses ?? 0) + 1;',
-    '  });',
-    '  styles.report = (doc, input) => {',
-    bounded ? '    const pending = initiators?.begin(doc, input, page, stopped);' : '    const pending = undefined;',
-    '    process.emit("trial-check");',
-    '    if (!pending) return;',
-    '    return pending.then(result => {',
-    '      counts.notification = result;',
-    '      requireScope(result === "reported" && !stopped.aborted, "scriptSource", "script");',
-    '    });',
-    '  };',
-  ].join('\n'));
-  insert('static-styles', '/* dependency */        const proof = this.directImport', [
-    '        const pending = this.report(doc, input);',
-    '        if (pending) {',
-    '          await pending;',
-    '          signal.throwIfAborted();',
-    '          requireScope(doc === current && !doc.sealed && !doc.imported, "scriptSource", "script");',
-    '        }',
-  ].join('\n'));
-  const { workspace } = await import(pathToFileURL(join(dir, 'web/workspace.mjs')));
-  return run => {
-    const app = workspace(temporary(run), { allowDiscovery: true, prepared: [] });
-    run.after(app.close);
-    return app;
-  };
+    insert('interactive', '/* dependency */  styles.directImport =', [
+      '  initiators?.attach();',
+      '  page.on("response", response => {',
+      '    if (response.request().resourceType() === "script") counts.scriptResponses = (counts.scriptResponses ?? 0) + 1;',
+      '  });',
+      '  styles.report = (doc, input) => {',
+      bounded ? '    const pending = initiators?.begin(doc, input, page, stopped);' : '    const pending = undefined;',
+      '    process.emit("trial-check");',
+      '    if (!pending) return;',
+      '    return pending.then(result => {',
+      '      counts.notification = result;',
+      '      requireScope(result === "reported" && !stopped.aborted, "scriptSource", "script");',
+      '    });',
+      '  };',
+    ].join('\n'));
+    insert('static-styles', '/* dependency */        const proof = this.directImport', [
+      '        const pending = this.report(doc, input);',
+      '        if (pending) {',
+      '          await pending;',
+      '          signal.throwIfAborted();',
+      '          requireScope(doc === current && !doc.sealed && !doc.imported, "scriptSource", "script");',
+      '        }',
+    ].join('\n'));
+  });
 }
 
 // Test transport can hold or omit a genuine notification. It cannot invent

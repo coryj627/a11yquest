@@ -3,27 +3,28 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { nativeResponses } from './native-responses.mjs';
 
-async function observer() {
+async function observer(stylesheets = false) {
   const session = new EventEmitter();
   const controller = new AbortController();
   const sent = [], counts = {};
   let doc = { frame: 'main', requests: new Map(), deliveries: new Map() };
   session.send = async (method, params) => {
     if (method === 'Fetch.enable') {
-      assert.deepEqual(params.patterns.map(p => p.requestStage), ['Response', 'Response']);
+      const types = stylesheets ? ['Document', 'Script', 'Stylesheet'] : ['Document', 'Script'];
+      assert.deepEqual(params.patterns, types.map(resourceType => ({ resourceType, requestStage: 'Response' })));
       return;
     }
     assert.equal(method, 'Fetch.fulfillRequest');
     sent.push([params.requestId, Buffer.from(params.body, 'base64').toString()]);
   };
-  const ids = await nativeResponses({ session, current: () => doc }, counts,
+  const ids = await nativeResponses({ session, current: () => doc, stylesheets }, counts,
     controller.signal, () => controller.abort());
-  function intercept(url, id) {
+  function intercept(url, id, type = 'Script') {
     let fields;
-    const entry = { requestId: id, type: 'Script' };
+    const entry = { requestId: id, type };
     doc.requests.set(url, entry);
     const submission = ids.hold({
-      request: () => ({ url: () => url, resourceType: () => 'script' }),
+      request: () => ({ url: () => url, resourceType: () => type.toLowerCase() }),
       async fulfill({ status, body, headers }) {
         assert.equal(status, 403);
         assert.equal(body, '');
@@ -31,7 +32,7 @@ async function observer() {
       },
     });
     const event = { requestId: 'pause-' + id, networkId: id, responseHeaders: fields,
-      responseStatusCode: 403, request: { method: 'GET', url }, resourceType: 'Script', frameId: 'main' };
+      responseStatusCode: 403, request: { method: 'GET', url }, resourceType: type, frameId: 'main' };
     const response = { status: 200, headers: {}, body: Buffer.from(url) };
     return {
       event, submission, response,
@@ -46,6 +47,36 @@ async function observer() {
   return { session, intercept, ids, controller, sent, counts,
     replace() { doc = { ...doc }; }, clear() { doc.requests.clear(); } };
 }
+
+test('stylesheet pauses require explicit observation, the original document and their own identity', async () => {
+  const ordinary = await observer();
+  await assert.rejects(ordinary.intercept('style', '1', 'Stylesheet').submission);
+  assert.deepEqual(ordinary.sent, []);
+  for (const fault of ['replacement', 'type', 'swapped', 'missing']) {
+    const f = await observer(true);
+    const a = f.intercept('style', '1', 'Stylesheet');
+    const b = f.intercept('script', '2');
+    if (fault === 'replacement') f.replace();
+    if (fault === 'missing') {
+      a.pause();
+      b.pause();
+      a.authorize();
+      b.authorize();
+      await (await b.submission)(b.response);
+      await (await a.submission)(a.response);
+      b.received();
+      assert.throws(() => f.ids.confirm());
+      assert.equal(f.counts.idStop, 'incomplete');
+    } else {
+      if (fault === 'type') a.pause({ resourceType: 'Script' });
+      else if (fault === 'swapped') a.pause({ networkId: b.event.networkId });
+      else a.pause();
+      await Promise.all([assert.rejects(a.submission), assert.rejects(b.submission)]);
+      assert.deepEqual(f.sent, []);
+    }
+    assert.equal(f.controller.signal.aborted, true);
+  }
+});
 
 test('overlapping responses keep their own bytes when both pause and delivery order change', async () => {
   const f = await observer();

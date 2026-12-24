@@ -8,7 +8,7 @@ import { isAbsolute, join } from 'node:path';
 export const digest = bytes => hash('sha256', bytes);
 const chunk = /^\/_next\/static\/chunks\/[a-zA-Z0-9_-]+\.(?:js|css)$/;
 
-export function inventory(root) {
+export function inventory(root, { keepChunks = false } = {}) {
   assert(isAbsolute(root));
   const directory = path => assert(lstatSync(join(root, path)).isDirectory());
   for (const part of ['server', 'server/app', 'server/app/page', 'static', 'static/chunks']) directory(part);
@@ -36,10 +36,13 @@ export function inventory(root) {
   const names = readdirSync(join(root, 'static/chunks')).sort();
   assert(names.length <= 64);
   const files = new Map();
+  const chunks = keepChunks ? new Map() : undefined;
   for (const name of names) {
     const path = '/_next/static/chunks/' + name;
     assert(chunk.test(path));
-    files.set(path, digest(read('static/chunks/' + name, 2 * 1024 ** 2)));
+    const bytes = read('static/chunks/' + name, 2 * 1024 ** 2);
+    chunks?.set(path, bytes);
+    files.set(path, digest(bytes));
   }
   const roots = rootMainFiles.map(name => {
     const path = '/_next/' + name;
@@ -48,7 +51,7 @@ export function inventory(root) {
   });
   assert.equal(new Set(roots).size, roots.length);
   const binding = digest(JSON.stringify([id, digest(data), digest(document), [...files]]));
-  return { id, document, roots, files, binding };
+  return { id, document, roots, files, binding, ...(keepChunks && { chunks }) };
 }
 
 // Only the observed build layout. Do not fetch arbitrary URLs, inspect the

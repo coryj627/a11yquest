@@ -46,7 +46,9 @@ export function transport(mock) {
       res.headers = { 'content-type': css === undefined ? 'text/html' : 'text/css', ...state.headers, ...script?.headers };
       if (script?.distinct) res.headersDistinct = { 'content-type': script.distinct };
       if (script?.fields) res.headersDistinct = script.fields;
-      respond(res);
+      // Offline concurrency tests may queue this exact synthetic response.
+      if (state.schedule) state.schedule(options.path, () => respond(res));
+      else respond(res);
     };
     queueMicrotask(() => {
       req.emit('socket', socket);
