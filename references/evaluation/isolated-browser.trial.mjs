@@ -8,8 +8,8 @@ import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { firstVisitTrial } from './first-visit.mjs';
-import { brief as moduleBrief, child, pairBuild } from './module-fixture.mjs';
+import { firstVisitTrial, observedTrial } from './first-visit.mjs';
+import { brief as moduleBrief, child, mixedCaller, pairBuild } from './module-fixture.mjs';
 import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
 import { workspace } from '../../web/workspace.mjs';
 import { brokerLab, release } from './resource-broker.mjs';
@@ -563,13 +563,21 @@ if (process.env.A11YQUEST_BUILD_TOOLS) test('bootstrap analysis never runs modul
 
 // #267. The container has no release inventory or network route. The
 // host controls synthetic transport in exploration and in each extraction.
-test('first-visit fingerprints hold across disconnected browser containers', { timeout: 120000 }, async t => {
+test('first-visit fingerprints hold across disconnected browser containers', { timeout: 120000 },
+  t => isolatedRecording(t, firstVisitTrial));
+test('the observed call alone must match in disconnected browser containers', { timeout: 120000 },
+  t => isolatedRecording(t, observedTrial));
+
+async function isolatedRecording(t, configure) {
+  const mixed = configure === observedTrial;
+  const site = pairBuild();
+  if (mixed) site.scripts['/caller.js'] = mixedCaller();
   const launch = launcher(t);
   const original = chromium.launch.bind(chromium);
   t.mock.method(chromium, 'launch', options => original({ ...options, ...launch }));
-  const create = await trialGuest(t, firstVisitTrial);
+  const create = await trialGuest(t, configure);
   const app = create(t);
-  const net = Object.assign(transport(t.mock), pairBuild());
+  const net = Object.assign(transport(t.mock), structuredClone(site));
   const { token } = await app('explorepreview', moduleBrief);
   assert.deepEqual(net.lookups, []);
   const visit = await app('exploreallow', { token });
@@ -579,15 +587,18 @@ test('first-visit fingerprints hold across disconnected browser containers', { t
   assert.equal(net.requests.at(-2), child);
   const saved = await app('approve', { token: visit.approve });
   let pin;
-  for (const mode of ['matching', 'other branch', 'changed child', 'matching again']) {
+  const modes = ['matching', 'other branch', 'changed child', 'matching again'];
+  if (mixed) modes.splice(1, 0, 'computed');
+  for (const mode of modes) {
     const preview = await app('export', saved);
     pin ??= preview.sha256;
     assert.equal(preview.sha256, pin);
     const { cwd, contents } = await extract(t, app, preview);
     assert.doesNotMatch(contents.toString(), /nested\.json|previous-guest|guide\.js|A11YQUEST_TEST_SECCOMP/);
-    const site = pairBuild();
-    if (mode === 'changed child') site.scripts[child].body += '\n';
-    simulateInContainer(cwd, launch, mode === 'other branch' ? 800 : 1280, site);
+    const copy = structuredClone(site);
+    if (mode === 'changed child') copy.scripts[child].body += '\n';
+    const width = mode === 'computed' ? 1150 : mode === 'other branch' ? 800 : 1280;
+    simulateInContainer(cwd, launch, width, copy);
     const run = replayExtraction(cwd);
     if (mode.startsWith('matching')) {
       const result = await run;
@@ -597,11 +608,15 @@ test('first-visit fingerprints hold across disconnected browser containers', { t
     } else {
       await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
       const result = replayResult(cwd);
-      assert.equal(result.scriptRule, mode === 'other branch' ? 'address' : 'response');
-      assert.equal(result.requests, mode === 'other branch' ? 5 : 6);
+      if (mode === 'computed') {
+        assert.equal(result.requestedModule, digest(new URL(child, start).href));
+        assert.equal(result.unresolvedCalls, 14);
+        assert.equal(result.boundary, 'unverified');
+      } else assert.equal(result.scriptRule, mode === 'other branch' ? 'address' : 'response');
+      assert.equal(result.requests, mode === 'changed child' ? 6 : 5);
       assert.equal(result.firstVisit.children, 0);
       assert.deepEqual(result.unassisted.confirmed, []);
     }
   }
-  assert.equal(readFileSync(launch.executablePath + '.count', 'utf8'), '.....');
-});
+  assert.equal(readFileSync(launch.executablePath + '.count', 'utf8'), '.'.repeat(1 + modes.length));
+}

@@ -79,3 +79,11 @@ export function pairBuild() {
   files[second] = file(files[child].body.replace('73,', '74,'));
   return site;
 }
+
+// The alternate branch asks for exactly the same file through a computed
+// argument. The browser call position must disqualify it before a read.
+export function mixedCaller(extra = 14) {
+  const unresolved = Array.from({ length: extra }, (_, i) =>
+    'if(innerWidth===' + (1150 + i) + '){t.A(50+2);return}').join('');
+  return file(registration('41,t=>{' + unresolved + 'if(innerWidth>=1000)t.A(52);else t.A(53)}'));
+}

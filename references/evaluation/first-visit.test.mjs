@@ -5,9 +5,9 @@ import test from 'node:test';
 import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { firstVisitTrial } from './first-visit.mjs';
+import { firstVisitTrial, observedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { brief, child, file, pairBuild, path, registration, row, second, startup } from './module-fixture.mjs';
+import { brief, child, file, mixedCaller, pairBuild, path, registration, row, second, startup } from './module-fixture.mjs';
 
 const css = '/base.css';
 const address = input => digest(new URL(input, start).href);
@@ -213,6 +213,7 @@ test('no inventory does not grant arbitrary first-use delivery', async t => {
       const others = Array.from({ length: 14 }, (_, i) => 't.A(' + (100 + i) + ')').join(';');
       s.scripts['/caller.js'] = file(registration('41,t=>{if(false){' + others + '}if(innerWidth)t.A(52);else t.A(53)}'));
     }],
+    ['computed alternatives', s => { s.scripts['/caller.js'] = mixedCaller(); }],
     ['substituted request', s => {
       s.scripts['/runtime.js'].body = s.scripts['/runtime.js'].body.replace('base + input', JSON.stringify(second));
     }],
@@ -252,4 +253,63 @@ test('no inventory does not grant arbitrary first-use delivery', async t => {
     if (name === 'private DNS' || name === 'unverified peer') assert.deepEqual(net.requests, []);
     if (name === 'other origin') assert.ok(net.lookups.every(host => host === new URL(start).hostname + '.'));
   });
+});
+
+test('observed call must independently match even when the requested file is identical', async t => {
+  const site = deployment();
+  site.scripts['/caller.js'] = mixedCaller();
+  const create = await trialGuest(t, observedTrial);
+  const fresh = await approve(t, create, site);
+  for (const mode of ['matching', 'computed', 'alternate', 'changed caller', 'changed child', 'restored']) {
+    const { cwd } = await fresh();
+    const copy = structuredClone(site);
+    if (mode === 'matching' || mode === 'restored') {
+      const replay = await simulate(cwd, copy);
+      assert.equal(replay.unassisted.outcome, 'completed');
+      assert.equal(replay.unresolvedCalls, 14);
+      assert.equal(replay.requestedModule, address(child));
+      assert.deepEqual(replay.firstVisit, expected);
+      continue;
+    }
+    if (mode === 'changed caller') copy.scripts['/caller.js'] = mixedCaller(13);
+    if (mode === 'changed child') copy.scripts[child].body += '\n';
+    const width = mode === 'computed' ? 1150 : mode === 'alternate' ? 800 : 1280;
+    const rejected = await refused(cwd, copy, width);
+    assert.equal(rejected.firstVisit.children, 0);
+    assert.ok(!rejected.handoffs.includes(address(child)));
+    if (mode === 'computed') {
+      assert.equal(rejected.requests, 6);
+      assert.equal(rejected.unresolvedCalls, 14);
+      assert.equal(rejected.requestedModule, address(child));
+      assert.equal(rejected.boundary, 'unverified');
+      assert.equal(rejected.firstVisit.candidates, undefined);
+    } else if (mode === 'alternate') {
+      assert.equal(rejected.scriptRule, 'address');
+      assert.equal(rejected.requests, 6);
+    } else assert.equal(rejected.scriptRule, 'response');
+  }
+});
+
+test('unresolved alternatives never authorize an unverified request', async t => {
+  const create = await trialGuest(t, observedTrial);
+  for (const mode of ['computed first', 'substituted file', 'shared address', 'extra call', 'wrong registration']) {
+    await t.test(mode, async t => {
+      const site = deployment();
+      const files = site.scripts;
+      files['/caller.js'] = mixedCaller(mode === 'extra call' ? 31 : 14);
+      if (mode === 'computed first') files['/caller.js'].body = files['/caller.js'].body.replace('===1150', '>=1000');
+      if (mode === 'substituted file') files['/runtime.js'].body =
+        files['/runtime.js'].body.replace('base + input', JSON.stringify(second));
+      if (mode === 'shared address') files['/table.js'].body = files['/table.js'].body.replace('other.js', 'guide.js');
+      if (mode === 'wrong registration') files[child].body = registration('74,()=>{}');
+      const { net, result, trace } = await visit(t, create, site);
+      assert.equal(result.status, 'interrupted');
+      assert.equal(result.approve, undefined);
+      assert.deepEqual(result.confirmed, []);
+      assert.equal(trace.children, 0);
+      assert.equal(net.requests.includes('/article'), false);
+      assert.equal(net.requests.includes(child), mode === 'wrong registration');
+      assert.equal(net.requests.includes(second), false);
+    });
+  }
 });

@@ -3,11 +3,12 @@
 // and the actual responses from that visit before delivering any bytes.
 import { installMapping } from './mapped-delivery.mjs';
 
-async function firstVisit(release, start, native, counts, requireScope, styles, tools) {
+async function firstVisit(mode, start, native, counts, requireScope, styles, tools) {
   const { default: dns } = await import('node:dns/promises');
   const { default: https } = await import('node:https');
   const check = ok => requireScope(ok, 'unverified', 'script');
-  check(release === null && dns.lookup.mock && https.request.mock && native &&
+  const observedOnly = mode === 'observed';
+  check((mode === null || observedOnly) && dns.lookup.mock && https.request.mock && native &&
     start === 'https://field-station.example.org/');
   const predictor = tools.predictions(start);
   const trace = counts.firstVisit = { documents: 0, declared: 0, sheets: 0, children: 0 };
@@ -47,8 +48,14 @@ async function firstVisit(release, start, native, counts, requireScope, styles, 
       check(doc?.url === start && request?.type === 'Script' && !proof && !doc.deliveries.has(url));
       if (request.reason === 'parser') return;
       const set = request.before;
-      check(request.stack && set && !set.ambiguous && set.calls === set.choices.length &&
-        set.calls > 0 && set.calls <= 2);
+      check(request.stack && set && !set.ambiguous && set.choices.length > 0 && set.choices.length <= 2);
+      // #269. Unresolved calls cannot supply an address. The exact
+      // executing call must still pass the independent stack check below.
+      if (observedOnly) {
+        check(set.calls <= 32);
+        counts.unresolvedCalls = set.calls - set.choices.length;
+        counts.requestedModule = hash('sha256', url);
+      } else check(set.calls === set.choices.length);
       const [first, second] = set.choices;
       check(!second || first.target !== second.target && first.id !== second.id && first.key !== second.key);
       const selected = set.choices.find(choice => choice.target === url);
@@ -89,7 +96,15 @@ async function firstVisit(release, start, native, counts, requireScope, styles, 
 }
 
 export function firstVisitTrial(insert) {
-  installMapping(insert, firstVisit);
+  installFirstVisit(insert, null);
+}
+
+export function observedTrial(insert) {
+  installFirstVisit(insert, 'observed');
+}
+
+function installFirstVisit(insert, mode) {
+  installMapping(insert, firstVisit, mode);
   // Limit this lab to plain same-origin paths, checked declarations and
   // the single mapped insertion. Do not grant a parameter or redirect path.
   insert('interactive', "      requireScope(parsed?.origin === origin, 'origin', resource);",
