@@ -59,6 +59,8 @@ The native build matched 798 pauses in exploration and 792 in replay before rele
 
 A separate control withheld only the imported script’s final report. Both exploration and an extracted ZIP reproduced the same stop with three matches and two receipts. This demonstrates a possible cause. The two ordinary runs cannot tell us whether a missing report arrived later. Their failure remains recorded. There is no evidence of a reliability gain or a safe interval to add to the cutoff.
 
+The [#237 follow-up](receipt-timing.md) captures the first cutoff in new guests and checks whether the missing report arrives during a bounded observation. It leaves the two original failures intact.
+
 ## Reproduce
 
 Use Node 24, pinned Playwright, Chromium and cached packages. From the repository root run the unit checks and both controlled comparisons, including [#233](https://github.com/coryj627/a11yquest/issues/233).
