@@ -1,6 +1,7 @@
 // #241. Two fixed routes of a trusted local Next build, never a live site.
 import assert from 'node:assert/strict';
-import { appendFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
@@ -8,6 +9,7 @@ import { start, simulateDocuments, transport } from '../playwright/document-tran
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { assetResponses, declarations, digest, inventory, predict } from './deployed-assets.mjs';
 import { concurrent, trialGuest } from './guest-trial.mjs';
+import { routerDenial, varyRouter } from './router-denials.mjs';
 
 const output = process.env.A11YQUEST_BLOCKED_BUILD;
 const heading = 'All blog posts';
@@ -80,14 +82,14 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
     probe.stop ??= reason;
     outside('unverified');
   };
-  let current = -1, loader, frame;
+  let current = -1, loader, frame, pendingHeaders = 0;
   // This viewport produced five home prefetches, one transition fetch,
   // then seven destination prefetches. A timer can only fail a measurement.
   const expected = [5, 13];
   const ready = expected.map(() => Promise.withResolvers());
   function complete() {
     const n = current + 1;
-    return n > 0 && probe.background === expected[current] && !pending.size && !failed.size &&
+    return n > 0 && probe.background === expected[current] && !pendingHeaders && !pending.size && !failed.size &&
       probe.denied === n && probe.network === n && probe.failed === n && probe.errors === n &&
       probe.clicks === current && probe.actionFetch === current;
   }
@@ -147,6 +149,8 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
       }
     },
     allowed(kind, url) {
+      if (pins.router && kind === 'document' && current === 0 &&
+          (probe.actionFetch !== 1 || pendingHeaders || failed.size)) return false;
       const target = pins.pages[kind === 'document' ? current + 1 : current];
       return target?.files[hash('sha256', url)]?.kind === kind;
     },
@@ -168,13 +172,30 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
       } else {
         // Only offline Next router GETs can be observed here. Every one is
         // aborted before DNS, including the one caused by the actual click.
-        const headers = request.headers();
+        const source = pins.pages[current];
+        const clicks = probe.clicks;
+        // A sixth route can already be paused while the fifth failure arrives.
+        // Account for it before yielding. A rejected read stops the guest.
+        pendingHeaders++;
+        const headers = pins.router ? await request.allHeaders() : request.headers();
+        pendingHeaders--;
+        stopped.throwIfAborted();
+        if (pins.pages[current] !== source || probe.clicks !== clicks) return stop('phase');
         const prefetch = headers['next-router-prefetch'] === '1';
-        const key = hash('sha256', JSON.stringify([current, prefetch, url.href]));
-        if (url.origin !== new URL(pins.pages[current].url).origin || headers.rsc !== '1' ||
+        if (!source.links.includes(hash('sha256', url.origin + url.pathname))) return stop('fetch');
+        let identity = [current, prefetch, url.href];
+        if (pins.router) {
+          identity = routerDenial(request, headers, source.url, probe.clicks === 1, publicAddress, unsafeGuestAction);
+          if (!identity) return stop('router');
+        } else if (url.origin !== new URL(source.url).origin || headers.rsc !== '1' ||
             url.href !== url.origin + url.pathname + url.search || unsafeGuestAction(url.pathname) ||
-            !/^\?_rsc=[a-zA-Z0-9_-]{16}$/.test(url.search) || seen.has(key) ||
-            !pins.pages[current].links.includes(hash('sha256', url.origin + url.pathname))) return stop('fetch');
+            !/^\?_rsc=[a-zA-Z0-9_-]{16}$/.test(url.search)) return stop('fetch');
+        const key = hash('sha256', JSON.stringify(identity));
+        if (seen.has(key)) return stop('repeated');
+        if (pins.router && !prefetch) {
+          probe.transition = key;
+          if (pins.reviewed && key !== pins.reviewed.transition) return stop('transition changed');
+        }
         if (prefetch) {
           if (probe.background >= expected[current]) return stop('extra fetch');
         } else if (headers['next-router-prefetch'] !== undefined || current || probe.clicks !== 1 ||
@@ -204,6 +225,7 @@ function fixedTrial(insert, edit, pins) {
   // The foreign address never gets a response or a host read.
   insert('interactive', "    ({ resourceType, requestStage: 'Response' })) });",
     "    ({ resourceType, requestStage: 'Response', urlPattern: '" + start + "*' })) });", '');
+  if (pins.router) insert('interactive', 'export async function protectInteractive', routerDenial.toString());
   insert('interactive', 'export async function protectInteractive', observeBlocked.toString());
   insert('interactive', '/* author */  auditSession = await observePolicy(page, evidence);', '', '');
   insert('interactive', '  const initiators = await observeScriptRequests(auditSession);', '', '');
@@ -265,19 +287,42 @@ function summary(t, label, result) {
     reason: result.reason ?? result.unassisted?.reason, stop: result.idStop, attempts: result.abortAttempts,
     reads: result.requests, reports: result.idResponses, scripts: result.inlineScripts, sheets: result.inlineStyles,
     confirmed: (result.confirmed ?? result.unassisted?.confirmed)?.length, ms: result.browserMs ?? result.elapsedMs,
-    blocked: result.blockedRequests, probe: result.probe && { ...result.probe, homeSet: undefined, fetchSet: undefined },
+    blocked: result.blockedRequests,
+    probe: result.probe && { ...result.probe, homeSet: undefined, fetchSet: undefined, transition: undefined },
   }));
+}
+
+// Independent test inputs, absent from the fingerprinted runner and approval.
+const explorationValues = new WeakMap();
+function queryValues(site) {
+  if (site.variation) return Array.from({ length: 13 }, () => randomUUID().replaceAll('-', '').slice(0, 16));
+}
+
+function checkVariations(values, recorded, result) {
+  assert.deepEqual(recorded.sort((a, b) => a - b), values.map((_, i) => i));
+  const report = JSON.stringify(result);
+  assert.ok(values.every(value => !report.includes(value)));
 }
 
 async function explore(t, app, site, label, home = site.pages[0].body, files = site.full) {
   assert.equal(inventory(output, { includeBlog: true }).binding, site.binding);
   const net = transport(t.mock);
   Object.assign(net, { body: home, scripts: files });
-  if (site.diagnostic) process.once('trial-offline', fixture => { fixture.hint = site.hint; });
+  const values = queryValues(site);
+  const recorded = [];
+  if (site.diagnostic) process.once('trial-offline', fixture => {
+    fixture.hint = site.hint;
+    if (values) fixture.prepare = (page, session) =>
+      varyRouter(page, session, values, site.variation, index => recorded.push(index));
+  });
   const preview = await app('explorepreview', { url: start, brief });
   assert.equal(net.lookups.length, 0);
   const result = await app('exploreallow', { token: preview.token });
   summary(t, label, result);
+  if (values && result.status === 'complete') {
+    checkVariations(values, recorded, result);
+    explorationValues.set(app, values);
+  }
   await assert.rejects(app('exploreallow', { token: preview.token }));
   assert.ok(net.connections.every(c => c.servername === new URL(start).hostname));
   return result;
@@ -286,16 +331,27 @@ async function explore(t, app, site, label, home = site.pages[0].body, files = s
 async function replay(t, app, saved, site, label, home = site.pages[0].body, files = site.full, fault) {
   const { cwd, contents } = await extract(t, app, await app('export', saved));
   assert.ok(!contents.includes(site.hint) && site.pages.every(p => !contents.includes(p.body)));
+  for (const value of explorationValues.get(app) ?? []) assert.ok(!contents.includes(value));
   for (const asset of Object.values(site.full)) assert.ok(!contents.includes(asset.body));
   if (site.pins.reviewed) {
     for (const key of Object.values(site.pins.reviewed)) assert.ok(contents.includes(key));
   }
   assert.equal(inventory(output, { includeBlog: true }).binding, site.binding);
   simulateDocuments(cwd, home, '', false, {}, files);
-  if (site.diagnostic) appendFileSync(join(cwd, 'playwright.config.mjs'),
-    '\nprocess.once("trial-offline", fixture => { fixture.hint = ' + JSON.stringify(site.hint) + '; });\n');
-  if (fault) appendFileSync(join(cwd, 'playwright.config.mjs'),
-    '\nprocess.once("trial-offline", fixture => { fixture.prepare = (page, session) => (' + interference.toString() + ')(page, session, ' + JSON.stringify(fault) + '); });\n');
+  const values = queryValues(site);
+  if (values) assert.ok(values.every(v => !explorationValues.get(app)?.includes(v)));
+  const audit = join(cwd, 'denial-indexes');
+  if (site.diagnostic) appendFileSync(join(cwd, 'playwright.config.mjs'), [
+    '', "import { appendFileSync } from 'node:fs';",
+    'process.once("trial-offline", fixture => {',
+    '  fixture.hint = ' + JSON.stringify(site.hint) + ';',
+    '  fixture.prepare = async (page, session) => {',
+    values ? '    await (' + varyRouter.toString() + ')(page, session, ' + JSON.stringify(values) + ', ' +
+      JSON.stringify(site.variation) + ', index => appendFileSync(' + JSON.stringify(audit) + ', Buffer.from([index])));' : '',
+    fault ? '    await (' + interference.toString() + ')(page, session, ' + JSON.stringify(fault) + ');' : '',
+    '  };',
+    '});', '',
+  ].join('\n'));
   let result;
   try { result = await replayExtraction(cwd); }
   catch (error) {
@@ -303,6 +359,7 @@ async function replay(t, app, saved, site, label, home = site.pages[0].body, fil
     result = replayResult(cwd);
   }
   summary(t, label, result);
+  if (values && result.unassisted.outcome === 'completed') checkVariations(values, [...readFileSync(audit)], result);
   return result;
 }
 
@@ -366,6 +423,7 @@ function verified(result, reviewed) {
     clicks: 1, background: 13, actionFetch: 1, ...reviewed });
 }
 
+const variable = process.env.A11YQUEST_ROUTER_DENIALS === '1';
 const series = process.env.A11YQUEST_BLOCKED_SERIES === '1';
 test('the real script failure remains a stop in the guest and extracted control ZIP', { skip: !output || series }, async t => {
   const site = await fixture();
@@ -391,6 +449,7 @@ test('the real script failure remains a stop in the guest and extracted control 
 
 test('a separate frozen two-page measurement verifies the full header action offline', { skip: !output, timeout: 120000 }, async t => {
   const site = { ...await fixture(), diagnostic: true };
+  if (variable) site.pins.router = true;
   // Freeze the denied address sets from an independent, unsaved observation
   // before creating the diagnostic guest and its fingerprinted ZIP.
   await t.test('calibrate', async t => {
@@ -400,9 +459,14 @@ test('a separate frozen two-page measurement verifies the full header action off
     const { homeSet, fetchSet } = visit.probe;
     assert.ok(homeSet && fetchSet);
     site.pins.reviewed = { homeSet, fetchSet };
+    if (variable) {
+      assert.ok(visit.probe.transition);
+      site.pins.reviewed.transition = visit.probe.transition;
+    }
     verified(visit, site.pins.reviewed);
   });
   assert.ok(site.pins.reviewed);
+  if (variable) site.variation = 'rotate';
   const create = await trialGuest(t, (insert, edit) => fixedTrial(insert, edit, site.pins));
   if (series) {
     for (let i = 0; i < 10; i++) await t.test('pair ' + i, async t => {
@@ -419,6 +483,32 @@ test('a separate frozen two-page measurement verifies the full header action off
   verified(result, site.pins.reviewed);
   const saved = await app('approve', { token: result.approve });
   verified(await replay(t, app, saved, site, 'full ZIP'), site.pins.reviewed);
+  if (variable) {
+    const native = { ...site, variation: undefined };
+    verified(await replay(t, app, saved, native, 'original queries'), site.pins.reviewed);
+    for (const [variation, reason, clicked] of [
+      ['duplicate', 'repeated', 0], ['extra parameter', 'router', 0], ['other origin', 'fetch', 0],
+      ['unlisted', 'fetch', 0], ['missing prefetch', 'deadline', 0], ['premature', 'router', 0],
+      ['different transition', 'router', 1], ['changed state', 'transition changed', 1], ['stale source', 'router', 1],
+      ['missing transition', undefined, 1], ['pending headers', 'deadline', 0],
+    ]) await t.test(variation, async t => {
+      const result = await replay(t, app, saved, { ...site, variation }, variation);
+      assert.equal(result.unassisted.outcome, 'indeterminate');
+      assert.deepEqual(result.unassisted.confirmed, []);
+      if (variation === 'missing transition') {
+        assert.equal(result.boundary, 'unverified');
+        assert.equal(result.probe.actionFetch, 0);
+      } else assert.equal(result.probe.stop, reason);
+      if (variation === 'pending headers') assert.equal(result.probe.background, 5);
+      assert.equal(result.probe.clicks, clicked);
+      if (variation !== 'stale source') assert.equal(result.requests, 9);
+    });
+  } else {
+    const changed = await replay(t, app, saved, { ...site, variation: 'rotate' }, 'exact with new queries');
+    assert.equal(changed.unassisted.outcome, 'indeterminate');
+    assert.equal(changed.probe.stop, 'denials changed');
+    assert.equal(changed.probe.clicks, 0);
+  }
   await t.test('no trial fixture', async t => {
     const run = await replay(t, app, saved, { ...site, diagnostic: false }, 'no fixture');
     assert.equal(run.unassisted.outcome, 'indeterminate');
