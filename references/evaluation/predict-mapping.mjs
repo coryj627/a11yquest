@@ -105,7 +105,7 @@ export function watchPredictions(t, start) {
       result.mapped = matches.filter(c => requestMapping(observation, c).mapped).length;
       result.requestPredicted = !!single && result.mapped === 1;
       if (report) {
-        result.linked = report.linked ? result.mapped : 0;
+        result.linked = matches.filter(c => mappingReport(observation, c).linked).length;
         result.predicted = !!single && result.linked === 1;
       }
     }

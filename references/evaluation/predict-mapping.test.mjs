@@ -207,7 +207,7 @@ test('passive observer counts an exact candidate without enabling delivery', asy
 });
 
 test('measure the frozen request separately from a withheld or absent response', async t => {
-  for (const mode of ['held connection', 'overlap', 'unverified caller', 'wrong target', 'ambiguous', 'changed ID']) {
+  for (const mode of ['held connection', 'overlap', 'unverified caller', 'wrong target', 'ambiguous', 'changed ID', 'sibling registration']) {
     await t.test(mode, async t => {
       const site = build();
       const files = site.scripts;
@@ -217,7 +217,12 @@ test('measure the frozen request separately from a withheld or absent response',
       files['/start.js'] = file('addEventListener("load",()=>{tools.r(41)' + extra + '})');
       if (mode === 'unverified caller') files['/caller.js'].body += '\n//# sourceURL=' + start + 'caller.js';
       if (mode === 'ambiguous') files['/caller.js'] = file(registration('41,t=>{if(innerWidth)t.A(52);else t.A(53)}'));
-      if (mode === 'changed ID') files[child].body = registration('74,()=>{}');
+      const response = mode === 'changed ID' || mode === 'sibling registration';
+      if (response) files[child].body = registration('74,()=>{}');
+      if (mode === 'sibling registration') {
+        files['/caller.js'] = file(registration('41,t=>{if(innerWidth)t.A(52);else t.A(53)}'));
+        files['/table.js'] = file(registration('52,' + row(path, 73) + ',53,' + row(path, 74)));
+      }
       const other = '/_next/static/release/chunks/other.js';
       if (mode === 'wrong target') {
         files['/runtime.js'].body = files['/runtime.js'].body.replace('base + input', JSON.stringify(other));
@@ -228,7 +233,7 @@ test('measure the frozen request separately from a withheld or absent response',
         if (mode === 'overlap') {
           net.scripts[child].pending = true;
           net.scripts['/second.js'] = { ...file('void 0'), pending: true };
-        } else if (mode !== 'changed ID') net.connecting = mode === 'wrong target' ? other : child;
+        } else if (!response) net.connecting = mode === 'wrong target' ? other : child;
       }, predictionTrial);
       assert.equal(result.status, 'interrupted');
       assert.equal(result.approve, undefined);
@@ -236,7 +241,8 @@ test('measure the frozen request separately from a withheld or absent response',
       assert.ok(!net.requests.includes('/article'));
       const report = finish();
       t.diagnostic(JSON.stringify(report));
-      if (mode === 'changed ID') {
+      if (response) {
+        assert.equal(report.exactFiles, mode === 'sibling registration' ? 2 : 1);
         assert.equal(result.scriptSourceRule, 'missing');
         assert.equal(report.response, true);
         assert.equal(report.mapped, 1);

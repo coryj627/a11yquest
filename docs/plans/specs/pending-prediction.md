@@ -43,10 +43,10 @@ The [test cases](../../../references/evaluation/predict-mapping.test.mjs) hold s
 | Two outstanding requests | Two separate records. Only one matches |
 | Missing verified caller or different address | No established mapping |
 | Two possible calls | One matches the observation. Prediction stays nonunique |
-| Different identifier in the response | Request matches. Registration fails |
+| Different identifier in the response, including one belonging to a sibling candidate at the same address | Request matches. Candidate-specific registration check fails |
 | Late input or stack, duplicate stack, delivery, changed document or existing body | No reconstructed match |
 
-Four series passed 23 checks each in 22.0 to 23.3 seconds per series. Eight matching ZIPs completed and 28 negative ZIPs stopped. The same series checks the controlled delivery path with separate authorizations and clean ZIP extractions. Only the synthetic app with a unique prediction and independent inventory can deliver the experimental file. No production runner or public guest policy changed.
+Four series passed 23 checks each in 22.0 to 23.3 seconds per series. Eight matching ZIPs completed and 28 negative ZIPs stopped. A subsequent review added the shared-address control and explicit per-candidate response comparisons. The expanded series passed all 24 checks. The same series checks the controlled delivery path with separate authorizations and clean ZIP extractions. Only the synthetic app with a unique prediction and independent inventory can deliver the experimental file. No production runner or public guest policy changed.
 
 Use Node 24, Playwright, Chromium and a populated offline npm cache.
 
