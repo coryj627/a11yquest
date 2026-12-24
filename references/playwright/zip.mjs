@@ -54,8 +54,16 @@ export async function replayExtraction(cwd, { simulateCart = false } = {}) {
     command.push('--simulate-cart');
   }
   await exec(process.execPath, command, options);
+  return replayResult(cwd);
+}
+
+// A refused replay also writes a result before exiting. Read it while the
+// isolated extraction still exists, without granting a second visit.
+export function replayResult(cwd) {
   const runs = join(cwd, 'runs');
   const results = readdirSync(runs).filter(name => name.endsWith('.json'));
   assert.equal(results.length, 1);
-  return JSON.parse(readFileSync(join(runs, results[0])));
+  const bytes = readFileSync(join(runs, results[0]));
+  assert(crypto.hash('sha256', bytes) + '.json' === results[0], 'Replay result digest mismatch.');
+  return JSON.parse(bytes);
 }

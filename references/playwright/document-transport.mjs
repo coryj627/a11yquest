@@ -36,6 +36,9 @@ export function transport(mock) {
       if (state.hold) return state.hold(req, respond);
       const css = state.styles?.[options.path];
       const script = state.scripts?.[options.path];
+      // Keep this one response outstanding until the guest cancels the read.
+      // No clock, second request or change to the approved script bytes.
+      if (script?.pending === true) return;
       const document = options.path === '/article' ? state.article ?? '<h1>Article</h1>' : state.body;
       const res = Readable.from([Buffer.from(script?.body ?? css ?? document)]);
       res.complete = state.complete ?? true;
