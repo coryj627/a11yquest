@@ -313,3 +313,11 @@ On [build `f07762c`](https://github.com/coryj627/a11yquest/tree/f07762c4525282a5
 After the visit, three scripts already received by Chromium connected the requesting module to a single file and the identifier registered in the withheld response. The comparison used the browser's call positions and the bytes from this visit alone. It cannot establish that the loader used its argument, that the module would run, or that this was the file pending on an earlier visit.
 
 No new discovery requests, retries, model transfers, saves, public replays or human trials followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Prediction before delivery
+
+[#261](https://github.com/coryj627/a11yquest/issues/261) · [Prediction and file checks](specs/predict-mapping.md) · [Previous mapping observation](#verified-script-mappings)
+
+On [build `2d8f18c`](https://github.com/coryj627/a11yquest/tree/2d8f18c8e7021cae9d8eab7bcf9f54ef0195ff20) one fresh signed-out guest preserved all five instructions and their order. Only the header action was in scope. A script connection was pending at the existing cutoff, before the first click. **Zero of five actions were verified.** The guest recorded one command, 39 requests, one blocked request, two blocked dynamic evaluations and 964 ms of browser work.
+
+The measurement required a response withheld at the source check. There was no such sample. The pending request cannot be identified from this result or equated with the previous observation. No extra wait, retry, model transfer, save, public replay or human session followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

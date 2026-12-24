@@ -20,28 +20,32 @@ function requireEvidence(ok) {
   if (!ok) throw Error('Incomplete mapping');
 }
 
-// Only the two positions reported inside the same factory count. Resolve
-// the loader, the item parameter and the continuation by lexical binding.
-function invocation(bundle, frame, operation) {
+// Without a frame, keep unresolved calls to the loader as uncertainty.
+// A shared factory cannot identify a unique requesting module.
+function invocations(bundle, operation, frame) {
   const matches = [];
   traverse(bundle.file, {
     CallExpression(path) {
       const { callee } = path.node;
-      if (!method(callee, operation) || !at(frame, callee.property.loc.start)) return;
+      if (!method(callee, operation) || (frame && !at(frame, callee.property.loc.start))) return;
       const binding = path.scope.getBinding(callee.object.name);
-      if (!binding?.constant) return;
+      const unresolved = () => {
+        if (!frame && operation === 'A') matches.push({ path, key: null });
+      };
+      if (!binding?.constant) return unresolved();
       const keys = [...bundle.modules].filter(([, fn]) => only(fn.params) === binding.identifier &&
         path.findParent(p => p.node === fn));
       if (keys.length === 1) matches.push({ path, key: keys[0][0], owner: keys[0][1] });
+      else unresolved();
     },
   });
-  return only(matches);
+  return matches;
 }
 
-function mapping(bundle, load, each) {
+function mapping(bundle, invocation, each) {
   // Match one literal item in Promise.all([file].map(x => t.l(x)))
   // and the continuation in this very expression.
-  const { path, owner, key } = invocation(bundle, load, 'l');
+  const { path, owner, key } = invocation;
   const factory = only(owner.body.body)?.expression;
   const select = only(factory?.arguments);
   const item = path.parentPath.node;
@@ -56,7 +60,7 @@ function mapping(bundle, load, each) {
     t.isIdentifier(only(select.params)) && t.isCallExpression(then) && method(then.callee, 'then') &&
     t.isCallExpression(all) && t.matchesPattern(all.callee, 'Promise.all') && !path.scope.hasBinding('Promise', true) &&
     only(all.arguments) === map && t.isCallExpression(map) && method(map.callee, 'map') &&
-    at(each, map.callee.property.loc.start) && t.isArrayExpression(map.callee.object) && t.isStringLiteral(file) &&
+    (!each || at(each, map.callee.property.loc.start)) && t.isArrayExpression(map.callee.object) && t.isStringLiteral(file) &&
     only(map.arguments) === item && t.isArrowFunctionExpression(item) && item.body === path.node &&
     t.isIdentifier(only(item.params)) && named(only(path.node.arguments), item.params[0].name) &&
     t.isArrowFunctionExpression(resolve) && !resolve.params.length && t.isCallExpression(resolve.body) &&
@@ -64,6 +68,23 @@ function mapping(bundle, load, each) {
   requireEvidence(/^static\/(?:[\w-]+\/)?chunks\/[\w~-]+\.js$/.test(file.value) &&
     bundle.source.slice(file.start + 1, file.end - 1) === file.value);
   return { key, path: '/_next/' + file.value, id: id.value };
+}
+
+// #261. Read the supported declarations without a request, frame or
+// child inventory. Never choose a branch using the observed target.
+export function mappingEntries(bytes) {
+  const bundle = chunkRegistration(bytes, parser, true, true);
+  if (!bundle) return;
+  const requests = invocations(bundle, 'A').map(({ path, key }) => {
+    const argument = only(path.node.arguments);
+    return { requester: key, key: numeric(argument, bundle.source) ? argument.value : null };
+  });
+  const rows = [];
+  for (const call of invocations(bundle, 'l')) {
+    try { rows.push(mapping(bundle, call)); }
+    catch { /* Unresolved keys cannot produce a prediction. */ }
+  }
+  return { keys: [...bundle.modules.keys()], requests, rows };
 }
 
 // Check the loader's own dispatch and bridge frames. An observed fallback
@@ -93,7 +114,7 @@ function loaderEvidence(bytes, frames, split, target, url) {
 
 // The input is a snapshot of the existing observer at request time. Only
 // same-document, previously received scripts may supply a call site.
-export function mappingReport({ url, target, seen, frames, count, child } = {}) {
+export function mappingReport({ url, target, seen, frames, count, child } = {}, prediction) {
   const report = { stage: 'stack', linked: false };
   try {
     const origin = publicAddress(url).origin;
@@ -120,15 +141,21 @@ export function mappingReport({ url, target, seen, frames, count, child } = {}) 
     loaderEvidence(selected[0].bytes, frames, split, target, url);
     report.stage = 'mapping';
     const table = chunkRegistration(selected[split].bytes, parser, true, true);
-    const link = mapping(table, frames[split], frames[split + 1]);
+    const link = mapping(table, only(invocations(table, 'l', frames[split])), frames[split + 1]);
     report.stage = 'requester';
     const requester = chunkRegistration(selected.at(-1).bytes, parser, true, true);
-    const request = invocation(requester, frames[split + 3], 'A');
+    const request = only(invocations(requester, 'A', frames[split + 3]));
     const key = only(request.path.node.arguments);
     requireEvidence(numeric(key, requester.source) && request.key > 0 && key.value === link.key &&
       !requester.modules.has(link.key) && !table.modules.has(request.key));
     report.stage = 'path';
     requireEvidence(origin + link.path === target);
+    if (prediction) {
+      report.stage = 'prediction';
+      requireEvidence(prediction.target === target && prediction.id === link.id && prediction.key === link.key &&
+        prediction.requester === request.key && prediction.table === selected[split].hash &&
+        prediction.caller === selected.at(-1).hash);
+    }
     report.stage = 'registration';
     const returned = chunkRegistration(child, parser, true);
     requireEvidence(returned?.modules.size === 1 && returned.modules.has(link.id) &&
@@ -151,6 +178,19 @@ export function mappingTrial(insert) {
     "/* author */    if (rule === 'missing') process.emit('mapping-stop', initiators?.mappingDocument(), url);");
 }
 
+// Reused at the same request event by the isolated delivery comparison.
+export function snapshotStack(doc, stack) {
+  const seen = [];
+  for (const [id, script] of doc.scripts) {
+    const request = doc.requests.get(script.url);
+    const bytes = doc.deliveries.get(script.url);
+    if (request?.type === 'Script' && request.received && bytes) {
+      seen.push({ id, ...script, reason: request.reason, bytes });
+    }
+  }
+  return { seen, frames: stack.slice(0, 32), count: stack.length };
+}
+
 export function watchMapping(t) {
   const stacks = new Map(), bodies = new Map();
   let sample;
@@ -159,15 +199,7 @@ export function watchMapping(t) {
     t.after(() => process.off(event, fn));
   }
   listen('mapping-stack', (doc, target, stack) => {
-    const seen = [];
-    for (const [id, script] of doc.scripts) {
-      const request = doc.requests.get(script.url);
-      const bytes = doc.deliveries.get(script.url);
-      if (request?.type === 'Script' && request.received && bytes) {
-        seen.push({ id, ...script, reason: request.reason, bytes });
-      }
-    }
-    stacks.set(target, stacks.has(target) ? null : { doc, seen, frames: stack.slice(0, 32), count: stack.length });
+    stacks.set(target, stacks.has(target) ? null : { doc, ...snapshotStack(doc, stack) });
   });
   listen('mapping-body', (url, parts) => bodies.set(url, bodies.has(url) ? null : parts));
   listen('mapping-stop', (current, target) => {
