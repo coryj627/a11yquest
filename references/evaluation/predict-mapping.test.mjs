@@ -6,27 +6,9 @@ import { digest } from './deployed-assets.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { deliveryTrial } from './mapped-delivery.mjs';
 import { predictions, predictionTrial, watchPredictions } from './predict-mapping.mjs';
-import { brief, child, file, fixture, path, registration, row } from './module-fixture.mjs';
+import { brief, build, child, file, fixture, pairBuild, path, registration, row, second, startup } from './module-fixture.mjs';
 
-const startup = ['/runtime.js', '/table.js', '/caller.js', '/start.js'];
 const address = src => digest(new URL(src, start).href);
-
-function build() {
-  const scripts = fixture();
-  scripts['/runtime.js'].body = scripts['/runtime.js'].body.replace('return new Promise(() => {});',
-    'return new Promise(resolve => {script.onload=resolve});');
-  scripts['/start.js'] = file('if(innerWidth < 600) insert("/other.js"); else tools.r(41)');
-  scripts[child] = file(registration(`73,()=>{
-    const a = document.createElement("a");
-    a.href = "/article";
-    a.textContent = "Field guides";
-    if (innerWidth < 1000) a.onclick = e => {e.preventDefault();location.assign("/other")};
-    document.querySelector("nav").appendChild(a);
-  }`));
-  const body = '<!doctype html><title>Atlas</title><body><header><nav></nav></header>' +
-    startup.map(src => '<script src="' + src + '"></script>').join('');
-  return { body, scripts, article: '<h1>Field guides</h1>' };
-}
 
 // The operator builds this before the guest starts. Transport receives
 // a different copy and can return different bytes at any address.
@@ -301,20 +283,8 @@ test('late or replaced observations cannot repair a pending request', t => {
   for (const record of pending.slice(1)) assert.deepEqual(record, { phase: 'waiting', measured: false });
 });
 
-const second = '/_next/static/release/chunks/other.js';
 const pairSequence = { observed: 2, choices: 2, frozen: 1, lastInput: 2, request: 3,
   selected: 4, bytes: 5, linked: 6, released: 7, sent: 5 };
-
-function pairBuild() {
-  const site = build();
-  const files = site.scripts;
-  files['/caller.js'] = file(registration('41,t=>{if(innerWidth>=1000)t.A(52);else t.A(53)}'));
-  // Both layouts must follow the same link. Disable the redirect control
-  // from the separate single-file comparison for these two widths.
-  files[child].body = files[child].body.replace('innerWidth < 1000', 'innerWidth < 700');
-  files[second] = file(files[child].body.replace('73,', '74,'));
-  return site;
-}
 
 function comparePair(insert, release) {
   deliveryTrial(insert, { ...release, comparePair: true });

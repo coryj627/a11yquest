@@ -48,3 +48,34 @@ export function fixture() {
     [child]: file(registration('73,()=>{return 1}')),
   };
 }
+
+export const startup = ['/runtime.js', '/table.js', '/caller.js', '/start.js'];
+export const second = '/_next/static/release/chunks/other.js';
+
+export function build() {
+  const scripts = fixture();
+  scripts['/runtime.js'].body = scripts['/runtime.js'].body.replace('return new Promise(() => {});',
+    'return new Promise(resolve => {script.onload=resolve});');
+  scripts['/start.js'] = file('if(innerWidth < 600) insert("/other.js"); else tools.r(41)');
+  scripts[child] = file(registration(`73,()=>{
+    const a = document.createElement("a");
+    a.href = "/article";
+    a.textContent = "Field guides";
+    if (innerWidth < 1000) a.onclick = e => {e.preventDefault();location.assign("/other")};
+    document.querySelector("nav").appendChild(a);
+  }`));
+  const body = '<!doctype html><title>Atlas</title><body><header><nav></nav></header>' +
+    startup.map(src => '<script src="' + src + '"></script>').join('');
+  return { body, scripts, article: '<h1>Field guides</h1>' };
+}
+
+export function pairBuild() {
+  const site = build();
+  const files = site.scripts;
+  files['/caller.js'] = file(registration('41,t=>{if(innerWidth>=1000)t.A(52);else t.A(53)}'));
+  // Both layouts must follow the same link. Disable the redirect control
+  // from the separate single-file comparison for these two widths.
+  files[child].body = files[child].body.replace('innerWidth < 1000', 'innerWidth < 700');
+  files[second] = file(files[child].body.replace('73,', '74,'));
+  return site;
+}

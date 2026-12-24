@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
-import { extract, replayExtraction, temporary } from '../playwright/zip.mjs';
+import { trialGuest } from './guest-trial.mjs';
+import { firstVisitTrial } from './first-visit.mjs';
+import { brief as moduleBrief, child, pairBuild } from './module-fixture.mjs';
+import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
 import { workspace } from '../../web/workspace.mjs';
 import { brokerLab, release } from './resource-broker.mjs';
 import { byRole } from '../../web/observations.mjs';
@@ -304,6 +307,15 @@ test('separate offline browser compares the current guard with a fixed synthetic
   }
 });
 
+function simulateInContainer(cwd, launch, width, net) {
+  simulateDocuments(cwd, net.body, net.article, false, {}, net.scripts);
+  const config = join(cwd, 'playwright.config.mjs');
+  renameSync(config, join(cwd, 'fixture.mjs'));
+  const use = { viewport: options(width).viewport,
+    launchOptions: { executablePath: launch.executablePath, chromiumSandbox: true } };
+  writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
+}
+
 // A separate product control. Author the ordinary wide layout, then run the
 // unchanged export against both layouts. Only test transport and launch are
 // supplied by the lab. Neither the bundle nor its grants enter the archive.
@@ -340,12 +352,7 @@ test('a real guest ZIP rechecks the five native actions and refuses the new chun
     assert.equal(preview.sha256, id);
     const { cwd, contents } = await extract(t, app, preview);
     assert.doesNotMatch(contents.toString(), /nested\.json|previous-guest|prior guest|A11YQUEST_TEST_SECCOMP/);
-    simulateDocuments(cwd, shell, net.article, false, {}, net.scripts);
-    const config = join(cwd, 'playwright.config.mjs');
-    renameSync(config, join(cwd, 'fixture.mjs'));
-    const use = { viewport: options(width).viewport,
-      launchOptions: { executablePath: launch.executablePath, chromiumSandbox: true } };
-    writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
+    simulateInContainer(cwd, launch, width, net);
     const run = replayExtraction(cwd);
     if (width === 1280) {
       const result = await run;
@@ -552,4 +559,49 @@ if (process.env.A11YQUEST_BUILD_TOOLS) test('bootstrap analysis never runs modul
     files.set('assets/main.js', source);
     assert.throws(() => discover({ files }), /unresolved/);
   }
+});
+
+// #267. The container has no release inventory or network route. The
+// host controls synthetic transport in exploration and in each extraction.
+test('first-visit fingerprints hold across disconnected browser containers', { timeout: 120000 }, async t => {
+  const launch = launcher(t);
+  const original = chromium.launch.bind(chromium);
+  t.mock.method(chromium, 'launch', options => original({ ...options, ...launch }));
+  const create = await trialGuest(t, firstVisitTrial);
+  const app = create(t);
+  const net = Object.assign(transport(t.mock), pairBuild());
+  const { token } = await app('explorepreview', moduleBrief);
+  assert.deepEqual(net.lookups, []);
+  const visit = await app('exploreallow', { token });
+  await assert.rejects(app('exploreallow', { token }));
+  assert.equal(visit.status, 'complete', JSON.stringify({ boundary: visit.boundary, reason: visit.reason }));
+  assert.equal(visit.confirmed.length, 1);
+  assert.equal(net.requests.at(-2), child);
+  const saved = await app('approve', { token: visit.approve });
+  let pin;
+  for (const mode of ['matching', 'other branch', 'changed child', 'matching again']) {
+    const preview = await app('export', saved);
+    pin ??= preview.sha256;
+    assert.equal(preview.sha256, pin);
+    const { cwd, contents } = await extract(t, app, preview);
+    assert.doesNotMatch(contents.toString(), /nested\.json|previous-guest|guide\.js|A11YQUEST_TEST_SECCOMP/);
+    const site = pairBuild();
+    if (mode === 'changed child') site.scripts[child].body += '\n';
+    simulateInContainer(cwd, launch, mode === 'other branch' ? 800 : 1280, site);
+    const run = replayExtraction(cwd);
+    if (mode.startsWith('matching')) {
+      const result = await run;
+      assert.equal(result.unassisted.outcome, 'completed');
+      assert.equal(result.unassisted.confirmed.length, 1);
+      assert.equal(result.firstVisit.children, 1);
+    } else {
+      await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
+      const result = replayResult(cwd);
+      assert.equal(result.scriptRule, mode === 'other branch' ? 'address' : 'response');
+      assert.equal(result.requests, mode === 'other branch' ? 5 : 6);
+      assert.equal(result.firstVisit.children, 0);
+      assert.deepEqual(result.unassisted.confirmed, []);
+    }
+  }
+  assert.equal(readFileSync(launch.executablePath + '.count', 'utf8'), '.....');
 });
