@@ -52,7 +52,8 @@ export function transport(mock) {
     };
     queueMicrotask(() => {
       req.emit('socket', socket);
-      socket.emit('secureConnect');
+      // A held handshake never reaches dispatch. The guest owns cancellation.
+      if (state.connecting !== options.path) socket.emit('secureConnect');
     });
     return req;
   });
