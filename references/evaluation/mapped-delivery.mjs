@@ -15,7 +15,7 @@ async function isolatedDelivery(release, start, native, counts, requireScope, st
   const predictor = tools.predictions(start);
   const report = counts.forecast = { observed: 0, sent: 0 };
   const sources = new Set();
-  let sequence = 0, forecast, candidate, proof;
+  let sequence = 0, forecast, pair, candidate, proof;
   native.session.on('Network.requestWillBeSent', event => {
     if (event.type !== 'Script') return;
     if (!Object.hasOwn(release.sources, digest(event.request.url))) {
@@ -26,7 +26,7 @@ async function isolatedDelivery(release, start, native, counts, requireScope, st
   native.session.on('trial-delivery', (type, url) => {
     if (type !== 'Script') return;
     report.sent++;
-    if (release.sources[digest(url)]?.input && report.predicted && !report.lastInput) report.lastInput = ++sequence;
+    if (release.sources[digest(url)]?.input && (report.predicted || report.frozen)) report.lastInput = ++sequence;
     if (forecast?.target === url) report.released = ++sequence;
   });
 
@@ -49,8 +49,15 @@ async function isolatedDelivery(release, start, native, counts, requireScope, st
       const doc = native.current();
       const request = doc?.requests.get(url);
       check(!proof && doc?.url === start && request?.stack && request.requestId === candidate &&
-        report.predicted < report.lastInput && report.lastInput < report.request && forecast?.target === url &&
+        (report.predicted ?? report.frozen) < report.lastInput && report.lastInput < report.request &&
         Object.hasOwn(release.children, key) && sources.size === Object.keys(release.sources).length);
+      if (pair) {
+        const selected = pair.find(choice => choice.target === url);
+        check(selected && tools.requestMapping({ url: start, target: url, ...request.stack }, selected).mapped);
+        forecast = selected;
+        report.selected = ++sequence;
+      }
+      check(forecast?.target === url);
       proof = { doc, url, stack: request.stack };
     },
     verify(url, kind, response) {
@@ -67,13 +74,26 @@ async function isolatedDelivery(release, start, native, counts, requireScope, st
         check(!proof && !sources.has(key) && digest(bytes) === source.digest);
         sources.add(key);
         if (source.input) {
-          check(!report.request && !report.predicted);
+          check(!report.request && !report.predicted && !report.frozen);
           predictor.observe(bytes);
           if (++report.observed === release.inputs) {
             const result = predictor.snapshot();
             report.choices = result.choices.length;
-            forecast = result.single;
-            if (forecast) report.predicted = ++sequence;
+            if (release.comparePair) {
+              // #265. Require two complete, independently pinned alternatives.
+              // Never promote a partial inventory or a runtime choice to a prediction.
+              const [a, b] = result.choices;
+              check(!result.ambiguous && !result.skipped && result.calls === 2 && report.choices === 2 &&
+                a.target !== b.target && a.id !== b.id && a.key !== b.key &&
+                Object.keys(release.children).length === 2 && result.choices.every(choice =>
+                  Object.hasOwn(release.children, digest(choice.target)) &&
+                  /^[a-f0-9]{64}$/.test(release.children[digest(choice.target)])));
+              pair = result.choices;
+              report.frozen = ++sequence;
+            } else {
+              forecast = result.single;
+              if (forecast) report.predicted = ++sequence;
+            }
           }
         }
         return;
@@ -107,7 +127,7 @@ export function deliveryTrial(insert, release) {
     "/* author */trialBase = new URL('../../../references/ilts-04/package.json', import.meta.url);",
     'function forecastTools() {',
     chunkRegistration.toString(), source(scripts + 'script-loading-operation.mjs'),
-    mapping, predictions.toString(), 'return { predictions, mappingReport };', '}',
+    mapping, predictions.toString(), 'return { predictions, mappingReport, requestMapping };', '}',
     source(scripts + 'script-source-diagnostic.mjs'),
     isolatedDelivery.toString(),
   ].join('\n'));

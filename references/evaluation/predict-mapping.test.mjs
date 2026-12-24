@@ -66,7 +66,7 @@ async function visit(t, buildCopy = build(), vary = () => {}, configure = delive
   const release = inventory(buildCopy);
   const net = Object.assign(transport(t.mock), structuredClone(buildCopy));
   vary(net, release);
-  const create = await trialGuest(t, insert => configure(insert, release));
+  const create = await trialGuest(t, (insert, edit) => configure(insert, release, edit));
   let counts;
   const track = (_, trace) => { counts = trace; };
   process.once('trial-assets', track);
@@ -299,4 +299,113 @@ test('late or replaced observations cannot repair a pending request', t => {
   assert.equal(pending[0].choices, 0);
   assert.equal(pending[0].stage, 'stack');
   for (const record of pending.slice(1)) assert.deepEqual(record, { phase: 'waiting', measured: false });
+});
+
+const second = '/_next/static/release/chunks/other.js';
+const pairSequence = { observed: 2, choices: 2, frozen: 1, lastInput: 2, request: 3,
+  selected: 4, bytes: 5, linked: 6, released: 7, sent: 5 };
+
+function pairBuild() {
+  const site = build();
+  const files = site.scripts;
+  files['/caller.js'] = file(registration('41,t=>{if(innerWidth>=1000)t.A(52);else t.A(53)}'));
+  // Both layouts must follow the same link. Disable the redirect control
+  // from the separate single-file comparison for these two widths.
+  files[child].body = files[child].body.replace('innerWidth < 1000', 'innerWidth < 700');
+  files[second] = file(files[child].body.replace('73,', '74,'));
+  return site;
+}
+
+function comparePair(insert, release) {
+  deliveryTrial(insert, { ...release, comparePair: true });
+}
+
+test('a bounded pair allows either verified branch but replay stays with the reviewed file', async t => {
+  for (const selected of [child, second]) await t.test(selected, async t => {
+    const site = pairBuild();
+    const wide = selected === child;
+    const { result, app, net, trace } = await visit(t, site, undefined, (insert, release, edit) => {
+      comparePair(insert, release);
+      if (!wide) edit('web/discovery.mjs', '    const guard = interactive ? await protectInteractive(page, url, counts, signal, landing)',
+        '    await page.setViewportSize({ width: 800, height: 640 });');
+    });
+    assert.equal(result.status, 'complete');
+    assert.equal(result.confirmed[0].navigation.area, 'header');
+    assert.deepEqual(net.requests, ['/', ...startup, selected, '/article']);
+    assert.deepEqual(trace, pairSequence);
+    const saved = await app('approve', { token: result.approve });
+    let pin;
+    for (const mode of ['same', 'other branch', 'changed bytes', 'wrong heading']) {
+      const archive = await app('export', saved);
+      pin ??= archive.sha256;
+      assert.equal(archive.sha256, pin);
+      const { cwd } = await extract(t, app, archive);
+      const files = structuredClone(site.scripts);
+      if (mode === 'changed bytes') files[selected].body += '\n';
+      const heading = mode === 'wrong heading' ? '<h1>Elsewhere</h1>' : site.article;
+      const useWide = mode === 'other branch' ? !wide : wide;
+      const width = useWide ? 1280 : 800;
+      simulateDocuments(cwd, site.body, heading, false, {}, files, { width, height: 640 });
+      const run = replayExtraction(cwd);
+      if (mode === 'same') {
+        const replay = await run;
+        assert.equal(replay.unassisted.outcome, 'completed');
+        assert.equal(replay.unassisted.confirmed.length, 1);
+        assert.deepEqual(replay.forecast, pairSequence);
+        continue;
+      }
+      await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
+      const replay = replayResult(cwd);
+      assert.deepEqual(replay.unassisted.confirmed, []);
+      if (mode === 'wrong heading') {
+        assert.deepEqual(replay.forecast, pairSequence);
+        assert.equal(replay.unassisted.reason, 'outcome');
+      } else {
+        assert.equal(replay.forecast.released, undefined);
+        assert.equal(replay.forecast.bytes, undefined);
+        if (mode === 'other branch') {
+          assert.equal(replay.requests, 5);
+          assert.equal(replay.scriptRule, 'address');
+          assert.equal(replay.forecast.selected, undefined);
+        } else {
+          assert.equal(replay.requests, 6);
+          assert.equal(replay.forecast.selected, 4);
+        }
+      }
+    }
+  });
+});
+
+test('a pair requires distinct, complete evidence and a matching selection', async t => {
+  for (const mode of ['ordinary prediction', 'missing sibling pin', 'invalid pin', 'third call', 'shared address', 'shared ID',
+    'sibling substitution', 'unexpected caller', 'changed file', 'wrong registration']) await t.test(mode, async t => {
+    const site = pairBuild();
+    const files = site.scripts;
+    if (mode === 'third call') files['/caller.js'].body = files['/caller.js'].body.replace('if(', 'if(false)t.A(54);if(');
+    if (mode === 'shared address') files['/table.js'].body = files['/table.js'].body.replace('other.js', 'guide.js');
+    if (mode === 'shared ID') files['/table.js'].body = files['/table.js'].body.replace('s(74)', 's(73)');
+    if (mode === 'sibling substitution') files['/runtime.js'].body =
+      files['/runtime.js'].body.replace('base + input', JSON.stringify(second));
+    if (mode === 'unexpected caller') files['/start.js'] = file('insert("' + child + '")');
+    if (mode === 'wrong registration') files[child] = file(registration('74,()=>{}'));
+    const { result, trace, net } = await visit(t, site, (net, release) => {
+      if (mode === 'invalid pin') release.children[address(second)] = '';
+      if (mode === 'missing sibling pin') delete release.children[address(second)];
+      if (mode === 'changed file') net.scripts[child].body += '\n';
+    }, mode === 'ordinary prediction' ? deliveryTrial : comparePair);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(trace.released, undefined);
+    assert.equal(trace.predicted, undefined);
+    assert.equal(net.requests.includes('/article'), false);
+    assert.equal(net.requests.includes(second), false);
+    const read = ['changed file', 'wrong registration'].includes(mode);
+    assert.equal(net.requests.includes(child), read);
+    assert.equal(trace.selected, read ? 4 : undefined);
+    assert.equal(trace.bytes, mode === 'wrong registration' ? 5 : undefined);
+    if (['sibling substitution', 'unexpected caller'].includes(mode)) assert.equal(trace.request, 3);
+    if (['missing sibling pin', 'invalid pin', 'third call', 'shared address', 'shared ID'].includes(mode))
+      assert.equal(trace.frozen, undefined);
+  });
 });
