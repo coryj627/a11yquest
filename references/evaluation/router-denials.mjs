@@ -1,6 +1,6 @@
 // #243. A denial identity for the frozen two-page measurement only.
 // Embedded in both disposable guests. No return value can authorize a read.
-export function routerDenial(request, headers, source, clicked, publicAddress, unsafeGuestAction) {
+export function routerDenial(request, headers, source, clicked, publicAddress, unsafeGuestAction, destination) {
   const url = URL.parse(request.url());
   if (!url || request.resourceType() !== 'fetch' || request.method() !== 'GET' ||
       request.isNavigationRequest() || request.redirectedFrom() || request.postDataBuffer() ||
@@ -8,6 +8,9 @@ export function routerDenial(request, headers, source, clicked, publicAddress, u
 
   const page = new URL(source);
   const address = url.origin + url.pathname;
+  // The two documents are fixed by the offline fixture before either visit.
+  if (typeof destination !== 'string' || !destination.startsWith(page.origin + '/') ||
+      !/^\/[a-z]{1,31}$/.test(destination.slice(page.origin.length))) return;
   if (url.origin !== page.origin || address + url.search !== request.url() ||
       unsafeGuestAction(url.pathname)) return;
 
@@ -25,11 +28,11 @@ export function routerDenial(request, headers, source, clicked, publicAddress, u
     // Never pass it to a host read. The transition still needs publicAddress.
     if ((url.pathname !== '/' && !/^\/[a-z]{1,31}(?:[-/][a-z]{1,31})*$/.test(url.pathname)) ||
         /\b(?:session|secret|token|verify|callback|signature)\b/.test(url.pathname)) return;
-    if ((!clicked && page.pathname === '/') || (clicked && page.pathname === '/blog')) {
+    if ((!clicked && page.pathname === '/') || (clicked && source === destination)) {
       return [source, 'prefetch', address];
     }
   } else if (prefetch === undefined && segment === undefined && clicked && page.pathname === '/' &&
-      url.pathname === '/blog' && tree && tree.length <= 512) {
+      address === destination && tree && tree.length <= 512) {
     try { publicAddress(address); } catch { return; }
     return [source, 'transition', address, tree];
   }
@@ -60,7 +63,9 @@ export function varyRouter(page, session, values, mode, record) {
   });
   return page.addInitScript(({ values, mode }) => {
     const send = window.fetch.bind(window);
-    let index = location.pathname === '/blog' ? 6 : 0;
+    // Disjoint ranges for the two documents, independent of link count.
+    const offset = location.pathname === '/' ? 0 : 64;
+    let index = offset;
     window.fetch = (input, init) => {
       if (!(input instanceof URL) || !input.searchParams.has('_rsc')) return send(input, init);
       const slot = index++;
@@ -90,7 +95,7 @@ export function varyRouter(page, session, values, mode, record) {
           return send(url, { ...init, headers });
         }
       }
-      if (slot === 5) {
+      if (!offset && !new Headers(init.headers).has('next-router-prefetch')) {
         if (mode === 'missing transition') return Promise.reject(new TypeError('No request'));
         if (mode === 'different transition') url.pathname = '/';
         if (mode === 'changed state') {
@@ -99,7 +104,7 @@ export function varyRouter(page, session, values, mode, record) {
           return send(url, { ...init, headers });
         }
       }
-      if (slot === 6 && mode === 'stale source') {
+      if (slot === 64 && mode === 'stale source') {
         const headers = new Headers(init.headers);
         headers.set('next-url', '/');
         return send(url, { ...init, headers });

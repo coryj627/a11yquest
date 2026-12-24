@@ -12,12 +12,18 @@ import { concurrent, trialGuest } from './guest-trial.mjs';
 import { routerDenial, varyRouter } from './router-denials.mjs';
 import { routerPage, routerPrediction } from './router-page.mjs';
 
-const output = process.env.A11YQUEST_BLOCKED_BUILD;
-const heading = 'All blog posts';
-const brief = 'Go to Blog using the header navigation\nStop when the main heading reads “' + heading + '”';
+// #247. Only fixture inputs vary. Neither build supplies expected traffic.
+const sample = process.env.A11YQUEST_CONTEXT_BUILD;
+assert(!sample || !process.env.A11YQUEST_BLOCKED_BUILD, 'Select one offline build per process.');
+const output = sample || process.env.A11YQUEST_BLOCKED_BUILD;
+const { destination, label, heading, header, external } = sample
+  ? { destination: '/about', label: 'About', heading: 'ABOUT', header: false, external: false }
+  : { destination: '/blog', label: 'Blog', heading: 'All blog posts', header: true, external: true };
+const brief = (header ? 'Go to ' + label + ' using the header navigation' : 'Open ' + label) +
+  '\nStop when the main heading reads “' + heading + '”';
 
 async function fixture() {
-  const build = inventory(output, { keepChunks: true, includeBlog: true });
+  const build = inventory(output, { keepChunks: true, destination });
   const parser = await chromium.launch();
   try {
     const page = await parser.newPage({ offline: true, javaScriptEnabled: false,
@@ -25,14 +31,14 @@ async function fixture() {
     await page.context().route('**/*', route => route.abort());
     const files = {}, pages = [], locks = [];
     let hint;
-    for (const [path, bytes] of [['/', build.document], ['/blog', build.blog]]) {
+    for (const [path, bytes] of [['/', build.document], [destination, build.arrival]]) {
       const body = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       assert.ok(bytes.equals(Buffer.from(body)));
       const { scripts, styles, preloads } = predict(build, await declarations(page, bytes));
       const outside = preloads.filter(p => new URL(p, start).origin !== new URL(start).origin);
-      assert.equal(outside.length, 1);
-      hint ??= outside[0];
-      assert.equal(outside[0], hint);
+      assert.equal(outside.length, Number(external));
+      hint ??= outside[0] ?? null;
+      assert.equal(outside[0] ?? null, hint);
       const assets = assetResponses(build, { scripts, styles });
       Object.assign(files, assets);
       const url = new URL(path, start).href;
@@ -48,20 +54,22 @@ async function fixture() {
       } });
       pages.push({ path, body });
     }
-    const header = await page.evaluate(html => {
+    const pins = { hint: hint === null ? null : digest(hint), pages: locks, header };
+    const full = { ...files, [destination]: { body: pages[1].body } };
+    const site = { binding: build.binding, hint, pins, pages, full };
+    if (sample) return site;
+    const banner = await page.evaluate(html => {
       const template = document.createElement('template');
       template.innerHTML = html;
       return template.content.querySelector('header').outerHTML;
     }, pages[0].body);
-    const [, blog] = pages;
     const assets = Object.keys(files);
     assert.equal(assets.length, 8);
     assert.equal(Object.keys(locks[1].files).length, 8);
-    const control = { ...files, '/blog': { body: '<h1>' + heading + '</h1>' } };
+    const control = { ...files, [destination]: { body: '<h1>' + heading + '</h1>' } };
     const reduced = '<!doctype html><meta charset=utf-8>' + assets.map(path => path.endsWith('.css')
-      ? '<link rel="stylesheet" href="' + path + '">' : '<script async src="' + path + '"></script>').join('') + header;
-    const pins = { hint: digest(hint), pages: locks };
-    return { binding: build.binding, hint, pins, pages, reduced, control, full: { ...files, '/blog': { body: blog.body } } };
+      ? '<link rel="stylesheet" href="' + path + '">' : '<script async src="' + path + '"></script>').join('') + banner;
+    return { ...site, reduced, control };
   } finally { await parser.close(); }
 }
 
@@ -72,7 +80,8 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
   const { default: https } = await import('node:https');
   const { default: dns } = await import('node:dns/promises');
   if (!https.request.mock || !dns.lookup.mock || !process.emit('trial-offline', fixture) ||
-      hash('sha256', fixture.hint) !== pins.hint) throw new Error();
+      (fixture.hint === null ? null : hash('sha256', fixture.hint)) !== pins.hint) throw new Error();
+  const destination = pins.pages[1].url;
   await fixture.prepare?.(page, session);
   const state = await page.context().storageState();
   if (state.cookies.length || state.origins.length) throw new Error();
@@ -120,8 +129,9 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
   const ready = expected.map(() => Promise.withResolvers());
   function complete() {
     const n = current + 1;
+    const scripts = pins.hint === null ? 0 : n;
     return n > 0 && probe.background === expected[current] && !pendingHeaders && !pending.size && !failed.size &&
-      probe.denied === n && probe.network === n && probe.failed === n && probe.errors === n &&
+      probe.denied === scripts && probe.network === scripts && probe.failed === scripts && probe.errors === scripts &&
       probe.clicks === current && probe.actionFetch === current;
   }
   function checkProgress() {
@@ -159,14 +169,14 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
     }
   });
   return {
-    init: { nonce, hint: fixture.hint },
+    init: { nonce, hint: fixture.hint, header: pins.header, path: new URL(destination).pathname },
     review(keys) {
       if (!Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length) throw Error();
       review = keys;
     },
     get digests() { return [...approvals].sort(); },
     arm(address) {
-      if (!opening || current !== 0 || transition || !complete()) throw Error();
+      if (!opening || address !== destination || current !== 0 || transition || !complete()) throw Error();
       transition = opening.transition(address);
       expectGroup([transition]);
       stopped.throwIfAborted();
@@ -234,7 +244,7 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
         if (!source.links.includes(hash('sha256', url.origin + url.pathname))) return stop('fetch');
         let identity = [current, prefetch, url.href];
         if (pins.router) {
-          identity = routerDenial(request, headers, source.url, probe.clicks === 1, publicAddress, unsafeGuestAction);
+          identity = routerDenial(request, headers, source.url, probe.clicks === 1, publicAddress, unsafeGuestAction, destination);
           if (!identity) return stop('router');
         } else if (url.origin !== new URL(source.url).origin || headers.rsc !== '1' ||
             url.href !== url.origin + url.pathname + url.search || unsafeGuestAction(url.pathname) ||
@@ -249,7 +259,7 @@ async function observeBlocked(page, session, counts, pins, outside, stopped) {
           if (pins.derive && !predicted.has(key)) return stop('page mismatch');
           if (probe.background >= expected[current]) return stop('extra fetch');
         } else if (headers['next-router-prefetch'] !== undefined || current || probe.clicks !== 1 ||
-            url.pathname !== '/blog' || ++probe.actionFetch !== 1) return stop('transition');
+            url.origin + url.pathname !== destination || ++probe.actionFetch !== 1) return stop('transition');
         seen.add(key);
         probe.background++;
       }
@@ -294,19 +304,19 @@ function fixedTrial(insert, edit, pins) {
     '  const lab = await observeBlocked(page, initiators.native.session, counts, ' + JSON.stringify(pins) + ', outside, stopped);',
   ].join('\n'), '');
   insert('interactive', '/* denial */    const warn = console.warn.bind(console);', [
-    '  await context.addInitScript(({ key, nonce, hint }) => {',
+    '  await context.addInitScript(({ key, nonce, hint, header, path: trialPath }) => {',
     '    const notice = console.warn.bind(console);',
     '    const source = Function.call.bind(Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src").get);',
     '    addEventListener("unhandledrejection", () => notice("a11yQuest:scope-stop"), true);',
     '    addEventListener("click", event => {',
-    '      if (event.isTrusted && event.target.closest("header nav a")?.getAttribute("href") === "/blog") notice(nonce, "click");',
+    '      if (event.isTrusted && event.target.closest(header ? "header nav a" : "a")?.getAttribute("href") === trialPath) notice(nonce, "click");',
     '      else notice("a11yQuest:scope-stop");',
     '    }, true);',
   ].join('\n'));
   insert('interactive', "/* scripts */    addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) block(); }, true);", [
     '    addEventListener("error", event => {',
     '      if (!(event.target instanceof HTMLScriptElement)) return;',
-    '      if (event.isTrusted && source(event.target) === hint) notice(nonce, "error");',
+    '      if (hint && event.isTrusted && source(event.target) === hint) notice(nonce, "error");',
     '      else block();',
     '    }, true);',
   ].join('\n'), '');
@@ -354,17 +364,23 @@ function summary(t, label, result) {
 // Independent test inputs, absent from the fingerprinted runner and approval.
 const explorationValues = new WeakMap();
 function queryValues(site) {
-  if (site.variation) return Array.from({ length: 13 }, () => randomUUID().replaceAll('-', '').slice(0, 16));
+  if (site.variation) return Array.from({ length: 128 }, () => randomUUID().replaceAll('-', '').slice(0, 16));
 }
 
 function checkVariations(values, recorded, result) {
-  assert.deepEqual(recorded.sort((a, b) => a - b), values.map((_, i) => i));
+  assert.equal(recorded.length, result.probe.background);
+  assert.equal(new Set(recorded).size, recorded.length);
+  for (const base of [0, 64]) {
+    const slots = recorded.filter(i => i >= base && i < base + 64).sort((a, b) => a - b);
+    assert.ok(slots.length);
+    assert.deepEqual(slots, slots.map((_, i) => base + i));
+  }
   const report = JSON.stringify(result);
   assert.ok(values.every(value => !report.includes(value)));
 }
 
 async function explore(t, app, site, label, home = site.pages[0].body, files = site.full) {
-  assert.equal(inventory(output, { includeBlog: true }).binding, site.binding);
+  assert.equal(inventory(output, { destination }).binding, site.binding);
   const net = transport(t.mock);
   Object.assign(net, { body: home, scripts: files });
   const values = queryValues(site);
@@ -391,7 +407,8 @@ async function explore(t, app, site, label, home = site.pages[0].body, files = s
 
 async function replay(t, app, saved, site, label, home = site.pages[0].body, files = site.full, fault) {
   const { cwd, contents } = await extract(t, app, await app('export', saved));
-  assert.ok(!contents.includes(site.hint) && site.pages.every(p => !contents.includes(p.body)));
+  if (site.hint) assert.ok(!contents.includes(site.hint));
+  assert.ok(site.pages.every(p => !contents.includes(p.body)));
   for (const value of explorationValues.get(app) ?? []) assert.ok(!contents.includes(value));
   if (site.pins.derive) {
     assert.ok(saved.withheldFetches > 0);
@@ -401,7 +418,7 @@ async function replay(t, app, saved, site, label, home = site.pages[0].body, fil
   if (site.pins.reviewed) {
     for (const key of Object.values(site.pins.reviewed)) assert.ok(contents.includes(key));
   }
-  assert.equal(inventory(output, { includeBlog: true }).binding, site.binding);
+  assert.equal(inventory(output, { destination }).binding, site.binding);
   simulateDocuments(cwd, home, '', false, {}, files, site.viewport);
   const values = queryValues(site);
   if (values) assert.ok(values.every(v => !explorationValues.get(app)?.includes(v)));
@@ -413,7 +430,7 @@ async function replay(t, app, saved, site, label, home = site.pages[0].body, fil
     '  fixture.prepare = async (page, session) => {',
     values ? '    await (' + varyRouter.toString() + ')(page, session, ' + JSON.stringify(values) + ', ' +
       JSON.stringify(site.variation) + ', index => appendFileSync(' + JSON.stringify(audit) + ', Buffer.from([index])));' : '',
-    fault ? '    await (' + interference.toString() + ')(page, session, ' + JSON.stringify(fault) + ');' : '',
+    fault ? '    await (' + interference.toString() + ')(page, session, ' + JSON.stringify(fault) + ', ' + JSON.stringify(destination) + ');' : '',
     '  };',
     '});', '',
   ].join('\n'));
@@ -430,7 +447,7 @@ async function replay(t, app, saved, site, label, home = site.pages[0].body, fil
 
 // Negative controls run only in the Playwright test worker. They never
 // modify the extracted script or grant, add a route or provide a response.
-function interference(page, session, mode) {
+function interference(page, session, mode, destination) {
   if (mode === 'missing failure') {
     const emit = session.emit.bind(session);
     session.emit = (name, ...args) => name === 'Network.loadingFailed' && args[0].type === 'Script'
@@ -452,8 +469,14 @@ function interference(page, session, mode) {
     }, mode);
   }
   const scripts = {
-    'wrong heading': () => {
-      if (location.pathname !== '/blog') return;
+    'wrong label': path => addEventListener('DOMContentLoaded', () => {
+      if (location.pathname !== '/') return;
+      for (const link of document.links) {
+        if (link.getAttribute('href') === path) link.setAttribute('aria-label', 'Elsewhere');
+      }
+    }),
+    'wrong heading': path => {
+      if (location.pathname !== path) return;
       addEventListener('DOMContentLoaded', () => document.querySelector('h1').setAttribute('aria-label', 'Elsewhere'));
     },
     'other destination': () => addEventListener('click', event => {
@@ -474,10 +497,13 @@ function interference(page, session, mode) {
       throw Error('Unrelated failure');
     }),
   };
-  return page.addInitScript(scripts[mode]);
+  return page.addInitScript(scripts[mode], destination);
 }
 
-function verified(result, reviewed, background = 13) {
+// Independent scoring only. No expected counts are passed to the page experiment.
+const homeReads = sample ? 8 : 9;
+const totalReads = sample ? 16 : 17;
+function verified(result, reviewed, background = sample ? 3 : 13) {
   if (result.unassisted) {
     assert.equal(result.unassisted.outcome, 'completed');
     assert.equal(result.unassisted.confirmed.length, 1);
@@ -486,29 +512,30 @@ function verified(result, reviewed, background = 13) {
     assert.equal(result.status, 'complete');
     assert.equal(result.confirmed.length, 1);
     const [step] = result.confirmed;
-    assert.equal(step.navigation.area, 'header');
-    assert.equal(step.control.name, 'Blog');
+    assert.equal(step.navigation?.area, header ? 'header' : undefined);
+    assert.equal(step.control.name, label);
     assert.equal(step.input, 'click');
-    assert.equal(step.url, start + 'blog');
+    assert.equal(step.url, new URL(destination, start).href);
     assert.equal(step.shows.name, heading);
   }
   assert.equal(result.blockedRequests, 0);
-  assert.equal(result.requests, 17);
-  assert.equal(result.idPauses, 17);
-  assert.equal(result.idResponses, 17);
-  assert.equal(result.inlineScripts, 13);
-  assert.equal(result.inlineStyles, 2);
+  assert.equal(result.requests, totalReads);
+  assert.equal(result.idPauses, totalReads);
+  assert.equal(result.idResponses, totalReads);
+  assert.equal(result.inlineScripts, sample ? 14 : 13);
+  assert.equal(result.inlineStyles ?? 0, sample ? 0 : 2);
   if (derive) {
     const { homeSet, fetchSet, transition } = result.probe;
     assert.ok(homeSet && fetchSet && transition);
     reviewed = { homeSet, fetchSet, transition, predicted: background };
     assert.equal(result.withheldFetches, background);
   }
-  assert.deepEqual(result.probe, { denied: 2, failed: 2, network: 2, errors: 2,
+  const scripts = external ? 2 : 0;
+  assert.deepEqual(result.probe, { denied: scripts, failed: scripts, network: scripts, errors: scripts,
     clicks: 1, background, actionFetch: 1, ...reviewed });
 }
 
-const derive = process.env.A11YQUEST_PAGE_ROUTER === '1';
+const derive = Boolean(sample) || process.env.A11YQUEST_PAGE_ROUTER === '1';
 const variable = derive || process.env.A11YQUEST_ROUTER_DENIALS === '1';
 const series = process.env.A11YQUEST_BLOCKED_SERIES === '1';
 test('the real script failure remains a stop in the guest and extracted control ZIP', { skip: !output || series || derive }, async t => {
@@ -533,7 +560,7 @@ test('the real script failure remains a stop in the guest and extracted control 
   assert.equal(stop.abortAttempts, 1);
 });
 
-test('a separate frozen two-page measurement verifies the full header action offline', { skip: !output, timeout: 120000 }, async t => {
+test('a separate frozen two-page measurement verifies the full link action offline', { skip: !output, timeout: 120000 }, async t => {
   const site = { ...await fixture(), diagnostic: true };
   if (variable) site.pins.router = true;
   // Only the older comparisons freeze sets from an unsaved visit.
@@ -575,7 +602,8 @@ test('a separate frozen two-page measurement verifies the full header action off
   const full = await replay(t, app, saved, site, 'full ZIP');
   verified(full, site.pins.reviewed);
   assert.deepEqual(full.probe, result.probe);
-  if (derive) await t.test('substitute another listed route in exploration and replay', async t => {
+  // Only the larger site has offscreen anchors.
+  if (derive && !sample) await t.test('substitute another listed route in exploration and replay', async t => {
     const changed = { ...site, variation: 'substitute' };
     const visit = await explore(t, create(t), changed, 'substitute');
     assert.equal(visit.status, 'interrupted');
@@ -584,7 +612,7 @@ test('a separate frozen two-page measurement verifies the full header action off
     assert.equal(zip.unassisted.outcome, 'indeterminate');
     for (const run of [visit, zip]) {
       assert.equal(run.probe.stop, 'page mismatch');
-      assert.equal(run.requests, 9);
+      assert.equal(run.requests, homeReads);
       assert.equal(run.probe.clicks, 0);
     }
   });
@@ -595,7 +623,7 @@ test('a separate frozen two-page measurement verifies the full header action off
       assert.deepEqual(run.unassisted.confirmed, []);
       assert.equal(run.probe.stop, fault === 'history absent' ? 'deadline' : 'review');
       assert.equal(run.probe.clicks, 0);
-      assert.equal(run.requests, 9);
+      assert.equal(run.requests, homeReads);
     });
   }
   if (derive) await t.test('viewport', async t => {
@@ -604,6 +632,13 @@ test('a separate frozen two-page measurement verifies the full header action off
     const visit = await explore(t, other, tall, 'tall');
     const n = visit.probe.background;
     verified(visit, undefined, n);
+    if (sample) {
+      assert.equal(n, result.probe.background);
+      const same = await replay(t, app, saved, tall, 'unchanged viewport set');
+      verified(same);
+      assert.deepEqual(same.probe, result.probe);
+      return;
+    }
     assert.notEqual(n, result.probe.background);
     const revised = await other('approve', { token: visit.approve });
     const replayed = await replay(t, other, revised, tall, 'tall ZIP');
@@ -615,7 +650,7 @@ test('a separate frozen two-page measurement verifies the full header action off
       assert.deepEqual(mismatch.unassisted.confirmed, []);
       assert.equal(mismatch.probe.stop, 'review');
       assert.equal(mismatch.probe.clicks, 0);
-      assert.equal(mismatch.requests, 9);
+      assert.equal(mismatch.requests, homeReads);
     }
   });
   if (variable) {
@@ -624,7 +659,9 @@ test('a separate frozen two-page measurement verifies the full header action off
     for (const [variation, reason, clicked] of [
       ['duplicate', 'repeated', 0], ['extra parameter', 'router', 0], ['other origin', 'fetch', 0],
       ['unlisted', 'fetch', 0], ['missing prefetch', 'deadline', 0], ['premature', 'router', 0],
-      ['different transition', 'router', 1], ['changed state', 'transition changed', 1], ['stale source', 'router', 1],
+      // The changed transition targets /. Reject it earlier if the source never linked there.
+      ['different transition', site.pins.pages[0].links.includes(digest(start)) ? 'router' : 'fetch', 1],
+      ['changed state', 'transition changed', 1], ['stale source', 'router', 1],
       ['missing transition', undefined, 1], ['pending headers', 'deadline', 0],
     ]) await t.test(variation, async t => {
       const result = await replay(t, app, saved, { ...site, variation }, variation);
@@ -634,9 +671,9 @@ test('a separate frozen two-page measurement verifies the full header action off
         assert.equal(result.boundary, 'unverified');
         assert.equal(result.probe.actionFetch, 0);
       } else assert.equal(result.probe.stop, reason);
-      if (variation === 'pending headers') assert.equal(result.probe.background, 5);
+      if (variation === 'pending headers') assert.equal(result.probe.background, sample ? 1 : 5);
       assert.equal(result.probe.clicks, clicked);
-      if (variation !== 'stale source') assert.equal(result.requests, 9);
+      if (variation !== 'stale source') assert.equal(result.requests, homeReads);
     });
   } else {
     const changed = await replay(t, app, saved, { ...site, variation: 'rotate' }, 'exact with new queries');
@@ -660,7 +697,7 @@ test('a separate frozen two-page measurement verifies the full header action off
     assert.equal(visit.probe.stop, 'denials changed');
     assert.equal(visit.probe.clicks, 0);
   });
-  for (const name of ['missing failure', 'extra script', 'unrelated error', 'inactive link', 'other destination', 'wrong heading']) {
+  for (const name of [...(external ? ['missing failure'] : []), 'extra script', 'unrelated error', 'wrong label', 'inactive link', 'other destination', 'wrong heading']) {
     await t.test(name, async t => {
       const run = await replay(t, app, saved, site, name, undefined, undefined, name);
       assert.equal(run.unassisted.outcome, 'indeterminate');
@@ -668,20 +705,25 @@ test('a separate frozen two-page measurement verifies the full header action off
       if (name === 'missing failure') assert.equal(run.probe.stop, 'deadline');
       if (name === 'extra script') assert.equal(run.probe.stop, 'extra script');
       if (name === 'unrelated error') assert.equal(run.boundary, 'scriptError');
+      if (name === 'wrong label') {
+        assert.equal(run.requests, homeReads);
+        assert.equal(run.probe.actionFetch, 0);
+        assert.equal(run.probe.background, sample ? 1 : 5);
+      }
       if (name === 'wrong heading') {
         assert.equal(run.unassisted.reason, 'outcome');
         assert.equal(run.probe.clicks, 1);
-        assert.equal(run.idResponses, 17);
+        assert.equal(run.idResponses, totalReads);
       } else if (name === 'inactive link' || name === 'other destination') {
         // The injected listener may run before or after the click observer.
-        assert.equal(run.requests, 9);
+        assert.equal(run.requests, homeReads);
         assert.equal(run.probe.actionFetch, 0);
         if (name === 'other destination') assert.equal(run.boundary, 'navigation');
         else assert.equal(run.unassisted.reason, 'outcome');
       } else assert.equal(run.probe.clicks, 0);
     });
   }
-  for (const path of [site.pages[0].path, '/blog', Object.keys(site.full).find(p => p.endsWith('.js'))]) {
+  for (const path of [site.pages[0].path, destination, Object.keys(site.full).find(p => p.endsWith('.js'))]) {
     const label = path.endsWith('.js') ? 'script' : path === '/' ? 'home' : 'destination';
     await t.test('changed ' + label, async t => {
       const files = structuredClone(site.full);
@@ -693,7 +735,7 @@ test('a separate frozen two-page measurement verifies the full header action off
       assert.deepEqual(changed.unassisted.confirmed, []);
       if (label === 'script') assert.equal(changed.boundary, 'scriptChanged');
       else assert.equal(changed.probe.stop, 'file');
-      assert.equal(changed.probe.clicks, path === '/blog' ? 1 : 0);
+      assert.equal(changed.probe.clicks, path === destination ? 1 : 0);
     });
   }
 });
