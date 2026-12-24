@@ -8,7 +8,7 @@ import { isAbsolute, join } from 'node:path';
 export const digest = bytes => hash('sha256', bytes);
 const chunk = /^\/_next\/static\/chunks\/[a-zA-Z0-9_-]+\.(?:js|css)$/;
 
-export function inventory(root, { keepChunks = false, includeBlog = false } = {}) {
+export function inventory(root, { keepChunks = false, destination } = {}) {
   assert(isAbsolute(root));
   const directory = path => assert(lstatSync(join(root, path)).isDirectory());
   for (const part of ['server', 'server/app', 'server/app/page', 'static', 'static/chunks']) directory(part);
@@ -27,8 +27,12 @@ export function inventory(root, { keepChunks = false, includeBlog = false } = {}
   assert(/^[a-zA-Z0-9_-]+$/.test(id));
   const document = read('server/app/index.html', 1024 ** 2);
   assert(document.includes(id));
-  const blog = includeBlog && read('server/app/blog.html', 1024 ** 2);
-  if (blog) assert(blog.includes(id));
+  let arrival;
+  if (destination !== undefined) {
+    assert(typeof destination === 'string' && /^\/[a-z]{1,31}$/.test(destination) && destination !== '/index');
+    arrival = read('server/app' + destination + '.html', 1024 ** 2);
+    assert(arrival.includes(id));
+  }
   const data = read('server/app/page/build-manifest.json', 65536);
   const { rootMainFiles, pagesChunkGroupBootstrapParams } = JSON.parse(data);
   assert(Array.isArray(rootMainFiles) && rootMainFiles.length > 0);
@@ -53,9 +57,9 @@ export function inventory(root, { keepChunks = false, includeBlog = false } = {}
   });
   assert.equal(new Set(roots).size, roots.length);
   const inputs = [id, digest(data), digest(document), [...files]];
-  if (blog) inputs.push(digest(blog));
+  if (arrival) inputs.push(destination, digest(arrival));
   const binding = digest(JSON.stringify(inputs));
-  return { id, document, roots, files, binding, ...(keepChunks && { chunks }), ...(blog && { blog }) };
+  return { id, document, roots, files, binding, ...(keepChunks && { chunks }), ...(arrival && { arrival }) };
 }
 
 // Only declared first-party files already in the bounded local inventory.

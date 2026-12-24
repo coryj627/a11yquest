@@ -44,6 +44,24 @@ test('freeze even unused bytes, reject stale IDs, incomplete builds and non-loca
   assert.throws(() => inventory(root));
 });
 
+test('pin the selected second document including its route, build and bytes', t => {
+  const { root, write } = fixture(t);
+  const destination = '/about';
+  const binding = () => inventory(root, { destination }).binding;
+  assert.throws(binding);
+  write('server/app/about.html', 'release-2');
+  assert.throws(binding);
+  write('server/app/about.html', 'release-1');
+  write('server/app/blog.html', 'release-1');
+  const before = binding();
+  assert.notEqual(inventory(root, { destination: '/blog' }).binding, before);
+  write('server/app/about.html', 'release-1 changed');
+  assert.notEqual(binding(), before);
+  for (const path of ['/index', '/a/../about', '/about?test', '/about#more', '../about', 'about', null]) {
+    assert.throws(() => inventory(root, { destination: path }));
+  }
+});
+
 test('do not follow links in the chunk directory', { skip: process.platform === 'win32' }, t => {
   const { root } = fixture(t);
   symlinkSync('main.js', join(root, 'static/chunks/alias.js'));

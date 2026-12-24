@@ -10,10 +10,10 @@ const query = '?_rsc=abCDE0123_fgh-JK';
 const prefetch = { rsc: '1', 'next-url': '/', 'next-router-prefetch': '1', 'next-router-segment-prefetch': '/_tree' };
 const transition = { rsc: '1', 'next-url': '/', 'next-router-state-tree': 'test-state' };
 
-function classify({ target = blog + query, headers = prefetch, source = start, clicked = false, override } = {}) {
+function classify({ target = blog + query, headers = prefetch, source = start, clicked = false, destination = blog, override } = {}) {
   const request = { url: () => target, resourceType: () => 'fetch', method: () => 'GET',
     isNavigationRequest: () => false, redirectedFrom: () => null, postDataBuffer: () => null, ...override };
-  return routerDenial(request, headers, source, clicked, publicAddress, unsafeGuestAction);
+  return routerDenial(request, headers, source, clicked, publicAddress, unsafeGuestAction, destination);
 }
 
 test('only the router value varies within a denial identity', () => {
@@ -24,6 +24,21 @@ test('only the router value varies within a denial identity', () => {
   assert.deepEqual(classify({ clicked: true, headers: transition }), [start, 'transition', blog, 'test-state']);
   assert.deepEqual(classify({ source: blog, headers: { ...prefetch, 'next-url': '/blog' }, clicked: true }),
     [blog, 'prefetch', blog]);
+});
+
+test('the same two phases require the exact frozen destination on either site', () => {
+  const destination = start + 'about';
+  const target = destination + query;
+  const action = { target, clicked: true, headers: transition };
+  const arrival = { clicked: true, source: destination, headers: { ...prefetch, 'next-url': '/about' } };
+  assert.equal(classify(action), undefined);
+  assert.equal(classify(arrival), undefined);
+  assert.deepEqual(classify({ ...action, destination }), [start, 'transition', destination, 'test-state']);
+  assert.deepEqual(classify({ ...arrival, destination }), [destination, 'prefetch', blog]);
+  for (const other of [blog, start, target, 'https://elsewhere.invalid/about', null]) {
+    assert.equal(classify({ ...action, destination: other }), undefined);
+    assert.equal(classify({ ...arrival, destination: other }), undefined);
+  }
 });
 
 test('a long linked title can only be classified as a refusal', () => {
