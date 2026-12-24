@@ -709,6 +709,8 @@ A11YQUEST_VERIFY_INSTALL=1 node --test \
 - The ZIP test checks the one-use exploration decision, then uses a fresh extraction and independent run permission per variant. Verify the unchanged outcome. With the wrong heading, require both script checks, navigation, no network refusal and a failed arrival. With the child response held by the [synthetic transport](../../../references/playwright/document-transport.mjs), require a pending check, zero confirmed steps and no link action.
 - Before cleanup the test checks the result digest and emits a fixed category for an indeterminate replay. Unexpected stops still fail the test. No raw evidence is retained. The test continues to exercise the original timing and can still encounter the race.
 
+In [#233](https://github.com/coryj627/a11yquest/issues/233), a [separate experiment](request-order.md) held the existing response briefly for a delayed browser report. The original caller and response checks still had to succeed before delivery. The production decision above stands. The experiment adds no waiting rule to the guest or existing ZIPs.
+
 ### Script loading operations
 
 [#199](https://github.com/coryj627/a11yquest/issues/199) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Operation check](../../../skills/a11yquest-playwright/scripts/script-loading-operation.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
