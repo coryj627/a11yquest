@@ -1,13 +1,15 @@
-// #233. Synthetic transport and disposable builds only. Neither the regular
+// #233 and #235. Synthetic transport and disposable builds only. Neither the regular
 // author nor an existing ZIP can opt into the experiment.
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
 import { notificationWindow } from './request-order.mjs';
+import { nativeResponses } from './native-responses.mjs';
 
 const home = '<header><nav><a hidden href="/article">Exhibits</a></nav></header>' +
   '<script type="module" src="/parent.js"></script>';
@@ -23,19 +25,21 @@ const files = { '/parent.js': script(caller), '/child.js': script(reveal) };
 
 // Work only on copies before review. Fail on an unexpected integration point.
 // The normal generator, approval, extraction and replay integrity checks then
-// bind the experimental code, including the waiting rule, to each fresh grant.
-async function build(t, bounded) {
+// bind the experimental code to each fresh grant.
+async function build(t, variant) {
+  assert(['immediate', 'bounded', 'native'].includes(variant));
+  const bounded = variant === 'bounded';
   const dir = temporary(t);
   for (const path of ['LICENSE', 'web', 'skills', 'references/evaluation/briefs.json']) {
     cpSync(new URL('../../' + path, import.meta.url), join(dir, path), { recursive: true });
   }
   symlinkSync(fileURLToPath(new URL('../ilts-04/', import.meta.url)), join(dir, 'references/ilts-04'), 'junction');
   writeFileSync(join(dir, 'package.json'), '{"private":true,"type":"module"}');
-  function insert(name, marker, lines) {
+  function insert(name, marker, lines, replacement = marker) {
     const path = join(dir, 'skills/a11yquest-playwright/scripts', name + '.mjs');
     const source = readFileSync(path, 'utf8');
     assert.equal(source.split(marker).length, 2);
-    writeFileSync(path, source.replace(marker, () => lines + '\n' + marker));
+    writeFileSync(path, source.replace(marker, () => lines + '\n' + replacement));
   }
   // Only the direct-import session is instrumented. The independent replay
   // observer of blocked evaluation keeps its own original event stream.
@@ -43,6 +47,20 @@ async function build(t, bounded) {
     '    attach() { process.emit("trial-session", session); },' +
     (bounded ? '\n    begin: notificationWindow(session, () => doc),' : ''));
   if (bounded) insert('script-initiator', 'export async function observeScriptRequests', notificationWindow.toString());
+  if (variant === 'native') {
+    // Use the direct import observer's own session and document, including
+    // in an extracted ZIP. No extra navigation, origin or browser grant.
+    insert('script-initiator', '    delivering(url, body) {',
+      '    native: { session, current: () => doc },');
+    insert('interactive', 'export async function protectInteractive', nativeResponses.toString());
+    insert('interactive', "  await context.route('**/*', async route => {",
+      "  const ids = await nativeResponses(initiators.native, counts, stopped, () => outside('unverified'));");
+    insert('interactive', '      response ??= await read(target, kind, false, resourceProgress);',
+      '      const deliver = await ids.hold(route);\n      stopped.throwIfAborted();');
+    insert('interactive', '      await route.fulfill({ status: 200, ...response });',
+      '      await deliver({ status: 200, ...response });', '');
+    insert('interactive', '/* dependency */      initiators?.clear();', '      ids.confirm();');
+  }
   insert('interactive', '/* dependency */  styles.directImport =', [
     '  initiators?.attach();',
     '  page.on("response", response => {',
@@ -85,8 +103,35 @@ function schedule(mode) {
     if (mode !== 'omit' && release) queueMicrotask(release);
   }
   function attach(session) {
+    if (mode === 'native-disabled') {
+      const send = session.send.bind(session);
+      session.send = (method, ...args) => method === 'Fetch.enable' ? Promise.resolve({}) : send(method, ...args);
+    }
     const emit = session.emit.bind(session);
+    let parent;
     session.emit = (name, event, ...rest) => {
+      // Withhold only the independent observer's post-delivery receipt.
+      // The actual request, pause, response and Playwright event are unchanged.
+      if (mode === 'native-receipt' && name === 'Network.responseReceived' &&
+          event.response.url.endsWith('/child.js')) return true;
+      if (mode === 'late' && name === 'Fetch.requestPaused' && event.request.url.endsWith('/child.js')) {
+        const sent = emit(name, event, ...rest);
+        if (!release) throw Error('No delayed report to release');
+        release();
+        return sent;
+      }
+      if (mode.startsWith('native-') && name === 'Fetch.requestPaused') {
+        if (event.request.url.endsWith('/parent.js')) parent = event;
+        if (event.request.url.endsWith('/child.js')) {
+          if (mode === 'native-absent') return true;
+          if (mode === 'native-repeat') emit(name, event, ...rest);
+          if (mode === 'native-missing') event = { ...event, networkId: undefined };
+          if (mode === 'native-wrong') event = { ...event, networkId: 'unknown' };
+          if (mode === 'native-reused') event = { ...event, networkId: parent.networkId };
+          if (mode === 'native-marker') event = { ...event, responseHeaders: parent.responseHeaders };
+        }
+      }
+      if (mode.startsWith('native-')) return emit(name, event, ...rest);
       if (name !== 'Network.requestWillBeSent' || event.request.url !== 'https://field-station.example.org/child.js')
         return emit(name, event, ...rest);
       if (release) throw new Error('Unexpected second child request');
@@ -108,6 +153,7 @@ function schedule(mode) {
 
 function summary(result) {
   return { outcome: result.status ?? result.unassisted.outcome, notification: result.notification,
+    pauses: result.idPauses, received: result.idResponses, stop: result.idStop,
     boundary: result.boundary, script: result.scriptRule, reads: result.requests,
     imports: result.directImports, refusals: result.blockedEvaluation, delivered: result.scriptResponses,
     ms: result.browserMs ?? result.elapsedMs };
@@ -160,14 +206,14 @@ function stoppedAtSetup(run) {
 
 test('one real request notification can arrive after the independent source check begins', { timeout: 120000 }, async t => {
   const net = transport(t.mock);
-  const current = (await build(t, false))(t);
+  const current = (await build(t, 'immediate'))(t);
   const baseline = await explore(current, net, 'after');
   t.diagnostic('Immediate ' + JSON.stringify(summary(baseline)));
   assert.equal(baseline.boundary, 'scriptSource');
   assert.equal(baseline.scriptResponses, 1);
   assert.equal(baseline.approve, undefined);
   assert.deepEqual(net.requests.splice(0), ['/', '/parent.js', '/child.js']);
-  const app = (await build(t, true))(t);
+  const app = (await build(t, 'bounded'))(t);
   const result = await explore(app, net, 'after');
   t.diagnostic('Synchronized ' + JSON.stringify(summary(result)));
   assert.equal(result.notification, 'reported');
@@ -213,46 +259,223 @@ test('one real request notification can arrive after the independent source chec
   assert.equal(wrong.blockedRequests, 0);
 });
 
-test('an authentic late report cannot substitute a computed import with identical bytes', async t => {
+for (const variant of ['bounded', 'native']) test(variant + ' refuses a computed import with identical bytes', async t => {
   const net = transport(t.mock);
-  const app = (await build(t, true))(t);
+  const app = (await build(t, variant))(t);
+  const mode = variant === 'bounded' ? 'after' : 'natural';
   const alternate = { ...files, '/parent.js': script(refusals +
     '\nconst path="./child.js"; if(innerWidth<600) await import(path); else await import("./child.js")') };
-  const result = await explore(app, net, 'after', alternate);
+  const result = await explore(app, net, mode, alternate);
   completed(result);
   const saved = await app('approve', { token: result.approve });
-  const narrow = await replay(t, app, saved, 'after', alternate, article, { width: 420, height: 640 });
+  const narrow = await replay(t, app, saved, mode, alternate, article, { width: 420, height: 640 });
   t.diagnostic('Computed ' + JSON.stringify(summary(narrow)));
   stoppedAtSetup(narrow);
-  assert.equal(narrow.notification, 'reported');
+  if (variant === 'bounded') assert.equal(narrow.notification, 'reported');
+  else {
+    assert.equal(narrow.idPauses, 3);
+    assert.equal(narrow.idResponses, 2);
+  }
   assert.equal(narrow.boundary, 'scriptSource');
   assert.equal(narrow.directImports, undefined);
-  const wide = await replay(t, app, saved, 'after', alternate);
-  completed(wide);
+  const wide = await replay(t, app, saved, mode, alternate);
+  if (variant === 'bounded') completed(wide);
+  else linked(wide);
 });
 
-// Each worker alternates the order of both builds. A policy interruption
-// remains a measured loss. Unexpected outcomes still fail the comparison.
-if (process.env.A11YQUEST_ORDER_SERIES === '1') test('ordinary timing', async t => {
+// A separate offline comparison. Only the fixed document can be delivered.
+// An Origin header distinguishes the two modes for scoring only. It never
+// identifies a request in the guard or supplies permission.
+test('native response pauses distinguish simultaneous reads but cannot count elements', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const [stage, different] of [['Request', false], ['Response', false], ['Response', true]]) {
+    const context = await browser.newContext({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+    const page = await context.newPage();
+    const session = await context.newCDPSession(page);
+    const network = new Map(), routes = new Map(), pauses = [], delivered = [];
+    const origin = headers => Object.keys(headers).some(name => name.toLowerCase() === 'origin');
+    page.on('response', r => delivered.push(r.request().resourceType()));
+    await session.send('Network.enable');
+    session.on('Network.requestWillBeSent', event => {
+      if (event.type === 'Script') network.set(event.requestId, event.request);
+    });
+    session.on('Fetch.requestPaused', async event => {
+      pauses.push(event);
+      await session.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'BlockedByClient' });
+    });
+    await session.send('Fetch.enable', { patterns: [{ resourceType: 'Script', requestStage: stage }] });
+    const scripts = '<script async src="/same.js"></script>' +
+      '<script async ' + (different ? 'crossorigin="anonymous"' : '') + ' src="/same.js"></script>';
+    const pending = [];
+    let intercepted = 0;
+    await context.route('**/*', async route => {
+      const request = route.request();
+      if (request.resourceType() === 'document') {
+        return route.fulfill({ status: 200, contentType: 'text/html', body: scripts });
+      }
+      intercepted++;
+      if (stage === 'Request') return route.abort('blockedbyclient');
+      const token = globalThis.crypto.randomUUID();
+      routes.set(token, request);
+      pending.push(() => route.fulfill({ status: 403, headers: { 'x-trial-response': token }, body: '' }));
+      if (different && pending.length === 1) return;
+      // Deliberately present the second response first.
+      for (const deny of pending.reverse()) await deny();
+    });
+    await page.goto('https://ids.invalid/', { timeout: 5000 });
+    assert.deepEqual(delivered, ['document']);
+    assert.equal(await page.locator('script').count(), 2);
+    const expected = different ? 2 : 1;
+    assert.equal(network.size, expected);
+    assert.equal(pauses.length, expected);
+    assert.equal(new Set(pauses.map(p => p.requestId)).size, expected);
+    assert.equal(new Set(pauses.map(p => p.networkId)).size, expected);
+    assert.equal(routes.size, stage === 'Request' ? 0 : expected);
+    assert.equal(intercepted, routes.size);
+    const order = [];
+    for (const pause of pauses) {
+      const report = network.get(pause.networkId);
+      assert.ok(report);
+      if (stage === 'Request') continue;
+      const token = pause.responseHeaders.find(h => h.name.toLowerCase() === 'x-trial-response').value;
+      const request = routes.get(token);
+      assert.equal(pause.responseStatusCode, 403);
+      assert.equal(report.url, request.url());
+      assert.equal(origin(report.headers), origin(request.headers()));
+      order.push(token);
+    }
+    assert.deepEqual(order, [...routes.keys()].reverse());
+    if (different) assert.equal(new Set([...routes.values()].map(r => origin(r.headers()))).size, 2);
+    t.diagnostic(JSON.stringify({ stage, different, requests: network.size, routes: routes.size, pauses: pauses.length }));
+    await context.close();
+  }
+});
+
+function linked(result) {
+  completed(result);
+  assert.equal(result.idPauses, 4);
+  assert.equal(result.idResponses, 4);
+  assert.equal(result.idStop, undefined);
+}
+
+test('native response IDs in a fresh guest and independent ZIP', { timeout: 120000 }, async t => {
   const net = transport(t.mock);
-  const immediate = await build(t, false);
-  const bounded = await build(t, true);
-  const pair = [['immediate', immediate], ['bounded', bounded]];
+  const app = (await build(t, 'native'))(t);
+  const visit = await explore(app, net, 'natural');
+  t.diagnostic('Visit ' + JSON.stringify(summary(visit)));
+  linked(visit);
+  assert.deepEqual(net.requests, ['/', '/parent.js', '/child.js', '/article']);
+  const saved = await app('approve', { token: visit.approve });
+  const run = await replay(t, app, saved, 'natural');
+  t.diagnostic('Replay ' + JSON.stringify(summary(run)));
+  linked(run);
+  for (const [fault, reason] of [
+    ['native-missing', 'identity'], ['native-wrong', 'observer'], ['native-reused', 'identity'],
+    ['native-marker', 'route'], ['native-repeat', 'route'], ['native-absent', 'timeout'],
+    ['omit', 'observer'], ['late', 'observer'],
+  ]) {
+    const blocked = await replay(t, app, saved, fault);
+    t.diagnostic(fault + ' ' + JSON.stringify(summary(blocked)));
+    assert.equal(blocked.unassisted.outcome, 'indeterminate');
+    assert.deepEqual(blocked.unassisted.confirmed, []);
+    assert.equal(blocked.startingState, 'unverified');
+    assert.equal(blocked.commandCount, 1);
+    // The original confirmation can overtake a missing pause. It must
+    // still win then, with no extension to reach the experiment's timer.
+    if (fault === 'native-absent' && blocked.idStop === undefined) {
+      assert.equal(blocked.boundary, 'scriptChanged');
+      assert.equal(blocked.scriptRule, 'pending');
+    } else {
+      assert.equal(blocked.boundary, 'unverified');
+      assert.equal(blocked.idStop, reason);
+    }
+    assert.equal(blocked.requests, 2);
+    assert.equal(blocked.idResponses, 2);
+    assert.equal(blocked.scriptResponses, 1);
+    assert.equal(blocked.blockedRequests, 1);
+  }
+  for (const [name, child, expected] of [
+    ['changed', script(reveal + ' '), 'response'],
+    ['pending', { ...files['/child.js'], pending: true }, 'pending'],
+  ]) {
+    const blocked = await replay(t, app, saved, 'natural', { ...files, '/child.js': child });
+    t.diagnostic(name + ' ' + JSON.stringify(summary(blocked)));
+    stoppedAtSetup(blocked);
+    assert.equal(blocked.scriptRule, expected);
+    assert.equal(blocked.idPauses, 3);
+    assert.equal(blocked.idResponses, 2);
+  }
+  const wrong = await replay(t, app, saved, 'natural', files, '<h1>Elsewhere</h1>');
+  t.diagnostic('Arrival ' + JSON.stringify(summary(wrong)));
+  assert.equal(wrong.unassisted.reason, 'outcome');
+  assert.deepEqual(wrong.unassisted.confirmed, []);
+  assert.equal(wrong.idResponses, 4);
+  assert.equal(wrong.blockedEvaluation, 2);
+  assert.equal(wrong.blockedRequests, 0);
+  const refused = await explore(app, net, 'native-missing');
+  assert.equal(refused.status, 'interrupted');
+  assert.equal(refused.idStop, 'identity');
+  assert.equal(refused.approve, undefined);
+  assert.equal(refused.requests, 2);
+  assert.equal(refused.scriptResponses, 1);
+  for (const phase of ['visit', 'ZIP']) {
+    const missing = phase === 'visit' ? await explore(app, net, 'native-receipt') :
+      await replay(t, app, saved, 'native-receipt');
+    t.diagnostic('No child receipt ' + phase + ' ' + JSON.stringify(summary(missing)));
+    if (phase === 'visit') {
+      assert.equal(missing.status, 'interrupted');
+      assert.equal(missing.approve, undefined);
+    } else {
+      assert.equal(missing.unassisted.outcome, 'indeterminate');
+      assert.deepEqual(missing.unassisted.confirmed, []);
+      assert.equal(missing.startingState, 'unverified');
+    }
+    assert.equal(missing.idStop, 'incomplete');
+    assert.equal(missing.boundary, 'unverified');
+    assert.equal(missing.requests, 3);
+    assert.equal(missing.idPauses, 3);
+    assert.equal(missing.idResponses, 2);
+    assert.equal(missing.scriptResponses, 2);
+    assert.equal(missing.directImports, 1);
+    assert.equal(missing.blockedEvaluation, 2);
+  }
+  const disabled = await replay(t, app, saved, 'native-disabled');
+  t.diagnostic('No interceptor ' + JSON.stringify(summary(disabled)));
+  assert.equal(disabled.unassisted.outcome, 'indeterminate');
+  assert.deepEqual(disabled.unassisted.confirmed, []);
+  assert.equal(disabled.startingState, 'unverified');
+  assert.equal(disabled.requests, 1);
+  assert.equal(disabled.idPauses, undefined);
+  assert.equal(disabled.idResponses, undefined);
+  assert.equal(disabled.scriptResponses, undefined);
+});
+
+// Each worker alternates the order of both builds. Keep #233's classified
+// stops in the measurements. Every native interruption fails the series,
+// even if the guest correctly refused to proceed.
+const series = process.env.A11YQUEST_ORDER_SERIES;
+if (['1', 'native'].includes(series)) test('ordinary timing', async t => {
+  const net = transport(t.mock);
+  const immediate = await build(t, 'immediate');
+  const variant = series === 'native' ? 'native' : 'bounded';
+  const pair = [['immediate', immediate], [variant, await build(t, variant)]];
   for (let round = 1; round <= 40; round++) {
     for (const [name, open] of pair) await t.test(name + ' ' + round, async run => {
       const app = open(run);
       const visit = await explore(app, net, 'natural');
       run.diagnostic(name + ' visit ' + JSON.stringify(summary(visit)));
-      if (visit.status !== 'complete') {
+      if (name !== 'native' && visit.status !== 'complete') {
         assert.equal(visit.approve, undefined);
         assert.equal(visit.boundary, 'scriptSource');
         return;
       }
-      completed(visit);
+      const verify = name === 'native' ? linked : completed;
+      verify(visit);
       const saved = await app('approve', { token: visit.approve });
       const result = await replay(run, app, saved, 'natural');
       run.diagnostic(name + ' replay ' + JSON.stringify(summary(result)));
-      if (result.unassisted.outcome === 'completed') return completed(result);
+      if (name === 'native' || result.unassisted.outcome === 'completed') return verify(result);
       stoppedAtSetup(result);
       assert(result.boundary === 'scriptSource' || result.scriptRule === 'pending');
     });
