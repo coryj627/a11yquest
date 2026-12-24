@@ -4,11 +4,12 @@
 import { linkKinds } from './mixed-navigation.mjs';
 
 // Only the offline dependency comparison also reads an unwrapped push.
-export function chunkRegistration(bytes, parser, allowDirect = false) {
+export function chunkRegistration(bytes, parser, allowDirect = false, grouped = false) {
   if (!bytes?.length || bytes.length > 65536) return;
   const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const { babelParse, types } = parser('playwright/lib/transform/babelBundle');
-  const tree = babelParse(source, 'guest.js', true).program;
+  const file = babelParse(source, 'guest.js', true);
+  const tree = file.program;
   if (tree.body.length !== 1) return;
   let call = tree.body[0]?.expression;
   if (types.isCallExpression(call) && types.isArrowFunctionExpression(call.callee)) {
@@ -20,17 +21,24 @@ export function chunkRegistration(bytes, parser, allowDirect = false) {
       source.slice(call.callee.start, call.callee.end) !== '(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push') return;
   if (!types.isArrayExpression(call.arguments[0])) return;
   const { elements: entries } = call.arguments[0];
-  if (entries.length % 2 !== 1 || !types.isConditionalExpression(entries[0]) ||
+  if ((!grouped && entries.length % 2 !== 1) || !types.isConditionalExpression(entries[0]) ||
       source.slice(entries[0].start, entries[0].end) !== '"object"==typeof document?document.currentScript:void 0') return;
   const modules = new Map();
-  for (let i = 1; i < entries.length; i += 2) {
-    const key = entries[i], factory = entries[i + 1];
-    if (!types.isNumericLiteral(key) || !Number.isSafeInteger(key.value) || modules.has(key.value) ||
-        !types.isArrowFunctionExpression(factory)) return;
-    if (allowDirect && source.slice(key.start, key.end) !== String(key.value)) return;
-    modules.set(key.value, factory);
+  // Only #259 reads runs of keys sharing a factory. Preserve the same
+  // node for every key so an ambiguous caller can never become unique.
+  for (let i = 1; i < entries.length;) {
+    const start = i;
+    while (types.isNumericLiteral(entries[i])) i++;
+    const factory = entries[i];
+    if (start === i || (!grouped && i !== start + 1) || !types.isArrowFunctionExpression(factory)) return;
+    for (const key of entries.slice(start, i)) {
+      if (!Number.isSafeInteger(key.value) || modules.has(key.value) ||
+          (allowDirect && source.slice(key.start, key.end) !== String(key.value))) return;
+      modules.set(key.value, factory);
+    }
+    i++;
   }
-  return { modules, types };
+  return { modules, types, file, source };
 }
 
 export function registration(bytes, id, parser) {
