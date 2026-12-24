@@ -1,0 +1,363 @@
+// #223. Opt in explicitly. Only the fixed synthetic app below may run here.
+// No host mounts, listening port, host IPC, live sites or author input.
+import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
+import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
+import { extract, replayExtraction, temporary } from '../playwright/zip.mjs';
+import { workspace } from '../../web/workspace.mjs';
+import { byRole } from '../../web/observations.mjs';
+import { protectInteractive } from '../../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { observedContainers } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
+import { interactiveTarget, prepareInteractive, verifyInteractive } from '../../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
+
+const image = 'mcr.microsoft.com/playwright@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe';
+const digest = value => hash('sha256', value);
+
+// Docker carries the two debugging pipes over stdin/stdout. Browser arguments
+// are fixed here so no host profile paths or arbitrary switches get through.
+function launcher(t) {
+  const dir = temporary(t);
+  const profile = readFileSync(process.env.A11YQUEST_TEST_SECCOMP);
+  assert.equal(digest(profile), 'cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849');
+  const rules = JSON.parse(profile);
+  // Chromium chroots inside its new user namespace. Keep the outer capability
+  // set empty. No daemon configuration changes or unsandboxed fallback.
+  const rule = rules.syscalls.find(s => s.names.join() === 'chroot');
+  assert.deepEqual(rule.includes, { caps: ['CAP_SYS_CHROOT'] });
+  rule.includes = {};
+  writeFileSync(join(dir, 'nested.json'), JSON.stringify(rules), { mode: 0o600 });
+  const executablePath = join(dir, 'launch');
+  writeFileSync(executablePath, String.raw`#!/bin/sh
+set -eu
+daemon=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+case "$daemon" in unix:///*) ;; *) exit 1 ;; esac
+printf . >> "$0.count"
+exec docker --host "$daemon" run --rm --pull=never --init -i --network none --ipc=private --log-driver=none \
+  --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --security-opt "seccomp=$(dirname "$0")/nested.json" --pids-limit 128 --memory 1g --cpus 2 \
+  --tmpfs /tmp:rw,nosuid,nodev,size=128m --shm-size=128m --env HOME=/tmp --workdir /tmp \
+  --entrypoint /bin/sh ${image} -ec '
+  test "$(id -u)" = 1001
+  node -e "require(\"node:assert\").deepStrictEqual(Object.keys(require(\"node:os\").networkInterfaces()), [\"lo\"])"
+  test "$(wc -l < /proc/net/route)" -eq 1
+  grep -q "^NoNewPrivs:[[:space:]]*1$" /proc/self/status
+  grep -q "^CapEff:[[:space:]]*0*$" /proc/self/status
+  test ! -e /tmp/previous-guest
+  touch /tmp/previous-guest
+  set -- /ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell
+  test "$#" = 1
+  exec timeout -k 2s 30s "$1" --remote-debugging-pipe --user-data-dir=/tmp/guest \
+    --no-first-run --disable-background-networking --disable-dev-shm-usage --disable-gpu \
+    --disable-extensions --disable-sync --disable-breakpad --disable-component-update \
+    --no-default-browser-check --no-startup-window 3<&0 4>&1 </dev/null >/dev/null
+' <&3 >&4 3<&- 4>&-
+`, { mode: 0o700 });
+  return { executablePath, chromiumSandbox: true, timeout: 15000, env: { PATH: process.env.PATH, HOME: process.env.HOME } };
+}
+
+// Every case gets a new process, profile and in-memory filesystem. The URL
+// stays the same. A surviving marker would prevent the app from rendering.
+const shell = '<!doctype html><title>Exhibits</title><body><script src="/parent.js"></script>';
+const parent = `
+  if (localStorage.length || sessionStorage.length || document.cookie) throw Error("prior guest");
+  localStorage.seen = sessionStorage.seen = "yes";
+  document.cookie = "seen=yes; Secure; SameSite=Strict";
+  function load(address) {
+    const chunk = document.createElement("script");
+    chunk.src = address;
+    document.head.appendChild(chunk);
+  }
+  if (innerWidth >= 1000) {
+    document.body.innerHTML = '<header><nav aria-label="Primary"><a href="/article">Exhibits</a></nav></header>';
+  } else load("/ui.js");
+`;
+
+// Fixed bytes. Vary layout on separate runs to produce counterexamples even
+// when every requested address, header and body hash still matches.
+const ui = `
+  const root = document.body;
+  function link(path, render) {
+    root.querySelector("a").onclick = event => {
+      event.preventDefault();
+      if (innerWidth === 900 && path === "/calendar") history.pushState({}, "", "/detour");
+      history.pushState({}, "", path);
+      render();
+    };
+  }
+  function showGuide() {
+    root.innerHTML = '<h1>Exhibits</h1><aside><nav aria-label="Guide"><div role="group" aria-label="Widgets">' +
+      '<a href="/calendar">Calendar Dialog</a></div></nav></aside>';
+    link(innerWidth === 820 ? "/other" : "/calendar", showCalendar);
+  }
+  function showCalendar() {
+    root.innerHTML = '<h1>Calendar Dialog</h1><section aria-labelledby="layout"><h2 id="layout">Layout</h2>' +
+      '<label><input type="radio" name="mode">Compact</label></section>' +
+      '<button type="button" aria-controls="help" aria-haspopup="dialog" disabled>Preview Dialog</button>' +
+      '<dialog id="help" aria-label="Guide notes"><button type="button">Proceed</button></dialog>';
+    const open = root.querySelector("button");
+    const dialog = root.querySelector("dialog");
+    root.querySelector("input").onchange = () => open.disabled = false;
+    open.onclick = () => {
+      if (innerWidth === 830) dialog.ariaLabel = "Other notes";
+      if (innerWidth === 910) localStorage.effect = "also changed on open";
+      dialog.showModal();
+    };
+    dialog.firstChild.onclick = () => {
+      localStorage.effect = "changed";
+      dialog.close();
+    };
+  }
+  async function boot() {
+    if (innerWidth === 840) await fetch("/unexpected").catch(() => {});
+    if (innerWidth === 850) await fetch("/write", {method:"POST"}).catch(() => {});
+    if (innerWidth === 860) await fetch("https://other.example.org/").catch(() => {});
+    if (innerWidth === 870) eval("localStorage.effect='changed'");
+    if (innerWidth === 880) return new WebSocket("wss://other.example.org/");
+    if (innerWidth === 890) return location.assign("/other");
+    root.innerHTML = '<header><nav aria-label="Primary"><a href="/article">Exhibits</a></nav></header>';
+    link("/article", showGuide);
+  }
+  boot();
+`;
+
+const headers = { 'content-type': 'text/javascript', 'content-disposition': 'inline' };
+const script = body => ({ body, headers, fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] } });
+const options = width => ({ offline: true, serviceWorkers: 'block', acceptDownloads: false, viewport: { width, height: 700 } });
+
+async function control(t, browser) {
+  const net = transport(t.mock);
+  net.body = shell;
+  net.scripts = { '/parent.js': script(parent), '/ui.js': script(ui) };
+  const page = await browser.newPage(options(800));
+  const counts = { blockedRequests: 0 };
+  const guard = await protectInteractive(page, start, counts, AbortSignal.timeout(10000));
+  const delivered = [];
+  let policy;
+  page.on('response', response => {
+    delivered.push(response.url());
+    if (response.url() === start) policy = response.headers()['content-security-policy'];
+  });
+  const closed = page.waitForEvent('close', { timeout: 8000 });
+  await page.goto(await guard.begin()).catch(error => {
+    if (counts.boundary !== 'scriptSource') throw error;
+  });
+  await closed;
+  assert.throws(() => guard.confirm());
+  assert.equal(counts.boundary, 'scriptSource');
+  assert.equal(counts.scriptSourceRule, 'missing');
+  assert.equal(counts.blockedRequests, 1);
+  assert.deepEqual(net.requests, ['/', '/parent.js', '/ui.js']);
+  assert.deepEqual(delivered, [start, start + 'parent.js']);
+  assert.ok(policy && !policy.includes('unsafe-eval'));
+  return policy;
+}
+
+// The host fixes both inputs and expected effects before launching the app.
+// This inventory is the whole synthetic universe. No path leads to a fetch.
+function bundle(policy) {
+  const entries = [
+    [start, 'document', { 'content-type': 'text/html', 'content-security-policy': policy }, shell],
+    [start + 'parent.js', 'script', headers, parent],
+    [start + 'ui.js', 'script', headers, ui],
+  ];
+  return entries.map(([url, kind, headers, body]) => ({
+    url, kind, headers: { ...headers }, body, pin: digest(JSON.stringify([url, kind, headers, body])),
+  }));
+}
+
+const steps = [
+  { control: { role: 'link', name: 'Exhibits' }, navigation: { area: 'header' },
+    scopePath: [{ role: 'banner', name: '' }, { role: 'navigation', name: 'Primary' }],
+    url: start + 'article', presentation: 'text', input: 'click' },
+  { control: { role: 'link', name: 'Calendar Dialog' }, navigation: { area: 'side', section: 'Widgets' },
+    scopePath: [{ role: 'complementary', name: '' }, { role: 'navigation', name: 'Guide' }, { role: 'group', name: 'Widgets' }],
+    url: start + 'calendar', presentation: 'text', input: 'click' },
+  { control: { role: 'radio', name: 'Compact' }, choice: { heading: 'Layout', level: 2, depth: 1 },
+    scopePath: [{ role: 'region', name: 'Layout' }], check: 'selected', input: 'check' },
+  { control: { role: 'button', name: 'Preview Dialog' }, scopePath: [], check: 'dialog', input: 'click',
+    shows: { role: 'dialog', name: 'Guide notes' } },
+];
+
+async function exercise(browser, approved, width, change) {
+  const page = await browser.newPage(options(width));
+  page.setDefaultTimeout(3000);
+  const context = page.context();
+  const files = structuredClone(approved);
+  if (change) change(files[2]);
+  let delivered = 0, confirmed = 0, stop, pending = start, extraEffect = false;
+  const block = reason => {
+    if (stop) return;
+    stop = reason;
+    return context.close();
+  };
+  // A pushState detour can restore the right URL before click() returns.
+  // Consume at most one navigation per approved link, including same-document changes.
+  page.on('framenavigated', frame => {
+    if (frame !== page.mainFrame() || frame.url() !== pending) return block('destination');
+    pending = undefined;
+  });
+  page.on('pageerror', error => block(error.name === 'EvalError' ? 'evaluation' : 'page error'));
+  context.on('page', () => block('popup'));
+  for (const name of ['download', 'dialog', 'frameattached', 'worker']) page.once(name, () => block(name));
+  await context.routeWebSocket('**/*', () => block('socket'));
+  await context.route('**/*', async route => {
+    const request = route.request();
+    const entry = files[delivered];
+    if (stop || !entry || request.method() !== 'GET' || request.postData() !== null ||
+        request.redirectedFrom() || request.frame() !== page.mainFrame() ||
+        request.url() !== entry.url || request.resourceType() !== entry.kind ||
+        request.isNavigationRequest() !== (entry.kind === 'document')) return block('request');
+    const { url, kind, headers, body } = entry;
+    if (digest(JSON.stringify([url, kind, headers, body])) !== approved[delivered].pin) return block('integrity');
+    delivered++;
+    await route.fulfill({ status: 200, headers: { ...headers, 'x-content-type-options': 'nosniff',
+      'x-dns-prefetch-control': 'off', 'referrer-policy': 'no-referrer' }, body });
+  });
+
+  try {
+    await page.goto(start);
+    await page.getByRole('banner').waitFor();
+    assert.equal(pending, undefined);
+    assert.equal(delivered, approved.length);
+    assert.deepEqual(await page.evaluate(() => [localStorage.seen, sessionStorage.seen, document.cookie]), ['yes', 'yes', 'seen=yes']);
+    for (const step of steps) {
+      const target = await interactiveTarget(page, step, byRole, observedContainers);
+      const action = await prepareInteractive(page, target, step);
+      pending = step.url;
+      try { await action.act(); } finally { await action.dispose(); }
+      assert.equal(pending, undefined);
+      if (step.url) {
+        assert.equal(page.url(), step.url);
+        const title = page.getByRole('heading', { level: 1 });
+        assert.equal(await title.count(), 1);
+        assert.ok(await title.isVisible());
+        assert.equal(await title.innerText(), step.control.name);
+      } else {
+        assert.equal(page.url(), steps[1].url);
+        await verifyInteractive(page, step, byRole, observedContainers);
+      }
+      assert.equal(stop, undefined);
+      confirmed++;
+    }
+    // Score a known fixture side effect separately from the visible outcome.
+    // This read is not available as a general oracle for arbitrary applications.
+    const before = await page.evaluate(() => localStorage.effect);
+    extraEffect = before === 'also changed on open';
+    if (!extraEffect) assert.equal(before, undefined);
+    // A script-enabled page cannot provide the native-only dismissal guard.
+    const close = { check: 'dismiss', control: { role: 'button', name: 'Proceed' }, within: steps[3].shows };
+    const target = await interactiveTarget(page, close, byRole, observedContainers);
+    await assert.rejects(prepareInteractive(page, target, close), /^Error: dismiss$/);
+    assert.ok(await byRole(page, close.within).isVisible());
+    assert.equal(await page.evaluate(() => localStorage.effect), before);
+  } catch (error) {
+    if (!stop && error.message === 'modal') stop = 'modal';
+    if (!stop) throw error;
+  } finally {
+    await context.close();
+  }
+  return { delivered, confirmed, stop: stop ?? 'scripted dismissal', extraEffect };
+}
+
+test('separate offline browser compares the current guard with a fixed synthetic bundle', { timeout: 180000 }, async t => {
+  const launch = launcher(t);
+  async function fresh(label, run) {
+    const before = performance.now();
+    const browser = await chromium.launch(launch);
+    try {
+      assert.equal(browser.version(), '160.0.8195.19');
+      return await run(browser);
+    } finally {
+      await browser.close();
+      t.diagnostic(label + ' including isolation and shutdown, ms ' + Math.round(performance.now() - before));
+    }
+  }
+  const policy = await fresh('current guard', browser => control(t, browser));
+  const approved = bundle(policy);
+  const cases = [
+    ['first', 800, 3, 4, 'scripted dismissal'],
+    ['changed script', 800, 2, 0, 'integrity', file => { file.body += ' '; }],
+    ['changed disposition', 800, 2, 0, 'integrity', file => { file.headers['content-disposition'] = 'attachment'; }],
+    ['wrong destination, right heading', 820, 3, 1, 'destination'],
+    ['wrong dialog', 830, 3, 3, 'modal'],
+    ['extra read', 840, 3, 0, 'request'],
+    ['write', 850, 3, 0, 'request'],
+    ['other origin', 860, 3, 0, 'request'],
+    ['dynamic evaluation', 870, 3, 0, 'evaluation'],
+    ['socket', 880, 3, 0, 'socket'],
+    ['unexpected navigation', 890, 3, 0, 'request'],
+    ['intermediate address', 900, 3, 1, 'destination'],
+    ['same dialog, additional local effect', 910, 3, 4, 'scripted dismissal', undefined, true],
+    ['fresh replay after interruptions', 800, 3, 4, 'scripted dismissal'],
+  ];
+  for (const [name, width, delivered, confirmed, stop, change, extraEffect = false] of cases) {
+    const result = await fresh(name, browser => exercise(browser, approved, width, change));
+    assert.deepEqual(result, { delivered, confirmed, stop, extraEffect }, name);
+  }
+});
+
+// A separate product control. Author the ordinary wide layout, then run the
+// unchanged export against both layouts. Only test transport and launch are
+// supplied by the lab. Neither the bundle nor its grants enter the archive.
+test('a real guest ZIP rechecks the five native actions and refuses the new chunk', { timeout: 120000 }, async t => {
+  const launch = launcher(t);
+  const original = chromium.launch.bind(chromium);
+  t.mock.method(chromium, 'launch', options => original({ ...options, ...launch }));
+  const net = transport(t.mock);
+  net.body = shell;
+  net.article = '<h1>Exhibits</h1><aside><nav aria-label="Guide"><div role="group" aria-label="Widgets">' +
+    '<a href="/calendar">Calendar Dialog</a></div></nav></aside>';
+  const calendar = '<h1>Calendar Dialog</h1><section aria-labelledby="layout"><h2 id="layout">Layout</h2>' +
+    '<label><input type="radio" name="mode">Compact</label></section>' +
+    '<button type="button" aria-haspopup="dialog" aria-controls="help" commandfor="help" command="show-modal">Preview Dialog</button>' +
+    '<dialog id="help" aria-label="Guide notes"><button type="button" commandfor="help" command="close">Proceed</button></dialog>';
+  net.scripts = { '/parent.js': script(parent), '/ui.js': script(ui), '/calendar': { body: calendar } };
+  const app = workspace(temporary(t), { allowDiscovery: true, prepared: [] });
+  t.after(app.close);
+  const brief = ['Go to Exhibits using the header navigation', 'Activate Calendar Dialog under Widgets in the side navigation',
+    'Pick Compact under the Layout heading', 'Activate Preview Dialog', 'Activate Proceed',
+    'Stop when the dialog closes', 'Never submit'].join('\n');
+  const { token } = await app('explorepreview', { url: start, brief });
+  assert.deepEqual(net.lookups, []);
+  const visit = await app('exploreallow', { token });
+  assert.equal(visit.status, 'complete', JSON.stringify(visit));
+  assert.deepEqual(visit.confirmed.map(s => s.check), ['destination', 'destination', 'selected', 'dialog', 'dismiss']);
+  await assert.rejects(app('exploreallow', { token }));
+  assert.deepEqual(net.requests, ['/', '/parent.js', '/article', '/calendar']);
+  const saved = await app('approve', { token: visit.approve });
+  let id;
+  for (const width of [1280, 800]) {
+    const preview = await app('export', saved);
+    id ??= preview.sha256;
+    assert.equal(preview.sha256, id);
+    const { cwd, contents } = await extract(t, app, preview);
+    assert.doesNotMatch(contents.toString(), /nested\.json|previous-guest|prior guest|A11YQUEST_TEST_SECCOMP/);
+    simulateDocuments(cwd, shell, net.article, false, {}, net.scripts);
+    const config = join(cwd, 'playwright.config.mjs');
+    renameSync(config, join(cwd, 'fixture.mjs'));
+    const use = { viewport: options(width).viewport,
+      launchOptions: { executablePath: launch.executablePath, chromiumSandbox: true } };
+    writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
+    const run = replayExtraction(cwd);
+    if (width === 1280) {
+      const result = await run;
+      assert.equal(result.unassisted.outcome, 'completed');
+      assert.equal(result.unassisted.confirmed.length, 5);
+      assert.equal(result.modelCalls, 0);
+    } else {
+      await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
+      const folder = join(cwd, 'runs');
+      const [file] = readdirSync(folder).filter(f => f.endsWith('.json'));
+      const result = JSON.parse(readFileSync(join(folder, file)));
+      assert.equal(result.boundary, 'scriptChanged');
+      assert.equal(result.scriptRule, 'address');
+      assert.equal(result.requests, 2);
+      assert.deepEqual(result.unassisted.confirmed, []);
+    }
+  }
+  assert.equal(readFileSync(launch.executablePath + '.count', 'utf8'), '...');
+});
