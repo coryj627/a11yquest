@@ -8,7 +8,7 @@ import { isAbsolute, join } from 'node:path';
 export const digest = bytes => hash('sha256', bytes);
 const chunk = /^\/_next\/static\/chunks\/[a-zA-Z0-9_-]+\.(?:js|css)$/;
 
-export function inventory(root, { keepChunks = false } = {}) {
+export function inventory(root, { keepChunks = false, includeBlog = false } = {}) {
   assert(isAbsolute(root));
   const directory = path => assert(lstatSync(join(root, path)).isDirectory());
   for (const part of ['server', 'server/app', 'server/app/page', 'static', 'static/chunks']) directory(part);
@@ -27,6 +27,8 @@ export function inventory(root, { keepChunks = false } = {}) {
   assert(/^[a-zA-Z0-9_-]+$/.test(id));
   const document = read('server/app/index.html', 1024 ** 2);
   assert(document.includes(id));
+  const blog = includeBlog && read('server/app/blog.html', 1024 ** 2);
+  if (blog) assert(blog.includes(id));
   const data = read('server/app/page/build-manifest.json', 65536);
   const { rootMainFiles, pagesChunkGroupBootstrapParams } = JSON.parse(data);
   assert(Array.isArray(rootMainFiles) && rootMainFiles.length > 0);
@@ -50,8 +52,24 @@ export function inventory(root, { keepChunks = false } = {}) {
     return path;
   });
   assert.equal(new Set(roots).size, roots.length);
-  const binding = digest(JSON.stringify([id, digest(data), digest(document), [...files]]));
-  return { id, document, roots, files, binding, ...(keepChunks && { chunks }) };
+  const inputs = [id, digest(data), digest(document), [...files]];
+  if (blog) inputs.push(digest(blog));
+  const binding = digest(JSON.stringify(inputs));
+  return { id, document, roots, files, binding, ...(keepChunks && { chunks }), ...(blog && { blog }) };
+}
+
+// Only declared first-party files already in the bounded local inventory.
+export function assetResponses(build, { scripts, styles }) {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const assets = {};
+  for (const path of [...styles, ...scripts]) {
+    const type = (path.endsWith('.js') ? 'text/javascript' : 'text/css') + '; charset=utf-8';
+    const body = decoder.decode(build.chunks.get(path));
+    assert.equal(digest(body), build.files.get(path));
+    assets[path] = { body, headers: { 'content-type': type, 'content-disposition': 'inline' },
+      fields: { 'content-type': [type], 'content-disposition': ['inline'] } };
+  }
+  return assets;
 }
 
 // Only the observed build layout. Do not fetch arbitrary URLs, inspect the
