@@ -47,7 +47,7 @@ The default Docker profile prevented sandbox startup here. With the pinned Playw
 
 ## What would justify another step
 
-The next useful experiment would test **how the host acquires a previously unknown dependency**. Compare an independently supplied inventory with a page that names a new file at runtime. Use two synthetic builds and separate acquisition from rendering. A page request, a successfully computed digest or a visible result alone cannot authorize a host read. Even an allowed GET can disclose information through the chosen address or its timing.
+[The broker evaluation](resource-broker.md) in [#225](https://github.com/coryj627/a11yquest/issues/225) tested **how the host acquires a previously unknown dependency** with two synthetic builds. It separated acquisition from rendering and required independent evidence before requesting scripts. A page request, a successfully computed digest or a visible result alone cannot authorize a host read. Even an allowed GET can disclose information through the chosen address or its timing.
 
 Before considering public use, require evidence for the following conditions.
 
@@ -68,4 +68,4 @@ A11YQUEST_TEST_SECCOMP="$profile" A11YQUEST_VERIFY_INSTALL=1 \
   node --test references/evaluation/isolated-browser.trial.mjs
 ```
 
-Both tests must pass. The downloaded public profile and Docker image are local setup files. The test removes its temporary profiles, archives, browser containers and workspaces.
+All tests must pass. This command now includes the [broker trial](resource-broker.md#reproduce) alongside the original two controls. The downloaded public profile and Docker image are local setup files. The test removes its temporary profiles, archives, browser containers and workspaces.
