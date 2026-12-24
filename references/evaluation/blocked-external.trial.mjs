@@ -12,7 +12,7 @@ import { concurrent, trialGuest } from './guest-trial.mjs';
 import { routerDenial, varyRouter } from './router-denials.mjs';
 import { routerPage, routerPrediction } from './router-page.mjs';
 import { linkKinds, linkModule } from './mixed-navigation.mjs';
-import { publicLinks, registration } from './public-navigation.mjs';
+import { chunkRegistration, publicLinks, registration } from './public-navigation.mjs';
 
 // #247. Only fixture inputs vary. Neither build supplies expected traffic.
 const sample = process.env.A11YQUEST_CONTEXT_BUILD;
@@ -346,7 +346,7 @@ function fixedTrial(insert, edit, pins) {
       "let trialBase = import.meta.url;",
       "/* author */trialBase = new URL('../../../references/ilts-04/package.json', import.meta.url);",
       "const trialParser = process.getBuiltinModule('node:module').createRequire(trialBase);",
-      registration.toString(), publicLinks.toString(),
+      chunkRegistration.toString(), registration.toString(), publicLinks.toString(),
     ].join('\n'));
   }
   if (pins.derive) {

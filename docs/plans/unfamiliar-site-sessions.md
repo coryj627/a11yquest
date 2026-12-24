@@ -293,3 +293,13 @@ A separate fresh interactive guest on [build `9ce667b`](https://github.com/coryj
 This visit stopped on the [script source check](specs/guest-permissions.md#script-addresses-supplied-through-parameters). A verified external caller used `appendChild` with a parameter for the address. The requested script had no matching declaration. The host received the response and withheld it from Chromium. There was no pending sample. This result cannot identify the earlier pending request or tell us whether the requested link would work.
 
 The guest recorded one command, 40 requests, one blocked request and 771 ms of browser work. **Zero of five actions were verified.** No retry, model transfer, approval, save, public replay or human session followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Structured dependency check
+
+[#257](https://github.com/coryj627/a11yquest/issues/257) · [Record comparison](specs/dependency-records.md) · [Previous visit](#script-origin-check)
+
+On [build `2a08d7d`](https://github.com/coryj627/a11yquest/tree/2a08d7d70dfcf6317e1121fa38d1c25a2139d7cd) a fresh signed-out guest preserved the original five instructions and their order. The trial limited dispatch to the first header action. A verified external script used `appendChild` with a parameter for the address. The source check withheld the response from Chromium before the first click. **Zero of five actions were verified.** The guest recorded one command, 40 requests, one blocked request and 884 ms of browser work.
+
+After the guest closed, the original HTML and the response already held by the host supplied the offline comparison. The import records named 30 files, all already present in script tags. The withheld file shared their directory. Its address and its one registered module identifier were both absent from the imports. The result does not identify the earlier pending request or establish whether the link would work.
+
+There was no additional asset request, public retry, model transfer, approval, save, public replay or human session. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

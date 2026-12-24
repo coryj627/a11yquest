@@ -3,29 +3,41 @@
 // the meaning of the code, authorize reads or substitute for a transition.
 import { linkKinds } from './mixed-navigation.mjs';
 
-export function registration(bytes, id, parser) {
-  if (!bytes?.length || bytes.length > 65536 || !Number.isSafeInteger(id) || id < 1) return false;
+// Only the offline dependency comparison also reads an unwrapped push.
+export function chunkRegistration(bytes, parser, allowDirect = false) {
+  if (!bytes?.length || bytes.length > 65536) return;
   const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const { babelParse, types } = parser('playwright/lib/transform/babelBundle');
   const tree = babelParse(source, 'guest.js', true).program;
-  const wrapper = tree.body[0]?.expression;
-  if (tree.body.length !== 1 || !types.isCallExpression(wrapper) || wrapper.arguments.length ||
-      !types.isArrowFunctionExpression(wrapper.callee)) return false;
-  const body = wrapper.callee.body.body;
-  const call = body?.[0]?.expression;
-  if (body?.length !== 1 || !types.isCallExpression(call) || call.arguments.length !== 1 ||
-      source.slice(call.callee.start, call.callee.end) !== '(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push') return false;
-  if (!types.isArrayExpression(call.arguments[0])) return false;
+  if (tree.body.length !== 1) return;
+  let call = tree.body[0]?.expression;
+  if (types.isCallExpression(call) && types.isArrowFunctionExpression(call.callee)) {
+    const body = call.callee.body.body;
+    if (call.arguments.length || body?.length !== 1) return;
+    call = body[0].expression;
+  } else if (!allowDirect) return;
+  if (!types.isCallExpression(call) || call.arguments.length !== 1 ||
+      source.slice(call.callee.start, call.callee.end) !== '(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push') return;
+  if (!types.isArrayExpression(call.arguments[0])) return;
   const { elements: entries } = call.arguments[0];
   if (entries.length % 2 !== 1 || !types.isConditionalExpression(entries[0]) ||
-      source.slice(entries[0].start, entries[0].end) !== '"object"==typeof document?document.currentScript:void 0') return false;
+      source.slice(entries[0].start, entries[0].end) !== '"object"==typeof document?document.currentScript:void 0') return;
   const modules = new Map();
   for (let i = 1; i < entries.length; i += 2) {
     const key = entries[i], factory = entries[i + 1];
     if (!types.isNumericLiteral(key) || !Number.isSafeInteger(key.value) || modules.has(key.value) ||
-        !types.isArrowFunctionExpression(factory)) return false;
+        !types.isArrowFunctionExpression(factory)) return;
+    if (allowDirect && source.slice(key.start, key.end) !== String(key.value)) return;
     modules.set(key.value, factory);
   }
+  return { modules, types };
+}
+
+export function registration(bytes, id, parser) {
+  if (!Number.isSafeInteger(id) || id < 1) return false;
+  const record = chunkRegistration(bytes, parser);
+  if (!record) return false;
+  const { modules, types } = record;
   if (!modules.has(id)) return false;
   const fields = new Set();
   types.traverseFast(modules.get(id), node => {
