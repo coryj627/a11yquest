@@ -1,7 +1,9 @@
 // #235. Embedded only in the disposable header comparison. Playwright owns
 // each route, Chromium holds its empty denial, and the original guard is the
 // only source of bytes. Neither a pause nor the marker can grant a read.
-export async function nativeResponses({ session, current }, counts, signal, stop, receipt, afterStop) {
+export async function nativeResponses({ session, current, stylesheets }, counts, signal, stop, receipt, afterStop) {
+  const types = new Map([['document', 'Document'], ['script', 'Script']]);
+  if (stylesheets) types.set('stylesheet', 'Stylesheet');
   const marker = 'x-trial-response';
   const waiting = new Map();
   const network = new Map();
@@ -40,7 +42,7 @@ export async function nativeResponses({ session, current }, counts, signal, stop
     if (!event.requestId || !event.networkId || pauses.has(event.requestId) ||
         seen.has(event.networkId)) return refuse('identity');
     const doc = current();
-    if ((entry.type === 'Script' && entry.doc !== doc) || !matches(doc, event)) return refuse('observer');
+    if ((entry.type !== 'Document' && entry.doc !== doc) || !matches(doc, event)) return refuse('observer');
     waiting.delete(fields[0].value);
     pauses.add(event.requestId);
     seen.add(event.networkId);
@@ -63,7 +65,7 @@ export async function nativeResponses({ session, current }, counts, signal, stop
   session.on('Network.loadingFailed', ({ requestId }) => {
     if (network.has(requestId)) refuse('loading');
   });
-  await session.send('Fetch.enable', { patterns: ['Document', 'Script'].map(resourceType =>
+  await session.send('Fetch.enable', { patterns: [...types.values()].map(resourceType =>
     ({ resourceType, requestStage: 'Response' })) });
   return {
     confirm(setup = false) {
@@ -83,7 +85,7 @@ export async function nativeResponses({ session, current }, counts, signal, stop
     },
     async hold(route) {
       const request = route.request();
-      const type = { script: 'Script', document: 'Document' }[request.resourceType()];
+      const type = types.get(request.resourceType());
       if (!type || failed || signal.aborted) throw Error('No native response');
       const token = globalThis.crypto.randomUUID();
       const { promise, resolve } = Promise.withResolvers();
