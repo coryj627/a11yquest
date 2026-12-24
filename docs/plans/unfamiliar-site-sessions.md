@@ -283,3 +283,13 @@ The [loader checks](../../web/script-media.test.mjs) and [dialog replay checks](
 On [build `4600aa6`](https://github.com/coryj627/a11yquest/tree/4600aa6f9cd3b27be72f2aad61dacef9cb34e797) the operator preserved all five instructions and their order in one fresh guest, limiting the comparison to the initial page and first header action. Chromium exposed one visible link with the requested accessible name in the requested navigation. The guard stopped before clicking because one script was still connecting at confirmation. **Zero of five actions were verified.** This observation cannot identify the script as the one from the earlier visit.
 
 No public retry, model transfer, save, ZIP or human session occurred. A separate synthetic ZIP checked the header action and destination independently. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open until the full original task can be tried with the keyboard and VoiceOver.
+
+### Script origin check
+
+[#255](https://github.com/coryj627/a11yquest/issues/255) · [Early evidence and independent controls](specs/pending-origin.md) · [Earlier pending connection](#initial-header-evidence)
+
+A separate fresh interactive guest on [build `9ce667b`](https://github.com/coryj627/a11yquest/tree/9ce667bf7c661b55742cf4470fae651c6a16b89f) kept the same five instructions and their order. The comparison was limited to the initial page and the first header action. The observer would sample a pending request only at the existing confirmation cutoff.
+
+This visit stopped on the [script source check](specs/guest-permissions.md#script-addresses-supplied-through-parameters). A verified external caller used `appendChild` with a parameter for the address. The requested script had no matching declaration. The host received the response and withheld it from Chromium. There was no pending sample. This result cannot identify the earlier pending request or tell us whether the requested link would work.
+
+The guest recorded one command, 40 requests, one blocked request and 771 ms of browser work. **Zero of five actions were verified.** No retry, model transfer, approval, save, public replay or human session followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
