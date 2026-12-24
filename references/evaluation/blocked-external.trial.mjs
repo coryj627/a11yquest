@@ -1,0 +1,474 @@
+// #241. Two fixed routes of a trusted local Next build, never a live site.
+import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
+import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
+import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
+import { assetResponses, declarations, digest, inventory, predict } from './deployed-assets.mjs';
+import { concurrent, trialGuest } from './guest-trial.mjs';
+
+const output = process.env.A11YQUEST_BLOCKED_BUILD;
+const heading = 'All blog posts';
+const brief = 'Go to Blog using the header navigation\nStop when the main heading reads “' + heading + '”';
+
+async function fixture() {
+  const build = inventory(output, { keepChunks: true, includeBlog: true });
+  const parser = await chromium.launch();
+  try {
+    const page = await parser.newPage({ offline: true, javaScriptEnabled: false,
+      acceptDownloads: false, serviceWorkers: 'block' });
+    await page.context().route('**/*', route => route.abort());
+    const files = {}, pages = [], locks = [];
+    let hint;
+    for (const [path, bytes] of [['/', build.document], ['/blog', build.blog]]) {
+      const body = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      assert.ok(bytes.equals(Buffer.from(body)));
+      const { scripts, styles, preloads } = predict(build, await declarations(page, bytes));
+      const outside = preloads.filter(p => new URL(p, start).origin !== new URL(start).origin);
+      assert.equal(outside.length, 1);
+      hint ??= outside[0];
+      assert.equal(outside[0], hint);
+      const assets = assetResponses(build, { scripts, styles });
+      Object.assign(files, assets);
+      const url = new URL(path, start).href;
+      const links = await page.evaluate(({ body, url }) => {
+        const template = document.createElement('template');
+        template.innerHTML = body;
+        return [...template.content.querySelectorAll('a[href^="/"]')].map(el => new URL(el.getAttribute('href'), url).href);
+      }, { body, url });
+      locks.push({ url, links: links.map(digest), files: {
+        [digest(url)]: { kind: 'document', hash: digest(bytes) },
+        ...Object.fromEntries(Object.keys(assets).map(name => [digest(new URL(name, start).href),
+          { kind: name.endsWith('.js') ? 'script' : 'stylesheet', hash: build.files.get(name) }])),
+      } });
+      pages.push({ path, body });
+    }
+    const header = await page.evaluate(html => {
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      return template.content.querySelector('header').outerHTML;
+    }, pages[0].body);
+    const [, blog] = pages;
+    const assets = Object.keys(files);
+    assert.equal(assets.length, 8);
+    assert.equal(Object.keys(locks[1].files).length, 8);
+    const control = { ...files, '/blog': { body: '<h1>' + heading + '</h1>' } };
+    const reduced = '<!doctype html><meta charset=utf-8>' + assets.map(path => path.endsWith('.css')
+      ? '<link rel="stylesheet" href="' + path + '">' : '<script async src="' + path + '"></script>').join('') + header;
+    const pins = { hint: digest(hint), pages: locks };
+    return { binding: build.binding, hint, pins, pages, reduced, control, full: { ...files, '/blog': { body: blog.body } } };
+  } finally { await parser.close(); }
+}
+
+// A second, fixed-input measurement. Only the test process can supply its
+// sealed fixture. No origin, deployment or page message can opt a guest in.
+async function observeBlocked(page, session, counts, pins, outside, stopped) {
+  const fixture = {};
+  const { default: https } = await import('node:https');
+  const { default: dns } = await import('node:dns/promises');
+  if (!https.request.mock || !dns.lookup.mock || !process.emit('trial-offline', fixture) ||
+      hash('sha256', fixture.hint) !== pins.hint) throw new Error();
+  await fixture.prepare?.(page, session);
+  const state = await page.context().storageState();
+  if (state.cookies.length || state.origins.length) throw new Error();
+  const probe = counts.probe = { denied: 0, failed: 0, network: 0, errors: 0, clicks: 0, background: 0, actionFetch: 0 };
+  const nonce = randomUUID();
+  const failed = new Set(), pending = new Set(), seen = new Set(), ids = new Set();
+  const stop = reason => {
+    probe.stop ??= reason;
+    outside('unverified');
+  };
+  let current = -1, loader, frame;
+  // This viewport produced five home prefetches, one transition fetch,
+  // then seven destination prefetches. A timer can only fail a measurement.
+  const expected = [5, 13];
+  const ready = expected.map(() => Promise.withResolvers());
+  function complete() {
+    const n = current + 1;
+    return n > 0 && probe.background === expected[current] && !pending.size && !failed.size &&
+      probe.denied === n && probe.network === n && probe.failed === n && probe.errors === n &&
+      probe.clicks === current && probe.actionFetch === current;
+  }
+  function checkProgress() {
+    if (complete()) ready[current].resolve();
+  }
+  session.on('Network.requestWillBeSent', event => {
+    if (event.type === 'Document') {
+      loader = event.loaderId;
+      frame = event.frameId;
+    }
+    if (event.request.url !== fixture.hint) return;
+    if (!loader || !frame || loader !== event.loaderId || frame !== event.frameId) return stop('document');
+    if (event.type !== 'Script' || !event.request.isLinkPreload || event.initiator.type !== 'parser' ||
+        event.documentURL !== pins.pages[current]?.url || event.request.method !== 'GET' ||
+        event.redirectResponse || !event.requestId || pending.size || ids.has(event.requestId)) return stop('preload');
+    ids.add(event.requestId);
+    pending.add(event.requestId);
+  });
+  session.on('Network.loadingFailed', event => {
+    if (!pending.delete(event.requestId)) return;
+    if (event.type !== 'Script' || !event.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) return stop('failure');
+    probe.network++;
+    checkProgress();
+  });
+  session.on('Network.responseReceived', event => {
+    if (event.response.url === fixture.hint) stop('external response');
+  });
+  page.on('console', message => {
+    if (message.text() === nonce + ' error') {
+      if (++probe.errors !== current + 1 || probe.denied !== probe.errors) stop('element');
+      checkProgress();
+    }
+    if (message.text() === nonce + ' click') {
+      if (++probe.clicks !== 1 || current !== 0) stop('click');
+    }
+  });
+  return {
+    init: { nonce, hint: fixture.hint },
+    async settle() {
+      stopped.throwIfAborted();
+      const entry = ready[current];
+      const cancel = () => entry.reject(new Error());
+      const until = performance.now() + 1000;
+      const timer = setTimeout(() => { stop('deadline'); cancel(); }, 1000);
+      stopped.addEventListener('abort', cancel, { once: true });
+      try {
+        await entry.promise;
+        if (performance.now() >= until) stop('deadline');
+        const name = current === 0 ? 'homeSet' : 'fetchSet';
+        probe[name] = hash('sha256', JSON.stringify([...seen].sort()));
+        if (pins.reviewed && pins.reviewed[name] !== probe[name]) stop('denials changed');
+        stopped.throwIfAborted();
+      } finally {
+        clearTimeout(timer);
+        stopped.removeEventListener('abort', cancel);
+      }
+    },
+    allowed(kind, url) {
+      const target = pins.pages[kind === 'document' ? current + 1 : current];
+      return target?.files[hash('sha256', url)]?.kind === kind;
+    },
+    file(kind, url, body) {
+      if (kind === 'document') current++;
+      const item = pins.pages[current]?.files[hash('sha256', url)];
+      if (!item || item.kind !== kind || item.hash !== hash('sha256', body) ||
+          (kind === 'document' && (pins.pages[current].url !== url || probe.clicks !== current))) {
+        stop('file');
+        throw new Error();
+      }
+    },
+    async deny(route, url) {
+      const request = route.request();
+      if (request.isNavigationRequest() || request.postDataBuffer() || request.headers().authorization ||
+          request.url().length > 2048 || !pins.pages[current]) return stop('request');
+      if (request.resourceType() === 'script') {
+        if (url.href !== fixture.hint || ++probe.denied !== current + 1) return stop('extra script');
+      } else {
+        // Only offline Next router GETs can be observed here. Every one is
+        // aborted before DNS, including the one caused by the actual click.
+        const headers = request.headers();
+        const prefetch = headers['next-router-prefetch'] === '1';
+        const key = hash('sha256', JSON.stringify([current, prefetch, url.href]));
+        if (url.origin !== new URL(pins.pages[current].url).origin || headers.rsc !== '1' ||
+            url.href !== url.origin + url.pathname + url.search || unsafeGuestAction(url.pathname) ||
+            !/^\?_rsc=[a-zA-Z0-9_-]{16}$/.test(url.search) || seen.has(key) ||
+            !pins.pages[current].links.includes(hash('sha256', url.origin + url.pathname))) return stop('fetch');
+        if (prefetch) {
+          if (probe.background >= expected[current]) return stop('extra fetch');
+        } else if (headers['next-router-prefetch'] !== undefined || current || probe.clicks !== 1 ||
+            url.pathname !== '/blog' || ++probe.actionFetch !== 1) return stop('transition');
+        seen.add(key);
+        probe.background++;
+      }
+      failed.add(request);
+      await route.abort('blockedbyclient');
+    },
+    failure(request) {
+      if (!failed.delete(request)) return false;
+      if (!request.failure()?.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) stop('denial');
+      if (request.resourceType() === 'script') probe.failed++;
+      checkProgress();
+      return true;
+    },
+    confirm() {
+      if (!complete()) stop('incomplete');
+    },
+  };
+}
+
+function fixedTrial(insert, edit, pins) {
+  concurrent(insert);
+  // Keep every first-party delivery behind the same native identity check.
+  // The foreign address never gets a response or a host read.
+  insert('interactive', "    ({ resourceType, requestStage: 'Response' })) });",
+    "    ({ resourceType, requestStage: 'Response', urlPattern: '" + start + "*' })) });", '');
+  insert('interactive', 'export async function protectInteractive', observeBlocked.toString());
+  insert('interactive', '/* author */  auditSession = await observePolicy(page, evidence);', '', '');
+  insert('interactive', '  const initiators = await observeScriptRequests(auditSession);', '', '');
+  insert('interactive', '  await context.addInitScript(key => {', [
+    '/* author */  auditSession = await observePolicy(page, evidence);',
+    '  const initiators = await observeScriptRequests(auditSession);',
+    '  const lab = await observeBlocked(page, initiators.native.session, counts, ' + JSON.stringify(pins) + ', outside, stopped);',
+  ].join('\n'), '');
+  insert('interactive', '/* denial */    const warn = console.warn.bind(console);', [
+    '  await context.addInitScript(({ key, nonce, hint }) => {',
+    '    const notice = console.warn.bind(console);',
+    '    const source = Function.call.bind(Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src").get);',
+    '    addEventListener("unhandledrejection", () => notice("a11yQuest:scope-stop"), true);',
+    '    addEventListener("click", event => {',
+    '      if (event.isTrusted && event.target.closest("header nav a")?.getAttribute("href") === "/blog") notice(nonce, "click");',
+    '      else notice("a11yQuest:scope-stop");',
+    '    }, true);',
+  ].join('\n'));
+  insert('interactive', "/* scripts */    addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) block(); }, true);", [
+    '    addEventListener("error", event => {',
+    '      if (!(event.target instanceof HTMLScriptElement)) return;',
+    '      if (event.isTrusted && source(event.target) === hint) notice(nonce, "error");',
+    '      else block();',
+    '    }, true);',
+  ].join('\n'), '');
+  insert('interactive', '  }, refusalKey);', '  }, { key: typeof refusalKey === "string" ? refusalKey : "", ...lab.init });', '');
+  insert('interactive', "  page.on('requestfailed', request => { if (request.resourceType() === 'script') outside('scriptError', 'script'); });",
+    "  page.on('requestfailed', request => { if (!lab.failure(request) && request.resourceType() === 'script') outside('scriptError', 'script'); });", '');
+  insert('interactive', "      requireScope(parsed?.origin === origin, 'origin', resource);", [
+    '      if (kind === "fetch" || (kind === "script" && parsed?.origin !== origin)) {',
+    '        requireScope(++attempts <= 64, "limit", kind);',
+    '        return await lab.deny(route, parsed);',
+    '      }',
+  ].join('\n'));
+  insert('interactive', "    requireScope(++attempts <= 64, 'limit', kind);",
+    "    requireScope(lab.allowed(kind, url.href), 'unverified', kind);");
+  insert('interactive', '      initiators.delivering(target.href, response.body);', '      lab.file(kind, target.href, response.body);');
+  insert('interactive', '      ids.confirm();', '      lab.confirm();');
+  insert('interactive', '    async begin() {', '    settle: lab.settle,');
+  edit('web/discovery.mjs', '    if (interactive) await guard.background.ready();', '    await guard.settle();');
+  edit('web/interaction.mjs', "  transition.stage = 'effect';", '  await guard.settle();');
+  edit('skills/a11yquest-playwright/assets/journey.spec.mjs.in',
+    '      await check();', '      await guard.settle();');
+}
+
+function standard(insert, hint) {
+  concurrent(insert);
+  insert('interactive', "      requireScope(parsed?.origin === origin, 'origin', resource);", [
+    '      if (kind === "script" && hash("sha256", request.url()) === "' + digest(hint) + '") {',
+    '        counts.abortAttempts = (counts.abortAttempts ?? 0) + 1;',
+    '        return await route.abort("blockedbyclient");',
+    '      }',
+  ].join('\n'));
+}
+
+function summary(t, label, result) {
+  t.diagnostic(label + ' ' + JSON.stringify({
+    outcome: result.status ?? result.unassisted.outcome, boundary: result.boundary, rule: result.operationRule,
+    reason: result.reason ?? result.unassisted?.reason, stop: result.idStop, attempts: result.abortAttempts,
+    reads: result.requests, reports: result.idResponses, scripts: result.inlineScripts, sheets: result.inlineStyles,
+    confirmed: (result.confirmed ?? result.unassisted?.confirmed)?.length, ms: result.browserMs ?? result.elapsedMs,
+    blocked: result.blockedRequests, probe: result.probe && { ...result.probe, homeSet: undefined, fetchSet: undefined },
+  }));
+}
+
+async function explore(t, app, site, label, home = site.pages[0].body, files = site.full) {
+  assert.equal(inventory(output, { includeBlog: true }).binding, site.binding);
+  const net = transport(t.mock);
+  Object.assign(net, { body: home, scripts: files });
+  if (site.diagnostic) process.once('trial-offline', fixture => { fixture.hint = site.hint; });
+  const preview = await app('explorepreview', { url: start, brief });
+  assert.equal(net.lookups.length, 0);
+  const result = await app('exploreallow', { token: preview.token });
+  summary(t, label, result);
+  await assert.rejects(app('exploreallow', { token: preview.token }));
+  assert.ok(net.connections.every(c => c.servername === new URL(start).hostname));
+  return result;
+}
+
+async function replay(t, app, saved, site, label, home = site.pages[0].body, files = site.full, fault) {
+  const { cwd, contents } = await extract(t, app, await app('export', saved));
+  assert.ok(!contents.includes(site.hint) && site.pages.every(p => !contents.includes(p.body)));
+  for (const asset of Object.values(site.full)) assert.ok(!contents.includes(asset.body));
+  if (site.pins.reviewed) {
+    for (const key of Object.values(site.pins.reviewed)) assert.ok(contents.includes(key));
+  }
+  assert.equal(inventory(output, { includeBlog: true }).binding, site.binding);
+  simulateDocuments(cwd, home, '', false, {}, files);
+  if (site.diagnostic) appendFileSync(join(cwd, 'playwright.config.mjs'),
+    '\nprocess.once("trial-offline", fixture => { fixture.hint = ' + JSON.stringify(site.hint) + '; });\n');
+  if (fault) appendFileSync(join(cwd, 'playwright.config.mjs'),
+    '\nprocess.once("trial-offline", fixture => { fixture.prepare = (page, session) => (' + interference.toString() + ')(page, session, ' + JSON.stringify(fault) + '); });\n');
+  let result;
+  try { result = await replayExtraction(cwd); }
+  catch (error) {
+    if (error.code !== 1 || !/^indeterminate /.test(error.stdout)) throw error;
+    result = replayResult(cwd);
+  }
+  summary(t, label, result);
+  return result;
+}
+
+// Negative controls run only in the Playwright test worker. They never
+// modify the extracted script or grant, add a route or provide a response.
+function interference(page, session, mode) {
+  if (mode === 'missing failure') {
+    const emit = session.emit.bind(session);
+    session.emit = (name, ...args) => name === 'Network.loadingFailed' && args[0].type === 'Script'
+      ? false : emit(name, ...args);
+    return;
+  }
+  const scripts = {
+    'wrong heading': () => {
+      if (location.pathname !== '/blog') return;
+      addEventListener('DOMContentLoaded', () => document.querySelector('h1').setAttribute('aria-label', 'Elsewhere'));
+    },
+    'other destination': () => addEventListener('click', event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      location.assign('/other');
+    }, true),
+    'inactive link': () => addEventListener('click', event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true),
+    'extra script': () => addEventListener('DOMContentLoaded', () => {
+      const extra = document.createElement('script');
+      extra.src = 'https://other.invalid/other.js';
+      document.head.appendChild(extra);
+    }),
+    'unrelated error': () => addEventListener('DOMContentLoaded', () => {
+      throw Error('Unrelated failure');
+    }),
+  };
+  return page.addInitScript(scripts[mode]);
+}
+
+function verified(result, reviewed) {
+  if (result.unassisted) {
+    assert.equal(result.unassisted.outcome, 'completed');
+    assert.equal(result.unassisted.confirmed.length, 1);
+    assert.equal(result.commandCount, 2);
+  } else {
+    assert.equal(result.status, 'complete');
+    assert.equal(result.confirmed.length, 1);
+    const [step] = result.confirmed;
+    assert.equal(step.navigation.area, 'header');
+    assert.equal(step.control.name, 'Blog');
+    assert.equal(step.input, 'click');
+    assert.equal(step.url, start + 'blog');
+    assert.equal(step.shows.name, heading);
+  }
+  assert.equal(result.blockedRequests, 0);
+  assert.equal(result.requests, 17);
+  assert.equal(result.idPauses, 17);
+  assert.equal(result.idResponses, 17);
+  assert.equal(result.inlineScripts, 13);
+  assert.equal(result.inlineStyles, 2);
+  assert.deepEqual(result.probe, { denied: 2, failed: 2, network: 2, errors: 2,
+    clicks: 1, background: 13, actionFetch: 1, ...reviewed });
+}
+
+const series = process.env.A11YQUEST_BLOCKED_SERIES === '1';
+test('the real script failure remains a stop in the guest and extracted control ZIP', { skip: !output || series }, async t => {
+  const site = await fixture();
+  const create = await trialGuest(t, insert => standard(insert, site.hint));
+  await t.test('full page', async t => {
+    const visit = await explore(t, create(t), site, 'ordinary');
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.approve, undefined);
+    assert.deepEqual(visit.confirmed, []);
+    assert.equal(visit.abortAttempts, 1);
+  });
+  const app = create(t);
+  const control = await explore(t, app, site, 'reduced', site.reduced, site.control);
+  assert.equal(control.status, 'complete');
+  const saved = await app('approve', { token: control.approve });
+  const ok = await replay(t, app, saved, site, 'reduced ZIP', site.reduced, site.control);
+  assert.equal(ok.unassisted.outcome, 'completed');
+  const stop = await replay(t, app, saved, site, 'ordinary ZIP');
+  assert.equal(stop.unassisted.outcome, 'indeterminate');
+  assert.deepEqual(stop.unassisted.confirmed, []);
+  assert.equal(stop.abortAttempts, 1);
+});
+
+test('a separate frozen two-page measurement verifies the full header action offline', { skip: !output, timeout: 120000 }, async t => {
+  const site = { ...await fixture(), diagnostic: true };
+  // Freeze the denied address sets from an independent, unsaved observation
+  // before creating the diagnostic guest and its fingerprinted ZIP.
+  await t.test('calibrate', async t => {
+    const measure = await trialGuest(t, (insert, edit) => fixedTrial(insert, edit, site.pins));
+    const visit = await explore(t, measure(t), site, 'measure');
+    assert.equal(visit.status, 'complete');
+    const { homeSet, fetchSet } = visit.probe;
+    assert.ok(homeSet && fetchSet);
+    site.pins.reviewed = { homeSet, fetchSet };
+    verified(visit, site.pins.reviewed);
+  });
+  assert.ok(site.pins.reviewed);
+  const create = await trialGuest(t, (insert, edit) => fixedTrial(insert, edit, site.pins));
+  if (series) {
+    for (let i = 0; i < 10; i++) await t.test('pair ' + i, async t => {
+      const app = create(t);
+      const visit = await explore(t, app, site, 'full');
+      verified(visit, site.pins.reviewed);
+      const saved = await app('approve', { token: visit.approve });
+      verified(await replay(t, app, saved, site, 'full ZIP'), site.pins.reviewed);
+    });
+    return;
+  }
+  const app = create(t);
+  const result = await explore(t, app, site, 'full');
+  verified(result, site.pins.reviewed);
+  const saved = await app('approve', { token: result.approve });
+  verified(await replay(t, app, saved, site, 'full ZIP'), site.pins.reviewed);
+  await t.test('no trial fixture', async t => {
+    const run = await replay(t, app, saved, { ...site, diagnostic: false }, 'no fixture');
+    assert.equal(run.unassisted.outcome, 'indeterminate');
+    assert.deepEqual(run.unassisted.confirmed, []);
+    assert.equal(run.requests, 0);
+  });
+  await t.test('unexpected prefetch set', async t => {
+    const pins = structuredClone(site.pins);
+    pins.reviewed.homeSet = '0'.repeat(64);
+    const altered = await trialGuest(t, (insert, edit) => fixedTrial(insert, edit, pins));
+    const visit = await explore(t, altered(t), site, 'changed set');
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.approve, undefined);
+    assert.equal(visit.probe.stop, 'denials changed');
+    assert.equal(visit.probe.clicks, 0);
+  });
+  for (const name of ['missing failure', 'extra script', 'unrelated error', 'inactive link', 'other destination', 'wrong heading']) {
+    await t.test(name, async t => {
+      const run = await replay(t, app, saved, site, name, undefined, undefined, name);
+      assert.equal(run.unassisted.outcome, 'indeterminate');
+      assert.deepEqual(run.unassisted.confirmed, []);
+      if (name === 'missing failure') assert.equal(run.probe.stop, 'deadline');
+      if (name === 'extra script') assert.equal(run.probe.stop, 'extra script');
+      if (name === 'unrelated error') assert.equal(run.boundary, 'scriptError');
+      if (name === 'wrong heading') {
+        assert.equal(run.unassisted.reason, 'outcome');
+        assert.equal(run.probe.clicks, 1);
+        assert.equal(run.idResponses, 17);
+      } else if (name === 'inactive link' || name === 'other destination') {
+        // The injected listener may run before or after the click observer.
+        assert.equal(run.requests, 9);
+        assert.equal(run.probe.actionFetch, 0);
+        if (name === 'other destination') assert.equal(run.boundary, 'navigation');
+        else assert.equal(run.unassisted.reason, 'outcome');
+      } else assert.equal(run.probe.clicks, 0);
+    });
+  }
+  for (const path of [site.pages[0].path, '/blog', Object.keys(site.full).find(p => p.endsWith('.js'))]) {
+    const label = path.endsWith('.js') ? 'script' : path === '/' ? 'home' : 'destination';
+    await t.test('changed ' + label, async t => {
+      const files = structuredClone(site.full);
+      let home = site.pages[0].body;
+      if (path === '/') home += ' ';
+      else files[path].body += ' ';
+      const changed = await replay(t, app, saved, site, 'changed', home, files);
+      assert.equal(changed.unassisted.outcome, 'indeterminate');
+      assert.deepEqual(changed.unassisted.confirmed, []);
+      if (label === 'script') assert.equal(changed.boundary, 'scriptChanged');
+      else assert.equal(changed.probe.stop, 'file');
+      assert.equal(changed.probe.clicks, path === '/blog' ? 1 : 0);
+    });
+  }
+});

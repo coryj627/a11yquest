@@ -48,3 +48,31 @@ export function nativeDelivery(insert, { stylesheets = false, timing = false, ex
     '      const wait = ids.confirm(setup);\n      if (wait) return wait.then(() => this.confirm());' :
     '      ids.confirm();');
 }
+
+// Keep the original checks and immediate cutoff. Include CSS in this copy
+// of the native observer and retain it in ZIPs even without a direct import.
+export function concurrent(insert) {
+  nativeDelivery(insert, { stylesheets: true });
+  insert('script-initiator', "    if (type !== 'Document' && type !== 'Script') return;",
+    "    if (!['Document', 'Script', 'Stylesheet'].includes(type)) return;", '');
+  insert('script-initiator', "    if (!same(event) || !['Document', 'Script'].includes(event.type)) return;",
+    "    if (!same(event) || !['Document', 'Script', 'Stylesheet'].includes(event.type)) return;", '');
+  insert('script-initiator', '    if (!doc || !scriptId || !doc.requests.get(url)?.received ||',
+    "    if (doc?.requests.get(url)?.type === 'Stylesheet') return;");
+  insert('interactive', "/* dependency */      if (kind === 'document' || kind === 'script') initiators?.delivering(target.href, response.body);",
+    '      initiators.delivering(target.href, response.body);', '');
+  insert('interactive', '        record.sent = true;',
+    '        session.emit("trial-delivery", event.resourceType, event.request.url);');
+  for (const line of ['  const initiators = await observeScriptRequests(auditSession);',
+    "  page.once('close', () => initiators?.clear());", '      initiators?.clear();']) {
+    insert('interactive', '/* dependency */' + line, line, '');
+  }
+  insert('generate', '      if (dependencies) {\n        // A fresh observer', [
+    '      if (!dependencies) {',
+    "        guard = guard.replace('observeScriptRequests(auditSession)', 'observeScriptRequests(await context.newCDPSession(page))');",
+    "        if (!recovery) guard = embed('script-initiator.mjs') + '\\n' + guard;",
+    '      }',
+  ].join('\n'));
+  insert('interactive', "  await context.route('**/*', async route => {",
+    "  process.emit('trial-assets', initiators.native.session, counts);");
+}

@@ -7,40 +7,12 @@ import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
-import { declarations, digest, inventory, predict } from './deployed-assets.mjs';
-import { nativeDelivery, trialGuest } from './guest-trial.mjs';
+import { assetResponses, declarations, digest, inventory, predict } from './deployed-assets.mjs';
+import { concurrent, trialGuest } from './guest-trial.mjs';
 
 const output = process.env.A11YQUEST_CONCURRENT_BUILD;
 const destination = '<h1>Blog</h1>';
 const brief = 'Go to Blog using the header navigation';
-
-// Keep the original checks and immediate cutoff. Include CSS in this copy
-// of the native observer and retain it in ZIPs even without a direct import.
-function concurrent(insert) {
-  nativeDelivery(insert, { stylesheets: true });
-  insert('script-initiator', "    if (type !== 'Document' && type !== 'Script') return;",
-    "    if (!['Document', 'Script', 'Stylesheet'].includes(type)) return;", '');
-  insert('script-initiator', "    if (!same(event) || !['Document', 'Script'].includes(event.type)) return;",
-    "    if (!same(event) || !['Document', 'Script', 'Stylesheet'].includes(event.type)) return;", '');
-  insert('script-initiator', '    if (!doc || !scriptId || !doc.requests.get(url)?.received ||',
-    "    if (doc?.requests.get(url)?.type === 'Stylesheet') return;");
-  insert('interactive', "/* dependency */      if (kind === 'document' || kind === 'script') initiators?.delivering(target.href, response.body);",
-    '      initiators.delivering(target.href, response.body);', '');
-  insert('interactive', '        record.sent = true;',
-    '        session.emit("trial-delivery", event.resourceType, event.request.url);');
-  for (const line of ['  const initiators = await observeScriptRequests(auditSession);',
-    "  page.once('close', () => initiators?.clear());", '      initiators?.clear();']) {
-    insert('interactive', '/* dependency */' + line, line, '');
-  }
-  insert('generate', '      if (dependencies) {\n        // A fresh observer', [
-    '      if (!dependencies) {',
-    "        guard = guard.replace('observeScriptRequests(auditSession)', 'observeScriptRequests(await context.newCDPSession(page))');",
-    "        if (!recovery) guard = embed('script-initiator.mjs') + '\\n' + guard;",
-    '      }',
-  ].join('\n'));
-  insert('interactive', "  await context.route('**/*', async route => {",
-    "  process.emit('trial-assets', initiators.native.session, counts);");
-}
 
 async function fixture() {
   const build = inventory(output, { keepChunks: true });
@@ -61,14 +33,7 @@ async function fixture() {
       template.innerHTML = html;
       return template.content.querySelector('header').outerHTML;
     }, original);
-    const assets = {};
-    for (const path of [...styles, ...scripts]) {
-      const type = (path.endsWith('.js') ? 'text/javascript' : 'text/css') + '; charset=utf-8';
-      const body = decoder.decode(build.chunks.get(path));
-      assert.equal(digest(body), build.files.get(path));
-      assets[path] = { body, headers: { 'content-type': type, 'content-disposition': 'inline' },
-        fields: { 'content-type': [type], 'content-disposition': ['inline'] } };
-    }
+    const assets = assetResponses(build, { scripts, styles });
     const tags = [...styles.map(path => '<link rel="stylesheet" href="' + path + '">'),
       ...scripts.map(path => '<script async src="' + path + '"></script>')];
     const isolation = '<script>if(localStorage.length||sessionStorage.length||document.cookie)throw Error();' +
