@@ -275,3 +275,11 @@ In a separate isolated comparison, the same wording and synthetic controls produ
 | Replay the approved ZIP against the changed parent using insertion | Replay detected changed script bytes and stopped before action one. |
 
 The [loader checks](../../web/script-media.test.mjs) and [dialog replay checks](../../web/interactive.test.mjs) used isolated fixtures. No public completion or human session follows from those results. [#220](https://github.com/coryj627/a11yquest/issues/220) proposes testing whether the browser can identify the element and argument before delivery. Keep the keyboard and VoiceOver check open under [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56).
+
+### Initial header evidence
+
+[#253](https://github.com/coryj627/a11yquest/issues/253) · [Evaluation](specs/header-evidence.md) · [Milestone 6 plan](unfamiliar-site-authoring.md#delivery-order)
+
+On [build `4600aa6`](https://github.com/coryj627/a11yquest/tree/4600aa6f9cd3b27be72f2aad61dacef9cb34e797) the operator preserved all five instructions and their order in one fresh guest, limiting the comparison to the initial page and first header action. Chromium exposed one visible link with the requested accessible name in the requested navigation. The guard stopped before clicking because one script was still connecting at confirmation. **Zero of five actions were verified.** This observation cannot identify the script as the one from the earlier visit.
+
+No public retry, model transfer, save, ZIP or human session occurred. A separate synthetic ZIP checked the header action and destination independently. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open until the full original task can be tried with the keyboard and VoiceOver.
