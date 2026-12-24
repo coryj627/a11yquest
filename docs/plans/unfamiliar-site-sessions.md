@@ -303,3 +303,13 @@ On [build `2a08d7d`](https://github.com/coryj627/a11yquest/tree/2a08d7d70dfcf631
 After the guest closed, the original HTML and the response already held by the host supplied the offline comparison. The import records named 30 files, all already present in script tags. The withheld file shared their directory. Its address and its one registered module identifier were both absent from the imports. The result does not identify the earlier pending request or establish whether the link would work.
 
 There was no additional asset request, public retry, model transfer, approval, save, public replay or human session. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Verified script mappings
+
+[#259](https://github.com/coryj627/a11yquest/issues/259) · [Mapping comparison](specs/module-mappings.md) · [Earlier HTML comparison](#structured-dependency-check)
+
+On [build `f07762c`](https://github.com/coryj627/a11yquest/tree/f07762c4525282a51e0584b4d609d67fa42c58bd) one fresh signed-out guest preserved all five instructions in order. The test limited dispatch to the first header action. The source check withheld a script requested by an external loader through a parameter. The browser never received that response. The guest recorded one command, 40 requests, one blocked request and 653 ms of browser work. **Zero of five actions were verified.**
+
+After the visit, three scripts already received by Chromium connected the requesting module to a single file and the identifier registered in the withheld response. The comparison used the browser's call positions and the bytes from this visit alone. It cannot establish that the loader used its argument, that the module would run, or that this was the file pending on an earlier visit.
+
+No new discovery requests, retries, model transfers, saves, public replays or human trials followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
