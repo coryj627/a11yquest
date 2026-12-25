@@ -125,36 +125,54 @@ export function requestMapping(sample, prediction) {
   return { stage, mapped: stage === 'mapped' };
 }
 
-function inspectMapping({ url, target, seen, frames, count, child } = {}, prediction, checkFile) {
+function inspectMapping({ url, target, seen, frames, count, child } = {}, prediction, checkFile, detail) {
   const report = { stage: 'stack', linked: false };
+  // Only the post-visit observer asks which requirement failed. Keep
+  // requestMapping and mappingReport independent of these labels.
+  function stackCheck(ok, rule) {
+    if (!ok && detail) detail.rule = rule;
+    requireEvidence(ok);
+  }
   try {
     const origin = publicAddress(url).origin;
-    requireEvidence(publicAddress(target).origin === origin && count === frames.length &&
-      count >= 6 && count <= 32 && seen.length <= 256);
+    stackCheck(publicAddress(target).origin === origin && count === frames.length &&
+      count >= 6 && count <= 32 && seen.length <= 256, 'bounds');
     // Start at the actual insertion. Expect consecutive loader frames,
     // two mapping frames, the loader bridge and the requesting module.
     const split = frames.findIndex(f => f.scriptId !== frames[0].scriptId);
-    requireEvidence(split >= 2 && split + 3 < count && frames[split].scriptId === frames[split + 1].scriptId &&
-      frames[0].scriptId === frames[split + 2].scriptId);
+    stackCheck(split >= 2, 'loaderFrames');
+    stackCheck(split + 3 < count, 'remainingFrames');
+    stackCheck(frames[split].scriptId === frames[split + 1].scriptId, 'tableFrames');
+    stackCheck(frames[0].scriptId === frames[split + 2].scriptId, 'loaderReturn');
     const selected = frames.slice(0, split + 4).map((f, index) => {
-      const script = only(seen.filter(s => s.id === f.scriptId || s.url === f.url));
-      requireEvidence(script && script.id === f.scriptId && script.url === f.url && script.url !== target &&
-        publicAddress(script.url).origin === origin);
+      if (detail) detail.frame = index + 1;
+      const candidates = seen.filter(s => s.id === f.scriptId || s.url === f.url);
+      stackCheck(candidates.length === 1, candidates.length ? 'ambiguousSource' : 'missingSource');
+      const [script] = candidates;
+      stackCheck(script.id === f.scriptId && script.url === f.url && script.url !== target &&
+        publicAddress(script.url).origin === origin, 'sourceIdentity');
       // #275. Name only the rejected frame position. This is not proof of
       // the script's function. The same parser requirement still applies.
       if (script.reason === 'preload') {
         if (index < split || index === split + 2) report.stage = 'preloadAtLoader';
         else report.stage = index === split + 3 ? 'preloadAtCaller' : 'preloadAtTable';
       }
-      requireEvidence(script.reason === 'parser' &&
-        script.startLine === 0 && script.startColumn === 0 && script.bytes.length <= 65536 &&
-        Number.isSafeInteger(f.lineNumber) && f.lineNumber >= 0 &&
-        Number.isSafeInteger(f.columnNumber) && f.columnNumber >= 0);
+      stackCheck(script.reason === 'parser', 'sourceOrigin');
+      stackCheck(script.startLine === 0 && script.startColumn === 0, 'sourceStart');
+      stackCheck(script.bytes.length <= 65536, 'sourceSize');
+      stackCheck(Number.isSafeInteger(f.lineNumber) && f.lineNumber >= 0 &&
+        Number.isSafeInteger(f.columnNumber) && f.columnNumber >= 0, 'position');
       return script;
     });
+    if (detail) delete detail.frame;
     const sources = new Set(selected);
-    requireEvidence(sources.size === 3);
-    for (const script of sources) requireEvidence(hash('sha256', script.bytes) === script.hash);
+    // Label the matching frame group only. At this point the code in
+    // those positions has not been verified to perform either role.
+    if (detail && sources.size === 2) {
+      detail.callerShares = selected.at(-1) === selected[0] ? 'loader' : 'table';
+    }
+    stackCheck(sources.size === 3, 'sourceCount');
+    for (const script of sources) stackCheck(hash('sha256', script.bytes) === script.hash, 'sourceBytes');
     report.stage = 'loader';
     loaderEvidence(selected[0].bytes, frames, split, target, url);
     report.stage = 'mapping';
@@ -237,4 +255,68 @@ export function watchMapping(t, onPending) {
     sample = () => ({ url: current.url, target, seen, frames, count, child: Buffer.concat(parts) });
   });
   return () => sample?.();
+}
+
+// #281. Describe evidence only after the visit. This section is excluded
+// from the generated guest. A missing prediction must stay missing even
+// if the stack alone shows the expected call pattern.
+export function describeRequest(sample, before, lists) {
+  const { target, url, frames, count, seen } = sample;
+  try {
+    if (publicAddress(target).origin !== publicAddress(url).origin) return { stage: 'otherOrigin' };
+  } catch { return { stage: 'address' }; }
+  if (!frames?.length) return { stage: 'noStack' };
+  if (count !== frames.length || count > 32) return { stage: 'truncated' };
+  const { choices, ambiguous, calls } = before ?? {};
+  const result = { prediction: 'unavailable' };
+  let selected;
+  if (choices && calls <= 32 && choices.length <= 6) {
+    result.candidates = choices.length;
+    const conflict = ambiguous || ['target', 'key', 'id'].some(field =>
+      new Set(choices.map(choice => choice[field])).size !== choices.length);
+    if (!conflict) selected = choices.find(c => c.target === target);
+    result.prediction = conflict ? 'ambiguous' : selected ? 'exact' : 'absent';
+  }
+  const detail = {};
+  const { stage } = inspectMapping(sample, selected, false, detail);
+  result.stage = stage === 'mapped' && !selected ? 'unpredicted' : stage;
+  if (stage === 'stack') {
+    result.depth = count;
+    result.rule = detail.rule ?? 'unverified';
+    if (detail.frame) result.frame = detail.frame;
+    if (detail.callerShares) result.callerShares = detail.callerShares;
+    const split = frames.findIndex(f => f.scriptId !== frames[0].scriptId);
+    if (split > 0) result.leadingFrames = split;
+  }
+  if (stage !== 'mapping') return result;
+
+  // Getting this far already required a verified parser source at the
+  // table frame and an exact loader. Test for a multi-file array at that
+  // precise call. A literal list is not a per-file module registration.
+  try {
+    const frame = frames.find(f => f.scriptId !== frames[0].scriptId);
+    const script = only(seen.filter(s => s.id === frame.scriptId));
+    const table = chunkRegistration(script.bytes, parser, true, true);
+    const invocation = only(invocations(table, 'l', frame));
+    const map = invocation.path.parentPath.parentPath.node;
+    const items = map.callee?.object?.elements;
+    const item = only(map.arguments);
+    if (method(map.callee, 'map') && at(frames[frames.indexOf(frame) + 1], map.callee.property.loc.start) &&
+        t.isArrayExpression(map.callee.object) && items.length > 1 && items.length <= 32 &&
+        t.isArrowFunctionExpression(item) && item.body === invocation.path.node && t.isIdentifier(only(item.params)) &&
+        named(only(item.body.arguments), item.params[0].name) &&
+        items.every(entry => t.isStringLiteral(entry) &&
+          table.source.slice(entry.start + 1, entry.end - 1) === entry.value)) {
+      // Number call sites within this observation only. Neither the script
+      // identity nor the absolute source position belongs in the report.
+      const location = JSON.stringify([frame.scriptId, frame.lineNumber, frame.columnNumber]);
+      if (!lists.has(location)) lists.set(location, lists.size + 1);
+      result.list = lists.get(location);
+      const matches = items.filter(entry => new URL(url).origin + '/_next/' + entry.value === target);
+      result.listSize = items.length;
+      result.listMatches = matches.length;
+      if (matches.length === 1) result.listPosition = items.indexOf(matches[0]) + 1;
+    }
+  } catch { /* No supported list evidence. Retain the original refusal. */ }
+  return result;
 }

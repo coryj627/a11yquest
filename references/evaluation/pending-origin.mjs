@@ -15,24 +15,32 @@ function declaration(doc, input) {
 // An eligible spelling and the first request's initiator are independent
 // facts. Neither identifies every consumer of a shared network request.
 export function originEvidence(doc, observer, input) {
-  const unknown = { declaration: 'unknown', initiator: 'unknown' };
-  const native = observer?.trialDocument();
+  return captureOrigin(doc, observer, input)();
+}
+
+// Freeze the source and call position at the stop. The six-request
+// diagnostic can run the bounded parser after the guest closes.
+export function captureOrigin(doc, observer, input) {
+  const native = observer?.native?.current() ?? observer?.trialDocument?.();
   if (!doc?.body || doc.sealed || !native || native.url !== doc.url ||
       native.deliveries.get(doc.url) !== doc.body || !native.requests.get(doc.url)?.received ||
-      native.deliveries.has(input)) return unknown;
+      native.deliveries.has(input)) return () => ({ declaration: 'unknown', initiator: 'unknown' });
   const source = declaration(doc, input);
   const initiator = observer.explain(input);
   const evidence = { declaration: source, initiator };
-  if (source !== 'missing' || initiator !== 'externalScript') return evidence;
+  if (source !== 'missing' || initiator !== 'externalScript') return () => evidence;
   // Reuse the existing bounded parser on the parent already received by
   // Chromium. Its diagnostic callback must never be set on the live document.
   const { url, body, scripts, usedScripts, scriptHints } = doc;
-  const copy = { url, body, scripts, usedScripts, scriptHints };
-  const proof = directImport(copy, input, observer.importCaller(doc, input));
-  if (proof.digest) return { ...evidence, operation: 'literalImport' };
-  if (!copy.explainImport) return evidence;
-  try { return { ...evidence, ...copy.explainImport() }; }
-  catch { return evidence; }
+  const copy = { url, body, scripts: new Set(scripts), usedScripts: new Set(usedScripts), scriptHints };
+  const caller = observer.importCaller(doc, input);
+  return () => {
+    const proof = directImport(copy, input, caller);
+    if (proof.digest) return { ...evidence, operation: 'literalImport' };
+    if (!copy.explainImport) return evidence;
+    try { return { ...evidence, ...copy.explainImport() }; }
+    catch { return evidence; }
+  };
 }
 
 // Add hooks only to the disposable author. The ordinary generator strips
