@@ -5,7 +5,7 @@ import test from 'node:test';
 import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { firstVisitTrial, observedTrial } from './first-visit.mjs';
+import { firstVisitTrial, observedTrial, stopAtFirstScript } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { brief, child, file, mixedCaller, pairBuild, path, registration, row, second, startup } from './module-fixture.mjs';
 
@@ -41,7 +41,7 @@ async function visit(t, create, site) {
   const trace = counts?.firstVisit;
   t.diagnostic(JSON.stringify({ status: result.status, boundary: result.boundary,
     reason: result.reason, source: result.scriptSourceRule, requests: net.requests, trace }));
-  return { app, result, trace, net };
+  return { app, result, trace, net, counts };
 }
 
 async function approve(t, create, site, selected = child, candidates = 2) {
@@ -267,6 +267,7 @@ test('observed call must independently match even when the requested file is ide
       const replay = await simulate(cwd, copy);
       assert.equal(replay.unassisted.outcome, 'completed');
       assert.equal(replay.unresolvedCalls, 14);
+      assert.equal(replay.moduleStage, 'handoff');
       assert.equal(replay.requestedModule, address(child));
       assert.deepEqual(replay.firstVisit, expected);
       continue;
@@ -282,12 +283,131 @@ test('observed call must independently match even when the requested file is ide
       assert.equal(rejected.unresolvedCalls, 14);
       assert.equal(rejected.requestedModule, address(child));
       assert.equal(rejected.boundary, 'unverified');
+      assert.equal(rejected.moduleStage, 'caller');
+      assert.equal(rejected.moduleOrigin, 'externalScript');
+      assert.equal(rejected.moduleStack, true);
       assert.equal(rejected.firstVisit.candidates, undefined);
     } else if (mode === 'alternate') {
       assert.equal(rejected.scriptRule, 'address');
       assert.equal(rejected.requests, 6);
     } else assert.equal(rejected.scriptRule, 'response');
   }
+});
+
+test('the startup probe refuses every external script, including a declared parser request', async t => {
+  const create = await trialGuest(t, insert => { observedTrial(insert); stopAtFirstScript(insert); });
+  for (const mode of ['tag', 'preload', 'preload only']) await t.test(mode, async t => {
+    const preload = mode !== 'tag';
+    const declared = mode !== 'preload only';
+    const site = deployment();
+    site.body = '<!doctype html><link rel="stylesheet" href="/base.css">' +
+      (preload ? '<link rel="preload" as="script" href="/runtime.js">' : '') +
+      (declared ? '<script src="/runtime.js"></script>' : '');
+    const { result, net, counts, trace } = await visit(t, create, site);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.resource, 'script');
+    assert.equal(result.approve, undefined);
+    assert.equal(trace.declared + trace.children, 0);
+    assert.deepEqual(result.confirmed, []);
+    assert(net.requests.every(p => p === '/' || p === css));
+    const hint = counts.startupHint;
+    if (preload) assert.equal(hint.initiator, 'preload');
+    else assert(['parser', 'unknown'].includes(hint.initiator));
+    assert.equal(hint.source, declared ? 'declared' : 'preload');
+    assert.equal(hint.tags, Number(declared));
+    assert.equal(hint.preloads, Number(preload));
+  });
+});
+
+test('a preload and missing parser attribution stop before a read with distinct evidence', async t => {
+  for (const origin of ['preload', 'unknown']) await t.test(origin, async t => {
+    const create = await trialGuest(t, insert => {
+      observedTrial(insert);
+      // Drop only the source hint. Preserve the real browser request and ID.
+      if (origin === 'unknown') insert('script-initiator', '    const { url, stack } = initiator;',
+        "    if (request.url.endsWith('/runtime.js')) return;");
+    });
+    const site = deployment();
+    if (origin === 'preload') site.body = site.body.replace('<body>',
+      '<link rel="preload" as="script" href="/runtime.js"><body>');
+    const { net, result, trace, counts } = await visit(t, create, site);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.boundary, 'unverified');
+    assert.equal(result.resource, 'script');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(counts.moduleStage, 'request');
+    assert.equal(counts.moduleOrigin, origin);
+    assert.equal(counts.moduleStack, false);
+    assert.equal(trace.children, 0);
+    assert.equal(net.requests.includes('/runtime.js'), false);
+    assert.equal(net.requests.includes('/article'), false);
+  });
+});
+
+test('only checked stylesheet dispositions can enter the observed header trial', async t => {
+  function withField(value) {
+    const site = deployment();
+    const sheet = site.scripts[css];
+    if (value === undefined) {
+      delete sheet.headers['content-disposition'];
+      delete sheet.fields['content-disposition'];
+    } else {
+      sheet.headers['content-disposition'] = value;
+      sheet.fields['content-disposition'] = [value];
+    }
+    return site;
+  }
+
+  const named = 'inline; filename="base.css"';
+  const control = await trialGuest(t, firstVisitTrial);
+  const original = await visit(t, control, withField(named));
+  assert.equal(original.result.boundary, 'response');
+  assert.equal(original.result.resource, 'stylesheet');
+  assert.equal(original.result.responseRule, undefined);
+  assert.equal(original.trace.sheets, 0);
+  assert.equal(original.result.approve, undefined);
+
+  const create = await trialGuest(t, observedTrial);
+  for (const value of [undefined, 'inline; filename=other.css', 'attachment', named + '; a=b', 'duplicate']) {
+    const site = withField(value === 'duplicate' ? named : value);
+    if (value === 'duplicate') site.scripts[css].fields['content-disposition'].push(named);
+    const { result, trace } = await visit(t, create, site);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.boundary, 'response');
+    assert.equal(result.resource, 'stylesheet');
+    assert.equal(trace.sheets, 0);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+  }
+
+  for (const [value, changed] of [[named, 'inline; filename=base.css'], ['INLINE', 'inline']]) {
+    const site = withField(value);
+    const fresh = await approve(t, create, site);
+    const { cwd } = await fresh();
+    const matching = await simulate(cwd, site);
+    assert.equal(matching.unassisted.outcome, 'completed');
+    assert.equal(matching.namedSheets, value === named ? 1 : undefined);
+    const rejected = await refused((await fresh()).cwd, withField(changed));
+    assert.equal(rejected.boundary, 'styleChanged');
+    assert.equal(rejected.firstVisit.sheets, 0);
+    assert.ok(!rejected.handoffs.includes(address(css)));
+  }
+});
+
+test('a verified first module cannot request another insertion', async t => {
+  const create = await trialGuest(t, observedTrial);
+  const site = deployment();
+  site.scripts[child].body = site.scripts[child].body.replace('const a =', 'insert("' + second + '"); const a =');
+  const { net, result, trace, counts } = await visit(t, create, site);
+  assert.equal(result.status, 'interrupted');
+  assert.equal(result.approve, undefined);
+  assert.deepEqual(result.confirmed, []);
+  assert.equal(trace.children, 1);
+  assert.equal(counts.moduleStage, 'handoff');
+  assert.equal(counts.additionalScript, 'other');
+  assert.equal(net.requests.includes(second), false);
+  assert.equal(net.requests.includes('/article'), false);
 });
 
 test('unresolved alternatives never authorize an unverified request', async t => {
@@ -302,7 +422,8 @@ test('unresolved alternatives never authorize an unverified request', async t =>
         files['/runtime.js'].body.replace('base + input', JSON.stringify(second));
       if (mode === 'shared address') files['/table.js'].body = files['/table.js'].body.replace('other.js', 'guide.js');
       if (mode === 'wrong registration') files[child].body = registration('74,()=>{}');
-      const { net, result, trace } = await visit(t, create, site);
+      const { net, result, trace, counts } = await visit(t, create, site);
+      if (mode === 'wrong registration') assert.equal(counts.moduleStage, 'registration');
       assert.equal(result.status, 'interrupted');
       assert.equal(result.approve, undefined);
       assert.deepEqual(result.confirmed, []);

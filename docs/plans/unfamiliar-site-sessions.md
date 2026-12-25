@@ -331,3 +331,15 @@ On [build `c83030c`](https://github.com/coryj627/a11yquest/tree/c83030cd6d0fb408
 Before the request the observer had two candidate file and module pairs. One agreed with this request's address and the positions of the loader, mapping and caller. No response was available. The observer could establish the expected module, without checking what would have arrived. Neither the identity of the earlier pending request nor its response can be inferred from this visit.
 
 There was no extra wait, retry, model transfer, save, public replay or human session. Public execution permissions remain unchanged. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Limited first-use trial
+
+For [#271](https://github.com/coryj627/a11yquest/issues/271), both local previews preserved the original first instruction. The full five-line task stayed separate from its one-action trial. The guest could attempt only the named header link. No other control, model transfer or human session was in scope. The [specification and controls](specs/live-dependency.md) describe what had to verify before any ZIP could run.
+
+| Observation | Requests | Browser time | First interruption |
+| --- | ---: | ---: | --- |
+| First live guest | 4 | 717 ms | A stylesheet passed the normal response checks and failed the lab's additional literal disposition requirement. The exact value was not retained. |
+| Separate corrected build | 4 | 886 ms | Two stylesheets reached handoff. The first external script lacked parser attribution. No earlier delivered script could establish a mapping. |
+| Read-only diagnostic | 4 | 711 ms | Chromium reported a preload. The original markup had one matching preload and one eligible script tag. This check prohibited every external script read and all interaction. |
+
+Each observation used a separate disconnected browser, recorded one refusal and verified zero actions. The diagnostic loaded the inert inventory earlier. It cannot identify the preceding request retrospectively. No public external script was delivered, no public journey was saved and no public ZIP was generated or run. The [previous pending connection](#mapping-a-pending-request) remains a separate outcome. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original human check.

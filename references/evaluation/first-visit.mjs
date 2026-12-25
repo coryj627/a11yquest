@@ -27,6 +27,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (type === 'Stylesheet') trace.sheets++;
     if (type !== 'Script') return;
     if (url === proof?.url) {
+      counts.moduleStage = 'handoff';
       trace.children++;
       return;
     }
@@ -39,14 +40,23 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     check(missing && !proof.checked && proof.doc === native.current() &&
       doc.url === start && doc.body === proof.doc.deliveries.get(start));
     proof.checked = true;
+    counts.moduleStage = 'source';
     return true;
   };
   return {
-    request(url) {
+    request(url, observer) {
       const doc = native.current();
       const request = doc?.requests.get(url);
+      if (!counts.boundary && proof) {
+        counts.additionalScript = request?.reason === 'parser' ? 'parser' : 'other';
+      }
       check(doc?.url === start && request?.type === 'Script' && !proof && !doc.deliveries.has(url));
       if (request.reason === 'parser') return;
+      // Report only the evidence already available at this native hold.
+      // An absent attribution is never evidence of a dynamic insertion.
+      counts.moduleStage = 'request';
+      counts.moduleOrigin = observer.explain(url);
+      counts.moduleStack = !!request.stack;
       const set = request.before;
       check(request.stack && set && !set.ambiguous && set.choices.length > 0 && set.choices.length <= 2);
       // #269. Unresolved calls cannot supply an address. The exact
@@ -58,10 +68,12 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       } else check(set.calls === set.choices.length);
       const [first, second] = set.choices;
       check(!second || first.target !== second.target && first.id !== second.id && first.key !== second.key);
+      counts.moduleStage = 'caller';
       const selected = set.choices.find(choice => choice.target === url);
       const evidence = { url: start, target: url, ...request.stack };
       check(selected && tools.requestMapping(evidence, selected).mapped);
       proof = { doc, url, evidence, selected };
+      counts.moduleStage = 'mapped';
       trace.candidates = set.choices.length;
     },
     async checkSource(url, kind) {
@@ -83,8 +95,10 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
         return;
       }
       check(proof.doc === native.current() && proof.checked && !proof.verified && response.scriptDigest);
+      counts.moduleStage = 'registration';
       check(tools.mappingReport({ ...proof.evidence, child: response.body }, proof.selected).linked);
       proof.verified = true;
+      counts.moduleStage = 'registered';
       // Bind the mapping as well as the original disposition and the
       // existing media/body digest. Only the combined digest survives.
       response.scriptDigest = hash('sha256', JSON.stringify([response.scriptDigest, proof.selected]));
@@ -105,14 +119,31 @@ export function observedTrial(insert) {
 
 function installFirstVisit(insert, mode) {
   installMapping(insert, firstVisit, mode);
+  insert('interactive', "      if (kind === 'script') trial.request(target.href);",
+    "      if (kind === 'script') trial.request(target.href, initiators);", '');
   // Limit this lab to plain same-origin paths, checked declarations and
   // the single mapped insertion. Do not grant a parameter or redirect path.
   insert('interactive', "      requireScope(parsed?.origin === origin, 'origin', resource);",
     "      requireScope(!parsed?.search && ['document', 'script', 'stylesheet'].includes(kind), 'request', resource);");
   insert('interactive', '      if (initial && [301, 302, 307, 308].includes(statusCode)) {',
     "      requireScope(statusCode === 200, 'response', kind);");
-  insert('interactive', '      const parts = [];',
-    "      if (kind === 'stylesheet') requireScope(headers['content-disposition'] === 'inline', 'response', kind);");
+  // #271. The original comparison accepts literal lowercase inline only.
+  // The observed-call trial reuses the existing inlineFileProblem decision
+  // above this point, including its single matching filename restriction.
+  // Require a checked disposition so every sheet enters the replay ledger.
+  const required = mode === 'observed' ? 'inline' : "headers['content-disposition'] === 'inline'";
+  insert('interactive', '      const parts = [];', [
+    "      if (kind === 'stylesheet') {",
+    "        requireScope(" + required + ", 'response', kind);",
+    "        if (headers['content-disposition'].includes(';')) counts.namedSheets = (counts.namedSheets ?? 0) + 1;",
+    "      }",
+  ].join('\n'));
+  if (mode === 'observed') {
+    // Named responses already pin the exact field. Bind the literal spelling
+    // of bare inline too, including case, in this disposable copy.
+    insert('inline-styles', "          inline ? 'inline:' + digest : digest;",
+      "          inline ? 'inline:' + hash('sha256', digest + '\\n' + disposition) : digest;", '');
+  }
   insert('interactive', '      response ??= await read(target, kind, false, resourceProgress);',
     '      await trial.checkSource(target.href, kind);');
   insert('static-styles', '    document(url, body) {', [
@@ -141,4 +172,33 @@ function installFirstVisit(insert, mode) {
     '      current.files[key] = value;',
     '      current.pinned = true;',
   ].join('\n'));
+}
+
+// Separate author-only diagnostic. Require the original response and
+// Chromium's native hold. Build the inert inventory before releasing the
+// document. Never read a script, navigate again or create a replay here.
+export function stopAtFirstScript(insert) {
+  insert('interactive', "    requireScope(++attempts <= 64, 'limit', kind);",
+    "    requireScope(kind === 'stylesheet' || (initial && kind === 'document'), 'request', kind);");
+  insert('static-styles', "import { diagnoseScriptSource } from './script-source-diagnostic.mjs';",
+    "import { diagnoseScriptSource, matchesScriptAddress } from './script-source-diagnostic.mjs';", '');
+  insert('interactive', '/* inline */      if (kind === \'document\') css.document();',
+    "      if (kind === 'document') await styles.prepareHints();");
+  insert('static-styles', '    document(url, body) {', [
+    '    prepareHints() { return current.links ??= declaredStyles(page, current, signal); },',
+    '    startupHint(input) {',
+    '      const doc = current;',
+    "      if (!doc?.scriptHints || doc.sealed) return { source: 'unknown' };",
+    '      const matches = raw => matchesScriptAddress(raw, doc.url, input);',
+    "      return { source: doc.scripts.has(input) ? 'declared' : diagnoseScriptSource(doc, doc, input),",
+    '        tags: doc.scriptHints.declarations.filter(matches).length,',
+    '        preloads: doc.scriptHints.preloads.filter(matches).length };',
+    '    },',
+  ].join('\n'));
+  insert('interactive', "      if (kind === 'script') trial.request(target.href, initiators);", [
+    "      if (kind === 'script') {",
+    '        counts.startupHint ??= { initiator: initiators.explain(target.href), ...styles.startupHint(target.href) };',
+    "        requireScope(false, 'unverified', kind);",
+    '      }',
+  ].join('\n'), '');
 }
