@@ -10,13 +10,15 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const shared = mode === 'shared';
+  const bounded = mode === 'inventory';
+  const shared = mode === 'shared' || bounded;
   const group = mode === 'concurrent' || shared;
   const paired = mode === 'paired' || group;
   const observedOnly = mode === 'observed' || paired;
   check((mode === null || observedOnly) && dns.lookup.mock && https.request.mock && native &&
     start === 'https://field-station.example.org/');
-  const predictor = tools.predictions(start, shared);
+  const inventory = bounded ? tools.inventory(counts) : undefined;
+  const predictor = tools.predictions(start, shared, inventory?.entries);
   const trace = counts.firstVisit = { documents: 0, declared: 0, sheets: 0, children: 0 };
   const delivered = counts.handoffs = [];
   // One proof per address. The observer rejects repeated addresses and
@@ -72,6 +74,14 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     return true;
   };
   return {
+    async prepare(url, bytes, signal) {
+      const doc = native.current();
+      check(inventory && doc?.url === start && !proofs.size &&
+        ['parser', 'preload'].includes(doc.requests.get(url)?.reason));
+      await inventory.prepare(bytes, signal);
+      signal.throwIfAborted();
+      check(doc === native.current() && !proofs.size);
+    },
     request(url, observer) {
       const doc = native.current();
       const request = doc?.requests.get(url);
@@ -222,6 +232,20 @@ export function concurrentTrial(insert) {
 // #283. Only the disconnected comparison opts into shared registrations.
 export function sharedTrial(insert) {
   installGroup(insert, 'shared');
+}
+
+export function inventoryTrial(insert) {
+  installGroup(insert, 'inventory');
+  // Read only verified startup responses, after fingerprint checks and
+  // before handoff. The loader, browser frames and children retain 64 KiB.
+  insert('interactive', '/* scripts */      if (verifyScript) verifyScript(response);', [
+    '/* scripts */      if (verifyScript) verifyScript(response);',
+    "      if (kind === 'script' && response.body.length > 65536) {",
+    '        await trial.prepare(target.href, response.body, stopped);',
+    '        stopped.throwIfAborted();',
+    "/* settle */        requireScope(!evaluation?.waiting, 'evaluationDelivery', kind);",
+    '      }',
+  ].join('\n'), '');
 }
 
 function installGroup(insert, mode) {

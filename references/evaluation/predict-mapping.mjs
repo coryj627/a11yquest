@@ -5,17 +5,19 @@ import { hash } from 'node:crypto';
 import { publicAddress } from '../../skills/a11yquest-playwright/scripts/public-guest.mjs';
 import { mappingEntries, mappingReport, mappingTrial, requestMapping, watchMapping } from './module-mappings.mjs';
 
-export function predictions(start, shared = false) {
+export function predictions(start, shared = false, prepared) {
   const origin = publicAddress(start).origin;
   const owners = new Map(), calls = [], mappings = new Map();
   let skipped = 0, accepted = 0, scripts = 0, ambiguous = false;
   function observe(bytes) {
-    if (++scripts > 64 || !bytes.length || bytes.length > 65536) {
+    if (++scripts > 64 || !bytes.length) {
       skipped++;
       return false;
     }
     let entry;
-    try { entry = mappingEntries(bytes, shared); } catch { /* Unsupported script. */ }
+    // Only the exact buffer analyzed by the isolated worker qualifies.
+    if (bytes.length > 65536) entry = prepared?.get(bytes);
+    else try { entry = mappingEntries(bytes, shared); } catch { /* Unsupported script. */ }
     if (!entry) {
       skipped++;
       return false;

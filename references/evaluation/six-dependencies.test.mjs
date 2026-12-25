@@ -8,9 +8,10 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { concurrentTrial, pairedTrial, sharedTrial } from './first-visit.mjs';
+import { concurrentTrial, inventoryTrial, pairedTrial, sharedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { boundLauncher } from './isolated-launch.mjs';
+import { boundedInventory } from './bounded-inventory.mjs';
 import { brief, file, preloadBuild, registration, row, startup } from './module-fixture.mjs';
 
 const key = path => digest(new URL(path, start).href);
@@ -119,10 +120,10 @@ function report(t, label, r) {
   t.diagnostic(JSON.stringify({ label, status: r.status ?? r.unassisted?.outcome, reason: r.reason,
     boundary: r.boundary, stage: r.moduleStage, mapping: r.mappingStage, rule: r.scriptRule,
     pauses: r.idPauses, received: r.idResponses, children: r.firstVisit?.children, shared: r.firstVisit?.shared, ...r.groupTraffic,
-    bound: r.boundBrowser, ms: r.browserMs ?? r.elapsedMs }));
+    inventory: r.inventory, bound: r.boundBrowser, ms: r.browserMs ?? r.elapsedMs }));
 }
 
-function verified(t, label, r, n, reverse) {
+function verified(t, label, r, n, reverse, declared = startup) {
   report(t, label, r);
   if (process.env.A11YQUEST_TEST_SECCOMP) assert.equal(r.boundBrowser, true);
   if (r.unassisted) assert.equal(r.unassisted.outcome, 'completed');
@@ -137,14 +138,14 @@ function verified(t, label, r, n, reverse) {
   }
   assert.equal(r.preloadReceived, true);
   assert.equal(r.firstVisit.children, n);
-  assert.equal(r.idPauses, 6 + n);
+  assert.equal(r.idPauses, 2 + declared.length + n);
   assert.equal(r.idResponses, r.idPauses);
   assert.equal(r.blockedRequests, 0);
   const { peak, reads, replies } = r.groupTraffic;
   assert.equal(peak, n);
   assert.deepEqual(reads.toSorted(), Array.from({ length: n }, (_, i) => i));
   assert.deepEqual(replies, reverse ? reads.toReversed() : reads);
-  assert.deepEqual(r.handoffs.toSorted(), ['/', ...startup, ...paths.slice(0, n), '/article'].map(key).sort());
+  assert.deepEqual(r.handoffs.toSorted(), ['/', ...declared, ...paths.slice(0, n), '/article'].map(key).sort());
 }
 
 test('the one-file control keeps a second concurrent request out', async t => {
@@ -169,10 +170,11 @@ test('one-file control still rejects six candidates before a child read', async 
 
 // Independently extract and install even for negative runs. Only the
 // fixture transport and browser launch configuration live outside the ZIP.
-async function recorded(t, n, shared = 0) {
-  const site = fixture(n, shared);
-  const { result, app, launch } = await visit(t, site, n, shared ? sharedTrial : concurrentTrial);
-  verified(t, 'explore ' + n, result, n, true);
+async function recorded(t, n, shared = 0, { site = fixture(n, shared), declared = startup,
+  trial = shared ? sharedTrial : concurrentTrial, inspect = () => {} } = {}) {
+  const { result, app, launch } = await visit(t, site, n, trial);
+  verified(t, 'explore ' + n, result, n, true, declared);
+  inspect(result);
   if (shared) assert.equal(result.firstVisit.shared, shared);
   const saved = await app('approve', { token: result.approve });
   let archive;
@@ -184,8 +186,8 @@ async function recorded(t, n, shared = 0) {
     assert.doesNotMatch(contents.toString(), /part-\d\.js|nested\.json|A11YQUEST_TEST_SECCOMP/);
     const plan = JSON.parse(readFileSync(join(cwd, 'replay.json'))).plan;
     assert.equal(plan.scripts.length, 2);
-    assert.equal(Object.keys(plan.scripts[0]).length, 5 + n);
-    for (const path of [...startup, ...paths.slice(0, n)]) {
+    assert.equal(Object.keys(plan.scripts[0]).length, 1 + declared.length + n);
+    for (const path of [...declared, ...paths.slice(0, n)]) {
       assert.match(plan.scripts[0][key(path)], /^inline:[a-f0-9]{64}$/);
     }
     const copy = structuredClone(site);
@@ -199,8 +201,12 @@ async function recorded(t, n, shared = 0) {
     writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
     const run = replayExtraction(cwd);
     if (!refuse) {
-      const replay = await run;
-      verified(t, label, replay, n, reverse);
+      const replay = await run.catch(error => {
+        report(t, label, replayResult(cwd));
+        throw error;
+      });
+      verified(t, label, replay, n, reverse, declared);
+      inspect(replay);
       if (shared) assert.equal(replay.firstVisit.shared, shared);
       return replay;
     }
@@ -436,4 +442,112 @@ test('shared modules cannot borrow another binding, loader or child', async t =>
       assert(!net.connections.some(options => options.path === paths[0]));
     }
   });
+});
+
+// #287. Full registrations, with the final key after the old byte limit.
+// The application still needs the original small loader and caller.
+function inventoryFixture(sizes) {
+  const site = fixture(1, 1);
+  const declared = [...startup];
+  for (const [index, size] of sizes.entries()) {
+    const url = '/inventory-' + index + '.js';
+    const tail = ',' + (200 + index) + ',()=>{}';
+    const template = registration((100 + index) + ',()=>""' + tail);
+    site.scripts[url] = file(template.replace('""', '"' + 'a'.repeat(size - template.length) + '"'));
+    assert.equal(Buffer.byteLength(site.scripts[url].body), size);
+    site.body += '<script src="' + url + '"></script>';
+    declared.push(url);
+  }
+  return { site, declared, trial: inventoryTrial };
+}
+
+test('bounded inventory keeps the original ceiling in the earlier trial', async t => {
+  const { site } = inventoryFixture([65537]);
+  const { result } = await visit(t, site, 0, sharedTrial);
+  report(t, 'original inventory', result);
+  assert.equal(result.mappingStage, 'ownership');
+  assert.equal(result.status, 'interrupted');
+  assert.deepEqual(result.groupTraffic.reads, []);
+});
+
+test('bounded inventory of seven large scripts requires exact fresh ZIP replay', async t => {
+  const options = inventoryFixture([65537, 81920, 98304, 114688, 131072, 163840, 262144]);
+  const fresh = await recorded(t, 1, 1, { ...options, inspect: r => assert.equal(r.inventory.parsed, 7) });
+  await fresh('seven large registrations');
+  const url = options.declared.at(-1);
+  const changed = await fresh('changed last startup file', { refuse: true, change: files => {
+    files[url].body = files[url].body.replace('aaa', 'aba');
+  } });
+  assert.equal(changed.scriptRule, 'response');
+  assert(!changed.handoffs.includes(key(url)));
+  assert.deepEqual(changed.groupTraffic.reads, []);
+  await fresh('unchanged after refusal');
+});
+
+test('bounded inventory stops on limits and conflicts before a child read', async t => {
+  for (const [label, sizes, stop, alter] of [
+    ['file plus one', [262145], 'file'],
+    ['total plus one', [262144, 262144, 262144, 196608, 65537], 'total'],
+    ['ninth file', Array(9).fill(65537), 'total'],
+    ['unsupported tail', [81920], 'registration', s => { s.body += '\nvoid 0;'; }],
+    ['invalid syntax', [81920], 'worker', s => { s.body += '('; }],
+    ['excess registrations', [81920], 'registration', s => {
+      s.body = registration(Array.from({ length: 4097 }, (_, i) => i + 1000).join(',') + ',()=>{}') + ' '.repeat(65536);
+    }],
+    ['owner after 64 KiB', [131072], 'prediction', s => { s.body = s.body.replace('200,', '43,'); }],
+  ]) await t.test(label, async t => {
+    const { site } = inventoryFixture(sizes);
+    alter?.(site.scripts['/inventory-0.js']);
+    const { result, net } = await visit(t, site, 0, inventoryTrial);
+    report(t, label, result);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.inventory.stop ?? result.mappingStage, stop);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.deepEqual(result.groupTraffic.reads, []);
+    assert(!net.requests.includes('/article'));
+    if (sizes.length === 1 && stop !== 'prediction') assert(!result.handoffs.includes(key('/inventory-0.js')));
+  });
+});
+
+test('bounded inventory never enlarges the caller or returned child allowance', async t => {
+  for (const path of ['/caller.js', paths[0]]) await t.test(path, async t => {
+    const site = fixture(1, 1);
+    site.scripts[path].body += ' '.repeat(65536);
+    const { result } = await visit(t, site, 0, inventoryTrial);
+    report(t, 'oversized role', result);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.approve, undefined);
+    assert.equal(result.firstVisit.children, 0);
+    assert(!result.handoffs.includes(key(paths[0])));
+    if (path === paths[0]) assert.equal(result.moduleStage, 'registration');
+    else {
+      assert.equal(result.mappingStage, 'stack');
+      assert.deepEqual(result.groupTraffic.reads, []);
+    }
+  });
+});
+
+test('bounded inventory terminates a stalled worker without publishing a prefix', async () => {
+  const counts = {};
+  const input = Buffer.alloc(65537);
+  const inventory = boundedInventory('data:text/javascript,setInterval(()=>{},1000)', import.meta.url, counts);
+  await assert.rejects(inventory.prepare(input, new AbortController().signal), /inventory unavailable/);
+  assert.equal(counts.inventory.stop, 'time');
+  assert.equal(counts.inventory.parsed, 0);
+  assert(!inventory.entries.has(input));
+});
+
+test('bounded inventory at eight files and one MiB includes a dense registration', async t => {
+  const options = inventoryFixture(Array(8).fill(131072));
+  const factories = Array.from({ length: 1600 }, (_, i) =>
+    (1000 + i) + ',t=>{const item=' + i + ';return [item,item+1]}');
+  const source = registration(factories.join(','));
+  assert(source.length > 65536 && source.length <= 131072);
+  options.site.scripts['/inventory-0.js'] = file(source.padEnd(131072));
+  const fresh = await recorded(t, 1, 1, { ...options, inspect: r => {
+    assert.equal(r.inventory.parsed, 8);
+    assert.equal(r.inventory.bytes, 1048576);
+  } });
+  await fresh('dense registration at both ceilings');
 });

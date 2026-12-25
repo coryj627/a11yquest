@@ -4,8 +4,8 @@
 import { linkKinds } from './mixed-navigation.mjs';
 
 // Only the offline dependency comparison also reads an unwrapped push.
-export function chunkRegistration(bytes, parser, allowDirect = false, grouped = false) {
-  if (!bytes?.length || bytes.length > 65536) return;
+export function chunkRegistration(bytes, parser, allowDirect = false, grouped = false, inventory = false) {
+  if (!bytes?.length || bytes.length > (inventory === true ? 256 * 1024 : 65536)) return;
   const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const { babelParse, types } = parser('playwright/lib/transform/babelBundle');
   const file = babelParse(source, 'guest.js', true);

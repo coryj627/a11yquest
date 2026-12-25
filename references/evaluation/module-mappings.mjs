@@ -72,8 +72,8 @@ function mapping(bundle, invocation, each) {
 
 // #261. Read the supported declarations without a request, frame or
 // child inventory. Never choose a branch using the observed target.
-export function mappingEntries(bytes, positions = false) {
-  const bundle = chunkRegistration(bytes, parser, true, true);
+export function mappingEntries(bytes, positions = false, inventory = false) {
+  const bundle = chunkRegistration(bytes, parser, true, true, inventory);
   if (!bundle) return;
   const requests = invocations(bundle, 'A').map(({ path, key }) => {
     const argument = only(path.node.arguments);
