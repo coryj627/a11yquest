@@ -119,17 +119,26 @@ export function deliveryTrial(insert, release) {
   installMapping(insert, isolatedDelivery, release);
 }
 
+const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+    .replace(/^import .+\n/gm, '').replace(/^export /gm, '');
+
+function mappingSource() {
+  return source('./module-mappings.mjs').split('// Disposable author only.')[0]
+    .replace("createRequire(new URL('../ilts-04/package.json', import.meta.url))",
+      "process.getBuiltinModule('node:module').createRequire(trialBase)");
+}
+
+export function startupWorker(mapping = mappingSource()) {
+  return inventoryWorker(chunkRegistration, mapping);
+}
+
 // Both comparisons use the same request identity and delivery path.
 // Only the older comparison supplies a release prepared in advance.
 export function installMapping(insert, strategy, release = null) {
   concurrent(insert);
-  const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
-    .replace(/^import .+\n/gm, '').replace(/^export /gm, '');
   const scripts = '../../skills/a11yquest-playwright/scripts/';
   const bounded = release === 'inventory' || release === 'positions';
-  const mapping = source('./module-mappings.mjs').split('// Disposable author only.')[0]
-    .replace("createRequire(new URL('../ilts-04/package.json', import.meta.url))",
-      "process.getBuiltinModule('node:module').createRequire(trialBase)");
+  const mapping = mappingSource();
   insert('interactive', 'export async function protectInteractive', [
     'let trialBase = import.meta.url;',
     "/* author */trialBase = new URL('../../../references/ilts-04/package.json', import.meta.url);",
@@ -137,7 +146,7 @@ export function installMapping(insert, strategy, release = null) {
     chunkRegistration.toString(), source(scripts + 'script-loading-operation.mjs'),
     mapping, predictions.toString(),
     ...(bounded ? [boundedInventory.toString(),
-      'const inventory = counts => boundedInventory(' + JSON.stringify(inventoryWorker(chunkRegistration, mapping)) +
+      'const inventory = counts => boundedInventory(' + JSON.stringify(startupWorker(mapping)) +
       ', trialBase, counts);'] : []),
     'return { predictions, mappingReport, requestMapping' + (bounded ? ', inventory' : '') + ' };', '}',
     source(scripts + 'script-source-diagnostic.mjs'),

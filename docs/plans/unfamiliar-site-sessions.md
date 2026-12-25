@@ -380,3 +380,11 @@ In 1,359 ms of browser work the guest issued one command and confirmed 39 startu
 The inventory did not qualify. The parser recognized 27 registrations, leaving the separate loader and seven scripts over 64 KiB. The post-visit comparison found 12 candidate entries, including two for each unresolved address. No ambiguous entry was selected.
 
 **Zero dynamic reads and zero confirmed actions.** No retry, second navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Post-shutdown position checks
+
+For [#291](https://github.com/coryj627/a11yquest/issues/291), both previews preserved the requested first header action and the full preview retained all five instructions. During the only visit the disconnected guest stopped on an additional unverified script during setup. The host confirmed all 39 startup responses. Only two of the six pending requests had verified holds at that cutoff.
+
+The [post-shutdown comparison](specs/position-observation.md) matched one exact call per request in the smaller sources, including five pairs of alternatives. Five of seven larger scripts parsed before a worker error. Their partial results were discarded. The seven also exceeded the aggregate size limit.
+
+**Zero dynamic reads and zero verified actions.** No retry, second navigation, approval, save, ZIP, participant session or model transfer took place. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

@@ -3,6 +3,9 @@
 import { requestMapping, describeRequest } from './module-mappings.mjs';
 import { captureOrigin } from './pending-origin.mjs';
 import { predictions } from './predict-mapping.mjs';
+import { positionGroups } from './first-visit.mjs';
+import { startupWorker } from './mapped-delivery.mjs';
+import { boundedInventory } from './bounded-inventory.mjs';
 
 export function stopBeforeDynamic(insert) {
   // Keep the ordinary checks on the first native hold and any later
@@ -49,7 +52,22 @@ export function watchSix(t) {
   return watch(t, true);
 }
 
-function watch(t, details) {
+// #291. Nothing new runs at the interruption. Take the same snapshot as
+// watchSix, then consume it once, only after the observed browser closes.
+export function watchPositions(t) {
+  let compare;
+  const finish = watch(t, true, analyze => { compare = analyze; });
+  return async browser => {
+    if (browser.isConnected() !== false) throw Error('Observation requires shutdown');
+    const result = finish();
+    const analyze = compare;
+    compare = undefined;
+    if (analyze) result.positions = await analyze();
+    return result;
+  };
+}
+
+function watch(t, details, afterShutdown) {
   let snapshot;
   function capture(start, targets, doc, styles, observer) {
     const routes = targets.length;
@@ -106,7 +124,7 @@ function watch(t, details) {
         }
         return check;
       });
-      if (inventory) result.inventory = inventory(result.checks);
+      if (inventory) result.inventory = inventory(result.checks, afterShutdown);
       return result;
     }
     // Compare at most two independent browser requests against the same
@@ -140,7 +158,7 @@ function captureStartup(doc, styles, pending) {
     if (request?.type === 'Script') inputs.push({ url, bytes, reason: request.reason, received: request.received });
   }
   const current = pending.every(r => r.before === before);
-  return checks => {
+  return (checks, afterShutdown) => {
     const report = { tags, handed: inputs.length, confirmed: inputs.filter(s => s.received).length, current };
     if (!current || before.accepted + before.skipped !== inputs.length ||
         inputs.some(s => !s.received || !['parser', 'preload'].includes(s.reason))) return report;
@@ -164,6 +182,7 @@ function captureStartup(doc, styles, pending) {
       report.skippedLoader = skipped.some(s => s.url === loader.url);
       report.complete = tags === inputs.length && skipped.length === 1 && report.skippedLoader;
     }
+    afterShutdown?.(() => comparePositions(start, inputs, pending, report, set));
     // Test the positions individually even if the group exceeds its
     // budget. A local match is neither a live prediction nor a grant.
     for (const [i, { target, stack }] of pending.entries()) {
@@ -174,4 +193,48 @@ function captureStartup(doc, styles, pending) {
     }
     return report;
   };
+}
+
+// A worker refusal discards the entire extended inventory. Still report
+// whether the original smaller sources explain the individual frames.
+// Neither a position match nor a complete inventory proves a native hold.
+async function comparePositions(start, inputs, pending, report, original) {
+  const large = inputs.filter(s => s.bytes.length > 65536);
+  const result = { bytes: large.reduce((sum, s) => sum + s.bytes.length, 0),
+    largest: Math.max(0, ...large.map(s => s.bytes.length)),
+    overLimit: large.filter(s => s.bytes.length > 256 * 1024).length };
+  const parser = boundedInventory(startupWorker(), new URL('../ilts-04/package.json', import.meta.url), result);
+  const signal = AbortSignal.timeout(3000);
+  let set = original;
+  try {
+    for (const s of large) await parser.prepare(s.bytes, signal);
+    const extended = predictions(start, true, parser.entries);
+    for (const s of inputs) extended.observe(s.bytes);
+    set = extended.snapshot();
+  } catch (error) {
+    if (!result.inventory.stop) throw error;
+  }
+  result.basis = set === original ? 'original' : 'extended';
+  result.complete = set !== original && report.tags === inputs.length && report.skippedLoader === true &&
+    report.commonLoader && set.skipped === 1 && set.accepted === inputs.length - 1 && !set.ambiguous;
+  result.calls = set.calls;
+  result.candidates = set.choices.length;
+  result.addresses = new Set(set.choices.map(c => c.target)).size;
+  result.rule = set.ambiguous ? 'ownership' : set.calls > 32 ? 'calls' :
+    !set.choices.length || set.choices.length > 12 ? 'entries' : positionGroups(set.choices).rule;
+  result.checks = pending.map(({ target, stack }) => {
+    const choices = set.choices.filter(c => c.target === target);
+    const row = { candidates: choices.length };
+    if (!stack || !choices.length || choices.length > 2) return row;
+    if (choices.length === 2) {
+      const [a, b] = choices;
+      row.sameKey = a.key === b.key;
+      row.sameChild = a.id === b.id;
+      row.sameRequester = a.requester === b.requester;
+    }
+    row.stages = choices.map(choice => requestMapping({ url: start, target, ...stack }, choice, true).stage);
+    row.exact = row.stages.filter(stage => stage === 'mapped').length;
+    return row;
+  });
+  return result;
 }
