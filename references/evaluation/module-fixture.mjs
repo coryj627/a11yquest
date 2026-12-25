@@ -87,3 +87,9 @@ export function mixedCaller(extra = 14) {
     'if(innerWidth===' + (1150 + i) + '){t.A(50+2);return}').join('');
   return file(registration('41,t=>{' + unresolved + 'if(innerWidth>=1000)t.A(52);else t.A(53)}'));
 }
+
+export function preloadBuild(target = '/start.js') {
+  const site = pairBuild();
+  site.body = site.body.replace('<body>', '<link rel="preload" as="script" href="' + target + '"><body>');
+  return site;
+}
