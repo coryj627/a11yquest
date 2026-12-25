@@ -388,3 +388,11 @@ For [#291](https://github.com/coryj627/a11yquest/issues/291), both previews pres
 The [post-shutdown comparison](specs/position-observation.md) matched one exact call per request in the smaller sources, including five pairs of alternatives. Five of seven larger scripts parsed before a worker error. Their partial results were discarded. The seven also exceeded the aggregate size limit.
 
 **Zero dynamic reads and zero verified actions.** No retry, second navigation, approval, save, ZIP, participant session or model transfer took place. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Expanded budget after shutdown
+
+For [#295](https://github.com/coryj627/a11yquest/issues/295), the full preview retained all five instructions and both previews preserved the first header action. The fresh disconnected guest confirmed one document, three stylesheets and 35 declared scripts. It stopped during setup with a single deliberately withheld pending script. That request had a verified hold. No other pending request was observed at this cutoff.
+
+The [post-shutdown comparison](specs/budget-observation.md) had sufficient aggregate space for all seven larger files. Node reported a memory failure on the first input. The smaller sources explained the one observed call position. This visit cannot resolve the [earlier visit’s](#post-shutdown-position-checks) worker cause or recheck its five duplicate pairs.
+
+**Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

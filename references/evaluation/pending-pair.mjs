@@ -57,12 +57,14 @@ export function watchSix(t) {
 export function watchPositions(t) {
   let compare;
   const finish = watch(t, true, analyze => { compare = analyze; });
-  return async browser => {
+  // #295. The host selects the comparison only when consuming the
+  // snapshot. This choice never reaches the guest or its live predictor.
+  return async (browser, mode) => {
     if (browser.isConnected() !== false) throw Error('Observation requires shutdown');
     const result = finish();
     const analyze = compare;
     compare = undefined;
-    if (analyze) result.positions = await analyze();
+    if (analyze) result.positions = await analyze(mode);
     return result;
   };
 }
@@ -182,7 +184,7 @@ function captureStartup(doc, styles, pending) {
       report.skippedLoader = skipped.some(s => s.url === loader.url);
       report.complete = tags === inputs.length && skipped.length === 1 && report.skippedLoader;
     }
-    afterShutdown?.(() => comparePositions(start, inputs, pending, report, set));
+    afterShutdown?.(mode => comparePositions(start, inputs, pending, report, set, mode));
     // Test the positions individually even if the group exceeds its
     // budget. A local match is neither a live prediction nor a grant.
     for (const [i, { target, stack }] of pending.entries()) {
@@ -198,12 +200,12 @@ function captureStartup(doc, styles, pending) {
 // A worker refusal discards the entire extended inventory. Still report
 // whether the original smaller sources explain the individual frames.
 // Neither a position match nor a complete inventory proves a native hold.
-async function comparePositions(start, inputs, pending, report, original) {
+async function comparePositions(start, inputs, pending, report, original, mode) {
   const large = inputs.filter(s => s.bytes.length > 65536);
   const result = { bytes: large.reduce((sum, s) => sum + s.bytes.length, 0),
     largest: Math.max(0, ...large.map(s => s.bytes.length)),
     overLimit: large.filter(s => s.bytes.length > 256 * 1024).length };
-  const parser = boundedInventory(startupWorker(), new URL('../ilts-04/package.json', import.meta.url), result);
+  const parser = boundedInventory(startupWorker(), new URL('../ilts-04/package.json', import.meta.url), result, mode);
   const signal = AbortSignal.timeout(3000);
   let set = original;
   try {
