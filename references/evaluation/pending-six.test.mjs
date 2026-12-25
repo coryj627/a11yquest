@@ -186,7 +186,11 @@ for (const location of ['table', 'loader']) {
     const next = location === 'table' ? 't.r(42)' : 'callNext(t)';
     files['/caller.js'] = file(registration('41,t=>{t.A(52);' + next + '}'));
     files['/start.js'] = file('addEventListener("load",()=>tools.r(41))');
-    const { checks } = await observe(t, site);
+    const { checks, inventory } = await observe(t, site);
+    assert.deepEqual(inventory, { tags: 4, handed: 4, confirmed: 4, current: true, accepted: 2,
+      skipped: 2, oversized: 0, skippedPreloads: 1, commonLoader: true, skippedLoader: true,
+      calls: location === 'table' ? 6 : 1, candidates: location === 'table' ? 6 : 1,
+      ambiguous: false, complete: false });
     assert.equal(checks.length, 6);
     assert.equal(checks[0].stage, 'mapped');
     for (const check of checks.slice(1)) {
@@ -194,6 +198,76 @@ for (const location of ['table', 'loader']) {
       assert.equal(check.stage, 'stack');
       assert.equal(check.rule, 'sourceCount');
       assert.equal(check.callerShares, location);
+      assert.equal(check.localMatches, location === 'table' ? 1 : 0);
+      assert.equal(check.localStage, location === 'table' ? 'mapped' : undefined);
     }
   });
 }
+
+test('only the verified loader can remain outside a complete startup inventory', async t => {
+  const site = preloadBuild();
+  const files = site.scripts;
+  files['/runtime.js'].body += '\naddEventListener("load",()=>tools.r(41))';
+  files['/start.js'] = file(registration('42,()=>{}'));
+  files['/caller.js'] = file(registration('41,t=>{t.A(52);t.A(53)},53,' + row(second.slice(7), 74)));
+  files['/table.js'] = file(registration('52,' + row(path, 73)));
+  const { checks, inventory } = await observe(t, site);
+  assert.equal(inventory.complete, true);
+  assert.equal(inventory.accepted, 3);
+  assert.equal(inventory.skipped, 1);
+  assert.equal(checks[1].held, false);
+  assert.equal(checks[1].prediction, 'absent');
+  assert.equal(checks[1].callerShares, 'table');
+  assert.equal(checks[1].localStage, 'mapped');
+});
+
+test('a large preloaded script stays outside the supported inventory', async t => {
+  const site = preloadBuild();
+  site.scripts['/start.js'] = file('addEventListener("load",()=>tools.r(41))' + ' '.repeat(65537));
+  const { inventory } = await observe(t, site);
+  assert.equal(inventory.complete, false);
+  assert.equal(inventory.oversized, 1);
+  assert.equal(inventory.skippedPreloads, 1);
+});
+
+test('later startup inputs and late receipts cannot upgrade a pending request', t => {
+  for (const same of [true, false]) {
+    const target = start + 'child.js';
+    const parent = start + 'parent.js';
+    const before = { choices: [], calls: 0, accepted: 0, skipped: 1 };
+    const requests = new Map([[start, { received: true }], [parent, { type: 'Script', reason: 'parser' }],
+      [target, { type: 'Script', before }]]);
+    const body = Buffer.from('page');
+    const doc = { url: start, requests, startupSnapshot: same ? before : { ...before },
+      deliveries: new Map([[start, body], [parent, Buffer.from('unknown')]]) };
+    const finish = watchSix(t);
+    process.emit('pending-pair', start, [target], doc, { url: start, body, scriptHints: { scripts: [parent] } });
+    requests.get(parent).received = true;
+    doc.startupSnapshot = before;
+    assert.deepEqual(finish().inventory, { tags: 1, handed: 1, confirmed: 0, current: same });
+  }
+});
+
+test('two local choices for each shared address cannot be selected by target', async t => {
+  const site = preloadBuild();
+  const files = site.scripts;
+  const keys = [53, 54, 55, 56, 57];
+  const rows = keys.map(key => key + ',' + row('static/release/chunks/group-' + key + '.js', key + 21));
+  const calls = keys.map(key => 't.A(' + key + ')').join(';');
+  files['/table.js'] = file(registration('52,' + row(path, 73) + ',58,' + row(second.slice(7), 74)));
+  files['/caller.js'] = file(registration(['41,t=>{if(innerWidth<100)t.A(58);else t.A(52);' +
+    'if(innerWidth>900){' + calls + '}else{' + calls + '}}', ...rows].join(',')));
+  files['/start.js'] = file('addEventListener("load",()=>tools.r(41))' + ' '.repeat(65537));
+  const { checks, inventory } = await observe(t, site);
+  assert.equal(inventory.complete, false);
+  assert.equal(inventory.candidates, 12);
+  assert.equal(inventory.ambiguous, false); // Unique registration keys can still have multiple callers.
+  assert.equal(checks.length, 6);
+  assert.equal(checks[0].localStage, 'mapped');
+  for (const check of checks.slice(1)) {
+    assert.equal(check.callerShares, 'table');
+    assert.equal(check.localMatches, 2);
+    assert.equal(check.localStage, undefined);
+    assert.equal(check.prediction, 'absent');
+  }
+});

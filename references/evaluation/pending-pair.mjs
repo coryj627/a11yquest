@@ -2,6 +2,7 @@
 // No handoff or permission can be derived from this observation.
 import { requestMapping, describeRequest } from './module-mappings.mjs';
 import { captureOrigin } from './pending-origin.mjs';
+import { predictions } from './predict-mapping.mjs';
 
 export function stopBeforeDynamic(insert) {
   // Keep the ordinary checks on the first native hold and any later
@@ -26,6 +27,9 @@ export function stopBeforeDynamic(insert) {
   insert('interactive', '    entry.resolve(network.get(event.networkId));',
     '/* author */    doc.requests.get(event.request.url).held = true;');
   insert('static-styles', '    document(url, body) {', '/* author */    trialDocument: () => current,');
+  // Remember which immutable snapshot was current at the last handoff.
+  insert('interactive', '    before = predictor.snapshot();',
+    '    before = predictor.snapshot();\n/* author */    native.current().startupSnapshot = before;', '');
   insert('interactive', "  await context.route('**/*', async route => {", [
     "/* author */  stopped.addEventListener('abort', () => {",
     "/* author */    process.emit('pending-pair', start, scripts.pendingTargets(), initiators.native.current(),",
@@ -69,12 +73,15 @@ function watch(t, details) {
       }
     }
     snapshot = { routes, distinct, start, pending };
+    if (details && pending.length && pending.length <= 6) {
+      snapshot.inventory = captureStartup(doc, styles, pending);
+    }
   }
   process.once('pending-pair', capture);
   t.after(() => process.off('pending-pair', capture));
   return () => {
     if (!snapshot) return;
-    const { routes, distinct, start, pending } = snapshot;
+    const { routes, distinct, start, pending, inventory } = snapshot;
     snapshot = undefined;
     if (!pending) return { routes, distinct };
     const result = { routes, distinct, native: pending.length,
@@ -99,6 +106,7 @@ function watch(t, details) {
         }
         return check;
       });
+      if (inventory) result.inventory = inventory(result.checks);
       return result;
     }
     // Compare at most two independent browser requests against the same
@@ -116,5 +124,54 @@ function watch(t, details) {
       return { held, stage };
     });
     return result;
+  };
+}
+
+// #285. Use only the original inert tag inventory and the inputs already
+// handed off at the cutoff. Parse after shutdown. No results go to the guest.
+function captureStartup(doc, styles, pending) {
+  const start = doc.url, before = doc.startupSnapshot;
+  if (!before || !styles?.scriptHints || styles.sealed || styles.url !== start ||
+      styles.body !== doc.deliveries.get(start)) return;
+  const tags = styles.scriptHints.scripts.length;
+  const inputs = [];
+  for (const [url, bytes] of doc.deliveries) {
+    const request = doc.requests.get(url);
+    if (request?.type === 'Script') inputs.push({ url, bytes, reason: request.reason, received: request.received });
+  }
+  const current = pending.every(r => r.before === before);
+  return checks => {
+    const report = { tags, handed: inputs.length, confirmed: inputs.filter(s => s.received).length, current };
+    if (!current || before.accepted + before.skipped !== inputs.length ||
+        inputs.some(s => !s.received || !['parser', 'preload'].includes(s.reason))) return report;
+    const analysis = predictions(start, true);
+    const skipped = inputs.filter(s => !analysis.observe(s.bytes));
+    const set = analysis.snapshot();
+    if (set.accepted !== before.accepted || set.skipped !== before.skipped) return report;
+    // Anchor the loader to a verified original mapping. Equal URLs or
+    // suggestive frame positions alone cannot identify that source.
+    const anchor = pending.find((_, i) => checks[i].stage === 'mapped');
+    const loader = anchor?.stack?.frames[0];
+    const commonLoader = !!loader && pending.every(({ stack }) => {
+      const frame = stack?.frames[0];
+      return frame?.url === loader.url && frame.scriptId === loader.scriptId;
+    });
+    Object.assign(report, { accepted: set.accepted, skipped: set.skipped,
+      oversized: skipped.filter(s => s.bytes.length > 65536).length,
+      skippedPreloads: skipped.filter(s => s.reason === 'preload').length,
+      commonLoader, calls: set.calls, candidates: set.choices.length, ambiguous: set.ambiguous });
+    if (commonLoader) {
+      report.skippedLoader = skipped.some(s => s.url === loader.url);
+      report.complete = tags === inputs.length && skipped.length === 1 && report.skippedLoader;
+    }
+    // Test the positions individually even if the group exceeds its
+    // budget. A local match is neither a live prediction nor a grant.
+    for (const [i, { target, stack }] of pending.entries()) {
+      const matches = set.choices.filter(c => c.target === target);
+      checks[i].localMatches = matches.length;
+      if (set.ambiguous || matches.length !== 1 || !stack) continue;
+      checks[i].localStage = requestMapping({ url: start, target, ...stack }, matches[0], true).stage;
+    }
+    return report;
   };
 }
