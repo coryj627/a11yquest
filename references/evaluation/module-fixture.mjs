@@ -93,3 +93,10 @@ export function preloadBuild(target = '/start.js') {
   site.body = site.body.replace('<body>', '<link rel="preload" as="script" href="' + target + '"><body>');
   return site;
 }
+
+// #293. Synthetic allocations reproduce the aggregate counts only.
+export const workerSizes = [145000, 145000, 145000, 145000, 133136, 228714, 182968];
+export function denseRegistration(count) {
+  return registration(Array.from({ length: count }, (_, k) =>
+    (k + 1000) + ',t=>{const value=' + k + ';return [value,value+1]}').join(','));
+}

@@ -8,11 +8,11 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { concurrentTrial, inventoryTrial, pairedTrial, positionTrial, sharedTrial } from './first-visit.mjs';
+import { budgetTrial, concurrentTrial, inventoryTrial, pairedTrial, positionTrial, sharedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { boundLauncher } from './isolated-launch.mjs';
 import { boundedInventory } from './bounded-inventory.mjs';
-import { brief, file, preloadBuild, registration, row, startup } from './module-fixture.mjs';
+import { brief, denseRegistration, file, preloadBuild, registration, row, startup, workerSizes } from './module-fixture.mjs';
 
 const key = path => digest(new URL(path, start).href);
 const paths = Array.from({ length: 7 }, (_, i) => '/_next/static/release/chunks/part-' + i + '.js');
@@ -534,6 +534,7 @@ test('bounded inventory terminates a stalled worker without publishing a prefix'
   const inventory = boundedInventory('data:text/javascript,setInterval(()=>{},1000)', import.meta.url, counts);
   await assert.rejects(inventory.prepare(input, new AbortController().signal), /inventory unavailable/);
   assert.equal(counts.inventory.stop, 'time');
+  assert.equal(counts.inventory.detail, 'file');
   assert.equal(counts.inventory.parsed, 0);
   assert(!inventory.entries.has(input));
 });
@@ -699,5 +700,74 @@ test('duplicate positions cannot cover an ambiguous inventory or a seventh reque
       if (name === 'thirteen entries') assert.equal(result.candidateCount, 13);
       assert.deepEqual(result.groupTraffic.reads, []);
     }
+  });
+});
+
+// #293. Synthetic assignments reproduce the earlier combined byte count,
+// not a public page's script sizes, order, source or worker failure.
+test('isolated budget compares the same seven inputs across two ceilings and fresh ZIPs', async t => {
+  const options = alternatives(workerSizes);
+  const name = '/inventory-5.js';
+  options.site.scripts[name] = file(denseRegistration(1600).padEnd(workerSizes[5]));
+  await t.test('one MiB control', async t => {
+    const { result } = await visit(t, options.site, 0, positionTrial);
+    report(t, 'one MiB comparison', result);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.inventory.stop, 'total');
+    assert.equal(result.inventory.detail, 'bytes');
+    assert.equal(result.inventory.at, 7);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.groupTraffic.reads, []);
+  });
+
+  const fresh = await recorded(t, 6, 5, { ...options, trial: budgetTrial, inspect: r => {
+    assert.equal(r.firstVisit.resolved, 5);
+    assert.equal(r.inventory.bytes, 1124818);
+    assert.equal(r.inventory.parsed, 7);
+  } });
+  await fresh('expanded budget with reversed requests', { width: 900 });
+  const changed = await fresh('changed dense startup', { refuse: true, change: scripts => {
+    scripts[name].body = scripts[name].body.replace('value=0;', 'value=1;');
+  } });
+  assert.equal(changed.scriptRule, 'response');
+  assert(!changed.handoffs.includes(key(name)));
+  assert.deepEqual(changed.groupTraffic.reads, []);
+  const switched = await fresh('changed call under expanded budget', { width: 910, count: 0, refuse: true });
+  assert.equal(switched.scriptRule, 'position');
+  assert(switched.groupTraffic.reads.every(i => i === 0));
+  await fresh('original budget trial after refusals');
+});
+
+test('isolated budget allows exactly 1.25 MiB on exploration and fresh replay', async t => {
+  const options = inventoryFixture(Array(8).fill(163840));
+  const fresh = await recorded(t, 1, 1, { ...options, trial: budgetTrial, inspect: r => {
+    assert.equal(r.inventory.bytes, 1310720);
+    assert.equal(r.inventory.parsed, 8);
+  } });
+  await fresh('exact expanded budget');
+});
+
+test('isolated budget refuses excess inputs and conflicting keys before any child read', async t => {
+  for (const [label, sizes, detail] of [
+    ['aggregate plus one', [...Array(7).fill(163840), 163841], 'bytes'],
+    ['file plus one', [262145], 'size'],
+    ['ninth input', Array(9).fill(65537), 'count'],
+    ['late owner conflict', Array(8).fill(163840), 'ownership'],
+  ]) await t.test(label, async t => {
+    const { site } = inventoryFixture(sizes);
+    if (detail === 'ownership') {
+      const last = site.scripts['/inventory-7.js'];
+      last.body = last.body.replace('207,', '200,');
+    }
+    const { result } = await visit(t, site, 0, budgetTrial);
+    report(t, label, result);
+    assert.equal(result.status, 'interrupted');
+    if (detail === 'ownership') {
+      assert.equal(result.inventory.parsed, 8);
+      assert.equal(result.mappingStage, 'prediction');
+    } else assert.equal(result.inventory.detail, detail);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.deepEqual(result.groupTraffic.reads, []);
   });
 });

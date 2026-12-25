@@ -137,7 +137,7 @@ export function startupWorker(mapping = mappingSource()) {
 export function installMapping(insert, strategy, release = null) {
   concurrent(insert);
   const scripts = '../../skills/a11yquest-playwright/scripts/';
-  const bounded = release === 'inventory' || release === 'positions';
+  const bounded = release === 'inventory' || release === 'positions' || release === 'budget';
   const mapping = mappingSource();
   insert('interactive', 'export async function protectInteractive', [
     'let trialBase = import.meta.url;',
@@ -147,7 +147,7 @@ export function installMapping(insert, strategy, release = null) {
     mapping, predictions.toString(),
     ...(bounded ? [boundedInventory.toString(),
       'const inventory = counts => boundedInventory(' + JSON.stringify(startupWorker(mapping)) +
-      ', trialBase, counts);'] : []),
+      ', trialBase, counts, ' + JSON.stringify(release) + ');'] : []),
     'return { predictions, mappingReport, requestMapping' + (bounded ? ', inventory' : '') + ' };', '}',
     source(scripts + 'script-source-diagnostic.mjs'),
     strategy.toString(),
