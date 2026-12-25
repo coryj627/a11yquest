@@ -10,16 +10,24 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const paired = mode === 'paired';
+  const group = mode === 'concurrent';
+  const paired = mode === 'paired' || group;
   const observedOnly = mode === 'observed' || paired;
   check((mode === null || observedOnly) && dns.lookup.mock && https.request.mock && native &&
     start === 'https://field-station.example.org/');
   const predictor = tools.predictions(start);
   const trace = counts.firstVisit = { documents: 0, declared: 0, sheets: 0, children: 0 };
   const delivered = counts.handoffs = [];
-  let preload, proof, before = predictor.snapshot();
+  // One proof per address. The observer rejects repeated addresses and
+  // native IDs. Only the synthetic concurrency trial can keep more than one.
+  const proofs = new Map();
+  let preload, before = predictor.snapshot();
+  const complete = () => proofs.size > 0 && trace.children === proofs.size &&
+    [...proofs.values()].every(proof => proof.verified);
   native.session.on('Network.requestWillBeSent', event => {
-    if (event.type !== 'Script') return;
+    // Bound the wave at the browser request, before any child can execute.
+    // A later response hold can still prove the identity of an earlier request.
+    if (event.type !== 'Script' || (group && trace.children)) return;
     const request = native.current()?.requests.get(event.request.url);
     if (request?.stack && request.requestId === event.requestId) request.before = before;
   });
@@ -37,7 +45,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (type === 'Document') trace.documents++;
     if (type === 'Stylesheet') trace.sheets++;
     if (type !== 'Script') return;
-    if (url === proof?.url) {
+    if (proofs.has(url)) {
       counts.moduleStage = 'handoff';
       trace.children++;
       return;
@@ -51,7 +59,8 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     before = predictor.snapshot();
   });
   styles.isolatedSource = (doc, url, missing) => {
-    if (url !== proof?.url) return false;
+    const proof = proofs.get(url);
+    if (!proof) return false;
     check(missing && !proof.checked && proof.doc === native.current() &&
       doc.url === start && doc.body === proof.doc.deliveries.get(start));
     proof.checked = true;
@@ -62,10 +71,11 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     request(url, observer) {
       const doc = native.current();
       const request = doc?.requests.get(url);
-      if (!counts.boundary && proof) {
+      if (!counts.boundary && proofs.size && !group) {
         counts.additionalScript = request?.reason === 'parser' ? 'parser' : 'other';
       }
-      check(doc?.url === start && request?.type === 'Script' && !proof && !doc.deliveries.has(url));
+      check(doc?.url === start && request?.type === 'Script' && !doc.deliveries.has(url) && !proofs.has(url));
+      if (proofs.size) check(group && !request.reason && proofs.size < 6);
       if (request.reason === 'parser') return;
       if (paired && request.reason === 'preload') {
         check(!preload, 'secondPreload');
@@ -76,12 +86,21 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       // Report only the evidence already available at this native hold.
       // An absent attribution is never evidence of a dynamic insertion.
       counts.moduleStage = 'request';
-      counts.moduleOrigin = observer.explain(url);
+      const origin = observer.explain(url);
+      counts.moduleOrigin = origin;
       counts.moduleStack = !!request.stack;
       if (paired) check(preload?.verified && preload.sent, 'beforeHandoff');
       const set = request.before;
+      if (group) counts.mappingStage = !request.stack ? 'stack' : set ? 'prediction' : 'afterHandoff';
       if (paired && set) counts.candidateCount = set.choices.length;
-      check(request.stack && set && !set.ambiguous && set.choices.length > 0 && set.choices.length <= 2);
+      check(request.stack && set && !set.ambiguous &&
+        set.choices.length > 0 && set.choices.length <= (group ? 6 : 2));
+      if (group) {
+        // No second wave or new evidence from another child. Every call
+        // must still refer to the same original startup snapshot.
+        check(preload.doc === doc && preload.request.received && set === before && origin === 'externalScript');
+        check(!preload.declarations.some(raw => matchesScriptAddress(raw, start, url)));
+      }
       // #269. Unresolved calls cannot supply an address. The exact
       // executing call must still pass the independent stack check below.
       if (observedOnly) {
@@ -89,23 +108,23 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
         counts.unresolvedCalls = set.calls - set.choices.length;
         counts.requestedModule = hash('sha256', url);
       } else check(set.calls === set.choices.length);
-      const [first, second] = set.choices;
-      check(!second || first.target !== second.target && first.id !== second.id && first.key !== second.key);
+      for (const field of ['target', 'id', 'key']) {
+        check(new Set(set.choices.map(choice => choice[field])).size === set.choices.length);
+      }
       counts.moduleStage = 'caller';
       const selected = set.choices.find(choice => choice.target === url);
       const evidence = { url: start, target: url, ...request.stack };
       const mapping = selected && tools.requestMapping(evidence, selected);
       if (paired) counts.mappingStage = mapping?.stage ?? 'address';
       check(mapping?.mapped);
-      proof = { doc, url, evidence, selected };
+      proofs.set(url, { doc, request, evidence, selected });
       counts.moduleStage = 'mapped';
       trace.candidates = set.choices.length;
     },
     async checkSource(url, kind) {
       if (kind === 'document') return;
-      // Only this one request can use a browser-verified mapping instead
-      // of an original declaration. Do not consume a declaration early.
-      if (kind === 'script' && proof?.url === url) return;
+      // Only this request's proof can replace an original declaration.
+      if (kind === 'script' && proofs.has(url)) return;
       const hints = await styles.checkStartup(url, kind);
       if (!paired || kind !== 'script') return;
       // A parser request cannot stand in for the reviewed preload. Count
@@ -118,24 +137,25 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       }
       const path = new URL(url).pathname;
       const tags = hints.declarations.filter(matches);
-      check(preload.doc === native.current() && !preload.checked && !proof, 'document');
+      check(preload.doc === native.current() && !preload.checked && !proofs.size, 'document');
       check(hints.preloads.length === 1, 'hintCount');
       check(hintsHere[0] === path && hints.classic.includes(path), 'hint');
       check(tags.length === 1, 'tagCount');
       check(tags[0] === path && hints.scripts.includes(path) && hints.classicTags.includes(path), 'tag');
+      if (group) preload.declarations = [...hints.declarations, ...hints.preloads];
       preload.checked = true;
       counts.pairedStage = 'declared';
     },
     verify(url, kind, response) {
       if (kind === 'document') {
-        check(trace.documents === 0 ? url === start : trace.documents === 1 && proof?.verified && url !== start);
+        check(trace.documents === 0 ? url === start : trace.documents === 1 && complete() && url !== start);
         return;
       }
       if (kind === 'stylesheet') return;
       check(kind === 'script' && !response.importDigest);
       if (url === preload?.url) {
         check(response.scriptDigest, 'response');
-        check(!proof && preload.checked && !preload.verified &&
+        check(!proofs.size && preload.checked && !preload.verified &&
           preload.doc === native.current() && preload.request === preload.doc.requests.get(url) &&
           preload.request.reason === 'preload', 'identity');
         response.scriptDigest = hash('sha256', 'preload\n' + response.scriptDigest);
@@ -143,11 +163,13 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
         counts.pairedStage = 'source';
         return;
       }
-      if (url !== proof?.url) {
-        check(!proof && native.current()?.requests.get(url)?.reason === 'parser');
+      const proof = proofs.get(url);
+      if (!proof) {
+        check(!proofs.size && native.current()?.requests.get(url)?.reason === 'parser');
         return;
       }
-      check(proof.doc === native.current() && proof.checked && !proof.verified && response.scriptDigest);
+      check(proof.doc === native.current() && proof.doc.requests.get(url) === proof.request &&
+        proof.checked && !proof.verified && response.scriptDigest);
       counts.moduleStage = 'registration';
       check(tools.mappingReport({ ...proof.evidence, child: response.body }, proof.selected).linked);
       proof.verified = true;
@@ -158,7 +180,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     },
     confirm() {
       if (paired) check(preload?.verified && preload.sent, 'unconfirmed');
-      check(proof?.verified && trace.children === 1);
+      check(complete());
     },
   };
 }
@@ -173,7 +195,19 @@ export function observedTrial(insert) {
 
 // #273. Only generated copies in the synthetic lab can opt into this case.
 export function pairedTrial(insert) {
-  installFirstVisit(insert, 'paired');
+  installPaired(insert, 'paired');
+}
+
+// #279. This mode exists only inside the simulated first-visit comparison.
+// Preserve the literal media type too, including case, for every script.
+export function concurrentTrial(insert) {
+  installPaired(insert, 'concurrent');
+  insert('script-media', "        let value = hash('sha256', type + '\\n' + hash('sha256', response.body));",
+    "        let value = hash('sha256', response.headers['content-type'] + '\\n' + hash('sha256', response.body));", '');
+}
+
+function installPaired(insert, mode) {
+  installFirstVisit(insert, mode);
   // Reuse the offline template and the existing complete hint inventory.
   // A modulepreload or multi-token rel alone is not a classic script hint.
   insert('static-styles', '/* dependency */      if (declarations.length || preloads.length) return { styles, scripts, declarations, preloads };', [
@@ -195,7 +229,7 @@ function installFirstVisit(insert, mode) {
   insert('interactive', "      if (kind === 'script') trial.request(target.href);",
     "      if (kind === 'script') trial.request(target.href, initiators);", '');
   // Limit this lab to plain same-origin paths, checked declarations and
-  // the single mapped insertion. Do not grant a parameter or redirect path.
+  // mapped insertions. Do not grant a parameter or redirect path.
   insert('interactive', "      requireScope(parsed?.origin === origin, 'origin', resource);",
     "      requireScope(!parsed?.search && ['document', 'script', 'stylesheet'].includes(kind), 'request', resource);");
   insert('interactive', '      if (initial && [301, 302, 307, 308].includes(statusCode)) {',
