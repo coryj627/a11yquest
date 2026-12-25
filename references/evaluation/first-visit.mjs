@@ -10,7 +10,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const positions = mode === 'positions';
+  const positions = mode === 'positions' || mode === 'budget';
   const bounded = mode === 'inventory' || positions;
   const shared = mode === 'shared' || bounded;
   const group = mode === 'concurrent' || shared;
@@ -276,7 +276,17 @@ export function positionGroups(choices) {
 }
 
 export function positionTrial(insert) {
-  installInventory(insert, 'positions');
+  installPositions(insert, 'positions');
+}
+
+// #293. Keep all position and replay checks. The larger byte allowance
+// belongs only to this copy with simulated DNS and HTTPS.
+export function budgetTrial(insert) {
+  installPositions(insert, 'budget');
+}
+
+function installPositions(insert, mode) {
+  installInventory(insert, mode);
   insert('interactive', 'async function firstVisit(mode, start, native, counts, requireScope, styles, tools) {',
     positionGroups.toString());
   // A response fingerprint cannot check a new call site before the read.

@@ -376,6 +376,8 @@ test('a worker failure discards earlier large registrations', async t => {
     { url: start, body, scriptHints: { scripts: [...deliveries.keys()].slice(1) } });
   const { positions } = await finish({ isConnected: () => false });
   assert.equal(positions.inventory.stop, 'worker');
+  assert.equal(positions.inventory.detail, 'syntax');
+  assert.equal(positions.inventory.at, 6);
   assert.equal(positions.inventory.parsed, 5);
   assert.equal(positions.complete, false);
   assert.equal(positions.basis, 'original');
@@ -396,6 +398,8 @@ test('valid files within the individual cap can still exceed the aggregate budge
   assert.equal(positions.bytes, 1124818);
   assert.equal(positions.overLimit, 0);
   assert.equal(positions.inventory.stop, 'total');
+  assert.equal(positions.inventory.detail, 'bytes');
+  assert.equal(positions.inventory.at, 7);
   assert.equal(positions.inventory.parsed, 6);
   assert.equal(positions.complete, false);
   assert.equal(positions.basis, 'original');
