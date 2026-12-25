@@ -10,7 +10,8 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const bounded = mode === 'inventory';
+  const positions = mode === 'positions';
+  const bounded = mode === 'inventory' || positions;
   const shared = mode === 'shared' || bounded;
   const group = mode === 'concurrent' || shared;
   const paired = mode === 'paired' || group;
@@ -24,6 +25,29 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
   // One proof per address. The observer rejects repeated addresses and
   // native IDs. Only the synthetic concurrency trial can keep more than one.
   const proofs = new Map();
+  // #289. More candidate sites do not permit more browser requests.
+  // A pair must agree on one child and identify distinct calls within
+  // the same verified registration. Keep the original ID and key
+  // exclusions between different addresses.
+  function alternatives(choices, url) {
+    const byAddress = Map.groupBy(choices, c => c.target);
+    check(byAddress.size <= 7);
+    const ids = new Set(), keys = new Set();
+    for (const group of byAddress.values()) {
+      const [a, b] = group;
+      check(group.length <= 2 && !ids.has(a.id) && !keys.has(a.key));
+      if (b) {
+        check(a.id === b.id && !keys.has(b.key) && a.caller === b.caller &&
+          a.table === a.caller && b.table === b.caller &&
+          [a, b].every(c => Number.isSafeInteger(c.callSite) && Number.isSafeInteger(c.loadSite)) &&
+          a.callSite !== b.callSite && (a.key === b.key) === (a.loadSite === b.loadSite));
+        keys.add(b.key);
+      }
+      ids.add(a.id);
+      keys.add(a.key);
+    }
+    return byAddress.get(url) ?? [];
+  }
   const unclassified = [];
   let preload, before = predictor.snapshot();
   const complete = () => proofs.size > 0 && trace.children === proofs.size &&
@@ -108,7 +132,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       if (group) counts.mappingStage = !request.stack ? 'stack' : set ? 'prediction' : 'afterHandoff';
       if (paired && set) counts.candidateCount = set.choices.length;
       check(request.stack && set && !set.ambiguous &&
-        set.choices.length > 0 && set.choices.length <= (group ? 6 : 2));
+        set.choices.length > 0 && set.choices.length <= (positions ? 12 : group ? 6 : 2));
       if (group) {
         // No second wave or new evidence from another child. Every call
         // must still refer to the same original startup snapshot.
@@ -122,15 +146,19 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
         counts.unresolvedCalls = set.calls - set.choices.length;
         counts.requestedModule = hash('sha256', url);
       } else check(set.calls === set.choices.length);
-      for (const field of ['target', 'id', 'key']) {
-        check(new Set(set.choices.map(choice => choice[field])).size === set.choices.length);
+      if (!positions) {
+        for (const field of ['target', 'id', 'key']) {
+          check(new Set(set.choices.map(choice => choice[field])).size === set.choices.length);
+        }
       }
+      const choices = positions ? alternatives(set.choices, url) : set.choices.filter(c => c.target === url);
       counts.moduleStage = 'caller';
-      const selected = set.choices.find(choice => choice.target === url);
       const evidence = { url: start, target: url, ...request.stack };
-      const mapping = selected && tools.requestMapping(evidence, selected, shared);
-      if (paired) counts.mappingStage = mapping?.stage ?? 'address';
-      check(mapping?.mapped);
+      const results = choices.map(choice => tools.requestMapping(evidence, choice, shared));
+      if (paired) counts.mappingStage = choices.length === 2 ? 'position' : results[0]?.stage ?? 'address';
+      const matches = choices.filter((_, i) => results[i].mapped);
+      check(matches.length === 1);
+      const [selected] = matches;
       // An unsupported registration can hide a competing key. Only the
       // separately verified loader may fall outside the module inventory.
       if (shared) {
@@ -139,11 +167,15 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
         counts.mappingStage = 'ownership';
         check(preload.startup === trace.declared && unclassified.length === 1 &&
           unclassified[0] === evidence.frames[0].url);
-        counts.mappingStage = mapping.stage;
+        counts.mappingStage = 'mapped';
       }
       proofs.set(url, { doc, request, evidence, selected });
       counts.moduleStage = 'mapped';
       trace.candidates = set.choices.length;
+      if (positions && choices.length === 2) {
+        trace.resolved = (trace.resolved ?? 0) + 1;
+        return selected;
+      }
     },
     async checkSource(url, kind) {
       if (kind === 'document') return;
@@ -235,7 +267,29 @@ export function sharedTrial(insert) {
 }
 
 export function inventoryTrial(insert) {
-  installGroup(insert, 'inventory');
+  installInventory(insert, 'inventory');
+}
+
+export function positionTrial(insert) {
+  installInventory(insert, 'positions');
+  // A response fingerprint cannot check a new call site before the read.
+  // Bind a second digest in the same per-document ledger for each pair.
+  insert('script-media', '    request(url, resourceProgress) {', [
+    '    position(url, selected) {',
+    '      if (!selected) return;',
+    "      const key = hash('sha256', 'position\\n' + url);",
+    "      const value = hash('sha256', JSON.stringify(selected));",
+    "      check(current && !current.sealed && !Object.hasOwn(current.files, key), 'position');",
+    "      if (expected) check(current.reviewed?.[key] === value, 'position');",
+    '      current.files[key] = value;',
+    '    },',
+  ].join('\n'));
+  insert('interactive', "      if (kind === 'script') trial.request(target.href, initiators);",
+    "      if (kind === 'script') scripts.position(target.href, trial.request(target.href, initiators));", '');
+}
+
+function installInventory(insert, mode) {
+  installGroup(insert, mode);
   // Read only verified startup responses, after fingerprint checks and
   // before handoff. The loader, browser frames and children retain 64 KiB.
   insert('interactive', '/* scripts */      if (verifyScript) verifyScript(response);', [
