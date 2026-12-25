@@ -5,6 +5,7 @@ import { concurrent } from './guest-trial.mjs';
 import { chunkRegistration } from './public-navigation.mjs';
 import { snapshotStack } from './module-mappings.mjs';
 import { predictions } from './predict-mapping.mjs';
+import { boundedInventory, inventoryWorker } from './bounded-inventory.mjs';
 
 async function isolatedDelivery(release, start, native, counts, requireScope, styles, tools) {
   const { default: dns } = await import('node:dns/promises');
@@ -125,6 +126,7 @@ export function installMapping(insert, strategy, release = null) {
   const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
     .replace(/^import .+\n/gm, '').replace(/^export /gm, '');
   const scripts = '../../skills/a11yquest-playwright/scripts/';
+  const bounded = release === 'inventory';
   const mapping = source('./module-mappings.mjs').split('// Disposable author only.')[0]
     .replace("createRequire(new URL('../ilts-04/package.json', import.meta.url))",
       "process.getBuiltinModule('node:module').createRequire(trialBase)");
@@ -133,7 +135,11 @@ export function installMapping(insert, strategy, release = null) {
     "/* author */trialBase = new URL('../../../references/ilts-04/package.json', import.meta.url);",
     'function forecastTools() {',
     chunkRegistration.toString(), source(scripts + 'script-loading-operation.mjs'),
-    mapping, predictions.toString(), 'return { predictions, mappingReport, requestMapping };', '}',
+    mapping, predictions.toString(),
+    ...(bounded ? [boundedInventory.toString(),
+      'const inventory = counts => boundedInventory(' + JSON.stringify(inventoryWorker(chunkRegistration, mapping)) +
+      ', trialBase, counts);'] : []),
+    'return { predictions, mappingReport, requestMapping' + (bounded ? ', inventory' : '') + ' };', '}',
     source(scripts + 'script-source-diagnostic.mjs'),
     strategy.toString(),
   ].join('\n'));
