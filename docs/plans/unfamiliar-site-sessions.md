@@ -351,3 +351,11 @@ For [#275](https://github.com/coryj627/a11yquest/issues/275), the local preview 
 The first attempt confirmed all 39 handed-off responses in 1,450 ms of browser work. They covered one document, three stylesheets and 35 declared scripts, including the preload. Dynamic evaluation remained blocked twice. One request matched a candidate from two possible mappings. The guest stopped on overlapping script checks at setup, with one refusal. The first dynamic file did not reach dispatch. Its registration and bytes are unknown. The overlap record does not establish how many additional requests there were, their initiators or their relationship to the other candidate.
 
 No header click, arrival, public save, ZIP, human session or model transfer occurred. The [earlier refusal](#limited-first-use-trial) stands. The offline rehearsal completed both the action and independent ZIP. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Overlapping script measurement
+
+For [#277](https://github.com/coryj627/a11yquest/issues/277), a separate [initial page observation](specs/pending-pair.md) retained both previews, all five instructions in order and the identical first action. It prohibited all dynamic reads, clicks and further navigation. It cannot identify the earlier [first attempt](#verified-preload-and-pending-scripts) retrospectively.
+
+The disconnected guest confirmed the preload and all 39 handed-off responses, with two blocked evaluations, one command and one stop in 1,847 ms. The script ledger contained six pending checks at distinct addresses. Chromium independently reported six pending script requests on the document. One had a verified response hold and an independently matched mapping. No claim is possible about the other five callers or whether their files were necessary.
+
+**Zero actions were verified.** No dynamic file, save, ZIP, participant session or model transfer followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
