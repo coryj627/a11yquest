@@ -72,17 +72,22 @@ function mapping(bundle, invocation, each) {
 
 // #261. Read the supported declarations without a request, frame or
 // child inventory. Never choose a branch using the observed target.
-export function mappingEntries(bytes) {
+export function mappingEntries(bytes, positions = false) {
   const bundle = chunkRegistration(bytes, parser, true, true);
   if (!bundle) return;
   const requests = invocations(bundle, 'A').map(({ path, key }) => {
     const argument = only(path.node.arguments);
-    return { requester: key, key: numeric(argument, bundle.source) ? argument.value : null };
+    const request = { requester: key, key: numeric(argument, bundle.source) ? argument.value : null };
+    if (positions) request.site = path.node.callee.property.start;
+    return request;
   });
   const rows = [];
   for (const call of invocations(bundle, 'l')) {
-    try { rows.push(mapping(bundle, call)); }
-    catch { /* Unresolved keys cannot produce a prediction. */ }
+    try {
+      const row = mapping(bundle, call);
+      if (positions) row.site = call.path.node.callee.property.start;
+      rows.push(row);
+    } catch { /* Unresolved keys cannot produce a prediction. */ }
   }
   return { keys: [...bundle.modules.keys()], requests, rows };
 }
@@ -114,18 +119,18 @@ function loaderEvidence(bytes, frames, split, target, url) {
 
 // The input is a snapshot of the existing observer at request time. Only
 // same-document, previously received scripts may supply a call site.
-export function mappingReport(sample, prediction) {
-  return inspectMapping(sample, prediction, true);
+export function mappingReport(sample, prediction, shared = false) {
+  return inspectMapping(sample, prediction, { checkFile: true, shared });
 }
 
 // #263. The request can support the caller, exact path and expected
 // continuation even when there is no registration to check.
-export function requestMapping(sample, prediction) {
-  const { stage } = inspectMapping(sample, prediction, false);
+export function requestMapping(sample, prediction, shared = false) {
+  const { stage } = inspectMapping(sample, prediction, { shared });
   return { stage, mapped: stage === 'mapped' };
 }
 
-function inspectMapping({ url, target, seen, frames, count, child } = {}, prediction, checkFile, detail) {
+function inspectMapping({ url, target, seen, frames, count, child } = {}, prediction, { checkFile, detail, shared }) {
   const report = { stage: 'stack', linked: false };
   // Only the post-visit observer asks which requirement failed. Keep
   // requestMapping and mappingReport independent of these labels.
@@ -171,19 +176,33 @@ function inspectMapping({ url, target, seen, frames, count, child } = {}, predic
     if (detail && sources.size === 2) {
       detail.callerShares = selected.at(-1) === selected[0] ? 'loader' : 'table';
     }
-    stackCheck(sources.size === 3, 'sourceCount');
+    // Only the isolated experiment may bind two roles to one parser
+    // response. The loader must remain a different verified script.
+    const together = shared === true && selected[split] === selected.at(-1);
+    if (together) {
+      stackCheck(sources.size === 2 && selected[0].hash !== selected[split].hash &&
+        prediction?.caller === prediction?.table && Number.isSafeInteger(prediction?.callSite) &&
+        Number.isSafeInteger(prediction?.loadSite), 'sourceCount');
+    } else stackCheck(sources.size === 3 && prediction?.callSite === undefined, 'sourceCount');
     for (const script of sources) stackCheck(hash('sha256', script.bytes) === script.hash, 'sourceBytes');
     report.stage = 'loader';
     loaderEvidence(selected[0].bytes, frames, split, target, url);
     report.stage = 'mapping';
     const table = chunkRegistration(selected[split].bytes, parser, true, true);
-    const link = mapping(table, only(invocations(table, 'l', frames[split])), frames[split + 1]);
+    const load = only(invocations(table, 'l', frames[split]));
+    const link = mapping(table, load, frames[split + 1]);
     report.stage = 'requester';
-    const requester = chunkRegistration(selected.at(-1).bytes, parser, true, true);
+    const requester = together ? table : chunkRegistration(selected.at(-1).bytes, parser, true, true);
     const request = only(invocations(requester, 'A', frames[split + 3]));
     const key = only(request.path.node.arguments);
-    requireEvidence(numeric(key, requester.source) && request.key > 0 && key.value === link.key &&
-      !requester.modules.has(link.key) && !table.modules.has(request.key));
+    requireEvidence(numeric(key, requester.source) && request.key > 0 && key.value === link.key);
+    if (together) {
+      // Resolve both Chromium positions independently in the same syntax
+      // tree. Each receiver must bind to its own unique factory parameter.
+      requireEvidence(request.key !== link.key && request.owner !== load.owner &&
+        request.path.node.callee.property.start === prediction.callSite &&
+        load.path.node.callee.property.start === prediction.loadSite);
+    } else requireEvidence(!requester.modules.has(link.key) && !table.modules.has(request.key));
     report.stage = 'path';
     requireEvidence(origin + link.path === target);
     if (prediction) {
@@ -278,7 +297,7 @@ export function describeRequest(sample, before, lists) {
     result.prediction = conflict ? 'ambiguous' : selected ? 'exact' : 'absent';
   }
   const detail = {};
-  const { stage } = inspectMapping(sample, selected, false, detail);
+  const { stage } = inspectMapping(sample, selected, { detail });
   result.stage = stage === 'mapped' && !selected ? 'unpredicted' : stage;
   if (stage === 'stack') {
     result.depth = count;

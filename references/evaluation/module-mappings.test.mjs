@@ -3,7 +3,8 @@ import test from 'node:test';
 import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { mappingReport, mappingTrial, watchMapping } from './module-mappings.mjs';
+import { mappingReport, mappingTrial, requestMapping, watchMapping } from './module-mappings.mjs';
+import { predictions } from './predict-mapping.mjs';
 import { brief, child, fixture, path, registration, row } from './module-fixture.mjs';
 
 async function visit(t, create, vary = () => {}) {
@@ -157,5 +158,36 @@ test('one ZIP checks the reviewed route, mapping, response and heading on each f
         assert.equal(replay.requests, 6);
       } else assert.equal(replay.scriptRule, 'response');
     }
+  }
+});
+
+test('shared modules require both predicted positions and independent browser evidence', async t => {
+  const source = registration('41,t=>{t.A(52)},52,' + row(path, 73));
+  const predictor = predictions(start, true);
+  predictor.observe(Buffer.from(source));
+  const before = predictor.snapshot().single;
+  assert(Object.isFrozen(before));
+  assert.equal(before.caller, before.table);
+  assert.equal(before.callSite, source.indexOf('A(52)'));
+  assert.equal(before.loadSite, source.indexOf('l(x)'));
+  const { sample, result } = await visit(t, await narrowGuest(t), files => {
+    files['/caller.js'].body = source;
+    files['/table.js'].body = registration('42,()=>{}');
+  });
+  assert.equal(result.boundary, 'scriptSource');
+  assert.equal(mappingReport(sample, before).linked, false);
+  assert.equal(requestMapping(sample, undefined, true).mapped, false);
+  assert.equal(requestMapping(sample, before, true).mapped, true);
+  assert.equal(mappingReport(sample, before, true).linked, true);
+  for (const field of ['callSite', 'loadSite', 'requester', 'key', 'id', 'caller', 'table', 'target']) {
+    const wrong = { ...before, [field]: before[field] + 1 };
+    assert.equal(requestMapping(sample, wrong, true).mapped, false, field);
+    assert.equal(mappingReport(sample, wrong, true).linked, false, field);
+  }
+  const split = sample.frames.findIndex(f => f.scriptId !== sample.frames[0].scriptId);
+  for (const index of [0, split, split + 1, split + 2, split + 3]) {
+    const copy = structuredClone(sample);
+    copy.frames[index].columnNumber++;
+    assert.equal(requestMapping(copy, before, true).mapped, false);
   }
 });

@@ -10,17 +10,19 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const group = mode === 'concurrent';
+  const shared = mode === 'shared';
+  const group = mode === 'concurrent' || shared;
   const paired = mode === 'paired' || group;
   const observedOnly = mode === 'observed' || paired;
   check((mode === null || observedOnly) && dns.lookup.mock && https.request.mock && native &&
     start === 'https://field-station.example.org/');
-  const predictor = tools.predictions(start);
+  const predictor = tools.predictions(start, shared);
   const trace = counts.firstVisit = { documents: 0, declared: 0, sheets: 0, children: 0 };
   const delivered = counts.handoffs = [];
   // One proof per address. The observer rejects repeated addresses and
   // native IDs. Only the synthetic concurrency trial can keep more than one.
   const proofs = new Map();
+  const unclassified = [];
   let preload, before = predictor.snapshot();
   const complete = () => proofs.size > 0 && trace.children === proofs.size &&
     [...proofs.values()].every(proof => proof.verified);
@@ -48,6 +50,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (proofs.has(url)) {
       counts.moduleStage = 'handoff';
       trace.children++;
+      if (shared && proofs.get(url).selected.callSite !== undefined) trace.shared = (trace.shared ?? 0) + 1;
       return;
     }
     if (url === preload?.url) {
@@ -55,7 +58,8 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       counts.pairedStage = 'handoff';
     }
     trace.declared++;
-    predictor.observe(native.current().deliveries.get(url));
+    const classified = predictor.observe(native.current().deliveries.get(url));
+    if (shared && !classified) unclassified.push(url);
     before = predictor.snapshot();
   });
   styles.isolatedSource = (doc, url, missing) => {
@@ -114,9 +118,19 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       counts.moduleStage = 'caller';
       const selected = set.choices.find(choice => choice.target === url);
       const evidence = { url: start, target: url, ...request.stack };
-      const mapping = selected && tools.requestMapping(evidence, selected);
+      const mapping = selected && tools.requestMapping(evidence, selected, shared);
       if (paired) counts.mappingStage = mapping?.stage ?? 'address';
       check(mapping?.mapped);
+      // An unsupported registration can hide a competing key. Only the
+      // separately verified loader may fall outside the module inventory.
+      if (shared) {
+        // Each handoff already required a unique request and a declared
+        // address. Do not infer a complete inventory from a partial page.
+        counts.mappingStage = 'ownership';
+        check(preload.startup === trace.declared && unclassified.length === 1 &&
+          unclassified[0] === evidence.frames[0].url);
+        counts.mappingStage = mapping.stage;
+      }
       proofs.set(url, { doc, request, evidence, selected });
       counts.moduleStage = 'mapped';
       trace.candidates = set.choices.length;
@@ -143,6 +157,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       check(tags.length === 1, 'tagCount');
       check(tags[0] === path && hints.scripts.includes(path) && hints.classicTags.includes(path), 'tag');
       if (group) preload.declarations = [...hints.declarations, ...hints.preloads];
+      if (shared) preload.startup = hints.scripts.length;
       preload.checked = true;
       counts.pairedStage = 'declared';
     },
@@ -171,7 +186,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       check(proof.doc === native.current() && proof.doc.requests.get(url) === proof.request &&
         proof.checked && !proof.verified && response.scriptDigest);
       counts.moduleStage = 'registration';
-      check(tools.mappingReport({ ...proof.evidence, child: response.body }, proof.selected).linked);
+      check(tools.mappingReport({ ...proof.evidence, child: response.body }, proof.selected, shared).linked);
       proof.verified = true;
       counts.moduleStage = 'registered';
       // Bind the mapping as well as the original disposition and the
@@ -201,7 +216,16 @@ export function pairedTrial(insert) {
 // #279. This mode exists only inside the simulated first-visit comparison.
 // Preserve the literal media type too, including case, for every script.
 export function concurrentTrial(insert) {
-  installPaired(insert, 'concurrent');
+  installGroup(insert, 'concurrent');
+}
+
+// #283. Only the disconnected comparison opts into shared registrations.
+export function sharedTrial(insert) {
+  installGroup(insert, 'shared');
+}
+
+function installGroup(insert, mode) {
+  installPaired(insert, mode);
   insert('script-media', "        let value = hash('sha256', type + '\\n' + hash('sha256', response.body));",
     "        let value = hash('sha256', response.headers['content-type'] + '\\n' + hash('sha256', response.body));", '');
 }
