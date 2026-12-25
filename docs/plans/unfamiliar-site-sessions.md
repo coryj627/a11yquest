@@ -370,3 +370,13 @@ For [#281](https://github.com/coryj627/a11yquest/issues/281), two fresh disconne
 | Separate comparison with the failed rule recorded | 1,320 ms | Same counts. Each of the five failed the distinct source count check in the first ten frames. The original records cannot identify which two positions shared a source. |
 
 Each guest confirmed all 39 startup responses, including the matching preload. Both refused dynamic evaluation twice and stopped on an additional unverified script during the first command. All six dynamic requests were withheld in each visit. **Zero actions were verified.** No further navigation, approval, save, ZIP, model transfer or participant session took place. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Caller positions and startup inventory
+
+For [#285](https://github.com/coryj627/a11yquest/issues/285), one fresh network-disconnected browser retained the five instructions in order and the same first header action in both previews. The [read-only observer](specs/shared-observation.md) stopped during setup on an additional unverified script. This visit cannot identify the files in the [earlier observations](#individual-pending-requests).
+
+In 1,359 ms of browser work the guest issued one command and confirmed 39 startup responses. These were one document, three stylesheets and 35 declared scripts including the paired preload. All six pending native requests shared the same startup snapshot. Only the first two had verified route holds. Only the first matched a live prediction. Caller positions for the other five shared their mapping file in each case.
+
+The inventory did not qualify. The parser recognized 27 registrations, leaving the separate loader and seven scripts over 64 KiB. The post-visit comparison found 12 candidate entries, including two for each unresolved address. No ambiguous entry was selected.
+
+**Zero dynamic reads and zero confirmed actions.** No retry, second navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
