@@ -5,9 +5,9 @@ import test from 'node:test';
 import { start, simulateDocuments, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { firstVisitTrial, observedTrial, stopAtFirstScript } from './first-visit.mjs';
+import { firstVisitTrial, observedTrial, pairedTrial, stopAtFirstScript } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { brief, child, file, mixedCaller, pairBuild, path, registration, row, second, startup } from './module-fixture.mjs';
+import { brief, child, file, mixedCaller, pairBuild, path, preloadBuild, registration, row, second, startup } from './module-fixture.mjs';
 
 const css = '/base.css';
 const address = input => digest(new URL(input, start).href);
@@ -432,5 +432,129 @@ test('unresolved alternatives never authorize an unverified request', async t =>
       assert.equal(net.requests.includes(child), mode === 'wrong registration');
       assert.equal(net.requests.includes(second), false);
     });
+  }
+});
+
+test('a paired preload can start the app but never establish a dynamic mapping', async t => {
+  const previous = await trialGuest(t, observedTrial);
+  const control = await visit(t, previous, preloadBuild());
+  assert.equal(control.result.status, 'interrupted');
+  assert.equal(control.counts.moduleOrigin, 'preload');
+  assert.equal(control.net.requests.includes('/start.js'), false);
+  const create = await trialGuest(t, pairedTrial);
+  for (const path of ['/start.js', '/runtime.js', '/table.js', '/caller.js']) await t.test(path, async t => {
+    const { net, result, trace, counts } = await visit(t, create, preloadBuild(path));
+    assert.equal(counts.pairedStage, 'handoff');
+    assert.equal(net.requests.filter(request => request === path).length, 1);
+    assert.equal(trace.declared, 4);
+    if (path === '/start.js') {
+      assert.equal(result.status, 'complete');
+      assert.equal(trace.children, 1);
+      assert.equal(result.confirmed.length, 1);
+    } else {
+      assert.equal(result.status, 'interrupted');
+      assert.equal(result.approve, undefined);
+      assert.deepEqual(result.confirmed, []);
+      assert.equal(counts.moduleStage, 'caller');
+      assert.equal(trace.children, 0);
+      assert.equal(net.requests.includes(child), false);
+      assert.equal(net.requests.includes('/article'), false);
+    }
+  });
+});
+
+test('a paired preload requires one literal hint and one eligible original tag', async t => {
+  const create = await trialGuest(t, pairedTrial);
+  const tag = '<script src="/start.js"></script>';
+  const hint = '<link rel="preload" as="script" href="/start.js">';
+  for (const [mode, before, after] of [
+    ['missing', tag, ''],
+    ['duplicate', tag, tag + tag],
+    ['inactive', tag, '<template>' + tag + '</template>'],
+    ['alias', tag, tag + tag.replace('/start.js', '/./start.js')],
+    ['different file', tag, tag.replace('/start.js', '/elsewhere.js')],
+    ['module', tag, '<script type="module" src="/start.js"></script>'],
+    ['duplicate hint', hint, hint + hint],
+    ['hint with alias', hint, hint.replace('/start.js', '/./start.js')],
+    ['extra preload', hint, hint + hint.replace('/start.js', '/runtime.js')],
+    ['unmatched rel', hint, hint.replace('rel="preload"', 'rel="preload alternate"')],
+  ]) await t.test(mode, async t => {
+    const site = preloadBuild();
+    site.body = site.body.replace(before, after);
+    const { net, result, trace, counts } = await visit(t, create, site);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(counts.pairedStage, undefined);
+    assert.equal(trace.children, 0);
+    for (const url of ['/start.js', '/elsewhere.js', child, '/article']) assert(!net.requests.includes(url));
+  });
+});
+
+test('paired preload cannot fall back to parser attribution or an unchecked response', async t => {
+  for (const mode of ['parser', 'no disposition']) await t.test(mode, async t => {
+    const create = await trialGuest(t, insert => {
+      pairedTrial(insert);
+      // Keep the same HTML, Chromium request identity and files. Change
+      // only the attribution reported to the observer in this control.
+      if (mode === 'parser') insert('script-initiator',
+        "    if (request.isLinkPreload === true || initiator.type === 'preload') {",
+        "    if (request.url.endsWith('/start.js')) { entry.reason = 'parser'; return; }");
+    });
+    const site = preloadBuild();
+    if (mode === 'no disposition') {
+      delete site.scripts['/start.js'].headers['content-disposition'];
+      delete site.scripts['/start.js'].fields['content-disposition'];
+    }
+    const { net, result, counts } = await visit(t, create, site);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(net.requests.includes('/start.js'), mode === 'no disposition');
+    assert(!counts.handoffs.includes(address('/start.js')));
+    assert(!net.requests.includes(child));
+  });
+});
+
+test('fresh ZIPs recheck the paired preload, selected module and destination', async t => {
+  const create = await trialGuest(t, pairedTrial);
+  const visitSite = preloadBuild();
+  visitSite.article = '<style>@media (width:1100px){h1{display:none}}</style>' + visitSite.article;
+  const { app, result, counts } = await visit(t, create, visitSite);
+  assert.equal(result.status, 'complete');
+  assert.equal(counts.pairedStage, 'handoff');
+  assert.equal(result.confirmed[0].navigation.area, 'header');
+  const saved = await app('approve', { token: result.approve });
+  let pin;
+  for (const mode of ['matching', 'markup', 'preloaded bytes', 'module', 'wrong destination', 'hidden', 'restored']) {
+    const archive = await app('export', saved);
+    pin ??= archive.sha256;
+    assert.equal(archive.sha256, pin);
+    const { cwd } = await extract(t, app, archive);
+    const copy = structuredClone(visitSite);
+    if (mode === 'matching' || mode === 'restored') {
+      const replay = await simulate(cwd, copy);
+      assert.equal(replay.unassisted.outcome, 'completed');
+      assert.equal(replay.unassisted.confirmed.length, 1);
+      assert.equal(replay.pairedStage, 'handoff');
+      assert.equal(replay.firstVisit.children, 1);
+      assert.deepEqual(replay.handoffs.slice().sort(), counts.handoffs.slice().sort());
+      continue;
+    }
+    if (mode === 'hidden') {
+      const blocked = await refused(cwd, copy, 1100);
+      assert.equal(blocked.unassisted.reason, 'outcome');
+      assert.deepEqual(blocked.handoffs.slice().sort(), counts.handoffs.slice().sort());
+      continue;
+    }
+    if (mode === 'markup') copy.body = pairBuild().body;
+    if (mode === 'preloaded bytes') copy.scripts['/start.js'].body += '\n';
+    if (mode === 'module') copy.scripts[child].body += '\n';
+    if (mode === 'wrong destination') copy.article = '<h1>Another destination</h1>';
+    const blocked = await refused(cwd, copy);
+    assert.equal(blocked.scriptRule, 'response');
+    if (mode === 'preloaded bytes') assert.equal(blocked.pairedStage, 'source');
+    const changed = { markup: '/', 'preloaded bytes': '/start.js', module: child, 'wrong destination': '/article' };
+    assert(!blocked.handoffs.includes(address(changed[mode])));
   }
 });

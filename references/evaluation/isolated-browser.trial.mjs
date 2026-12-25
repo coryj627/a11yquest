@@ -9,8 +9,8 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { boundLauncher, launcher } from './isolated-launch.mjs';
-import { firstVisitTrial, observedTrial } from './first-visit.mjs';
-import { brief as moduleBrief, child, mixedCaller, pairBuild } from './module-fixture.mjs';
+import { firstVisitTrial, observedTrial, pairedTrial } from './first-visit.mjs';
+import { brief as moduleBrief, child, mixedCaller, pairBuild, preloadBuild } from './module-fixture.mjs';
 import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
 import { workspace } from '../../web/workspace.mjs';
 import { brokerLab, release } from './resource-broker.mjs';
@@ -526,10 +526,13 @@ test('first-visit fingerprints hold across disconnected browser containers', { t
   t => isolatedRecording(t, firstVisitTrial));
 test('the observed call and launcher must match in disconnected browser containers', { timeout: 120000 },
   t => isolatedRecording(t, observedTrial));
+test('one paired preload stays separate from the mapped child in disconnected containers', { timeout: 120000 },
+  t => isolatedRecording(t, pairedTrial));
 
 async function isolatedRecording(t, configure) {
-  const mixed = configure === observedTrial;
-  const site = pairBuild();
+  const paired = configure === pairedTrial;
+  const mixed = paired || configure === observedTrial;
+  const site = paired ? preloadBuild() : pairBuild();
   if (mixed) site.scripts['/caller.js'] = mixedCaller();
   const { launch, bind } = boundLauncher(t);
   const mismatch = boundLauncher(t).launch;
@@ -557,6 +560,7 @@ async function isolatedRecording(t, configure) {
   const saved = await app('approve', { token: visit.approve });
   let pin;
   const modes = ['matching', 'other branch', 'changed child', 'other launcher', 'matching again'];
+  if (paired) modes.splice(1, 0, 'changed preload');
   if (mixed) modes.splice(1, 0, 'computed');
   for (const mode of modes) {
     const preview = await app('export', saved);
@@ -566,6 +570,7 @@ async function isolatedRecording(t, configure) {
     assert.doesNotMatch(contents.toString(), /nested\.json|previous-guest|guide\.js|A11YQUEST_TEST_SECCOMP/);
     const copy = structuredClone(site);
     if (mode === 'changed child') copy.scripts[child].body += '\n';
+    if (mode === 'changed preload') copy.scripts['/start.js'].body += '\n';
     const width = mode === 'computed' ? 1150 : mode === 'other branch' ? 800 : 1280;
     simulateInContainer(cwd, mode === 'other launcher' ? mismatch : launch, width, copy);
     const run = replayExtraction(cwd);
@@ -575,6 +580,7 @@ async function isolatedRecording(t, configure) {
       assert.equal(result.unassisted.confirmed.length, 1);
       assert.equal(result.boundBrowser, true);
       assert.equal(result.firstVisit.children, 1);
+      if (paired) assert.equal(result.pairedStage, 'handoff');
     } else {
       await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
       const result = replayResult(cwd);
@@ -592,7 +598,10 @@ async function isolatedRecording(t, configure) {
         assert.equal(result.unresolvedCalls, 14);
         assert.equal(result.boundary, 'unverified');
       } else assert.equal(result.scriptRule, mode === 'other branch' ? 'address' : 'response');
-      assert.equal(result.requests, mode === 'changed child' ? 6 : 5);
+      if (mode === 'changed preload') {
+        assert(!result.handoffs.includes(digest(new URL('/start.js', start).href)));
+        assert.equal(result.moduleStage, undefined);
+      } else assert.equal(result.requests, mode === 'changed child' ? 6 : 5);
       assert.equal(result.firstVisit.children, 0);
       assert.deepEqual(result.unassisted.confirmed, []);
     }
