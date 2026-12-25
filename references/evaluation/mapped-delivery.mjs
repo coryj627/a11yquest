@@ -126,7 +126,7 @@ export function installMapping(insert, strategy, release = null) {
   const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
     .replace(/^import .+\n/gm, '').replace(/^export /gm, '');
   const scripts = '../../skills/a11yquest-playwright/scripts/';
-  const bounded = release === 'inventory';
+  const bounded = release === 'inventory' || release === 'positions';
   const mapping = source('./module-mappings.mjs').split('// Disposable author only.')[0]
     .replace("createRequire(new URL('../ilts-04/package.json', import.meta.url))",
       "process.getBuiltinModule('node:module').createRequire(trialBase)");

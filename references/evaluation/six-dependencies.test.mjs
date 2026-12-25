@@ -8,7 +8,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { concurrentTrial, inventoryTrial, pairedTrial, sharedTrial } from './first-visit.mjs';
+import { concurrentTrial, inventoryTrial, pairedTrial, positionTrial, sharedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { boundLauncher } from './isolated-launch.mjs';
 import { boundedInventory } from './bounded-inventory.mjs';
@@ -120,6 +120,7 @@ function report(t, label, r) {
   t.diagnostic(JSON.stringify({ label, status: r.status ?? r.unassisted?.outcome, reason: r.reason,
     boundary: r.boundary, stage: r.moduleStage, mapping: r.mappingStage, rule: r.scriptRule,
     pauses: r.idPauses, received: r.idResponses, children: r.firstVisit?.children, shared: r.firstVisit?.shared, ...r.groupTraffic,
+    candidates: r.candidateCount, resolved: r.firstVisit?.resolved,
     inventory: r.inventory, bound: r.boundBrowser, ms: r.browserMs ?? r.elapsedMs }));
 }
 
@@ -186,7 +187,7 @@ async function recorded(t, n, shared = 0, { site = fixture(n, shared), declared 
     assert.doesNotMatch(contents.toString(), /part-\d\.js|nested\.json|A11YQUEST_TEST_SECCOMP/);
     const plan = JSON.parse(readFileSync(join(cwd, 'replay.json'))).plan;
     assert.equal(plan.scripts.length, 2);
-    assert.equal(Object.keys(plan.scripts[0]).length, 1 + declared.length + n);
+    assert.equal(Object.keys(plan.scripts[0]).length, 1 + declared.length + n + (result.firstVisit.resolved ?? 0));
     for (const path of [...declared, ...paths.slice(0, n)]) {
       assert.match(plan.scripts[0][key(path)], /^inline:[a-f0-9]{64}$/);
     }
@@ -446,8 +447,7 @@ test('shared modules cannot borrow another binding, loader or child', async t =>
 
 // #287. Full registrations, with the final key after the old byte limit.
 // The application still needs the original small loader and caller.
-function inventoryFixture(sizes) {
-  const site = fixture(1, 1);
+function inventoryFixture(sizes, site = fixture(1, 1)) {
   const declared = [...startup];
   for (const [index, size] of sizes.entries()) {
     const url = '/inventory-' + index + '.js';
@@ -550,4 +550,154 @@ test('bounded inventory at eight files and one MiB includes a dense registration
     assert.equal(r.inventory.bytes, 1048576);
   } });
   await fresh('dense registration at both ceilings');
+});
+
+// #289. Twelve predictions, seven possible addresses, six browser requests.
+// Pairs share a line and alternate between first and last call positions.
+function alternatives(sizes = []) {
+  const site = fixture(6, 5);
+  const rows = paths.slice(1, 6).map((path, i) => (53 + i) + ',' + row(path.slice(7), 74 + i));
+  const calls = rows.map((_, i) => {
+    const invoke = 't.A(' + (53 + i) + ')';
+    return '()=>innerWidth' + (i % 2 ? '!==' : '===') + '910?' + invoke + ':' + invoke;
+  });
+  const files = site.scripts;
+  files['/table.js'] = file(registration('52,' + row(paths[0].slice(7), 73) + ',58,' + row(paths[6].slice(7), 79)));
+  files['/caller.js'] = file(registration([`41,t=>{
+    const calls = [()=>t.A(52),${calls}];
+    if (innerWidth < 100) calls.push(()=>t.A(58));
+    if (innerWidth === 900) calls.reverse();
+    if (innerWidth === 920) calls[2] = () => t.A(50 + 4);
+    if (innerWidth === 950) calls.push(() => insert("${paths[6]}"));
+    if (innerWidth === 960) { calls[0]().then(calls[1]); return; }
+    if (innerWidth < 100) { t.A(50+2); t.A(50+3); t.A(50+4); }
+    for (const call of calls) call();
+  }`, ...rows].join(',')));
+  return { ...inventoryFixture(sizes, site), trial: positionTrial };
+}
+
+test('duplicate positions retain the earlier refusal for twelve predictions', async t => {
+  const { result } = await visit(t, alternatives().site, 6, inventoryTrial);
+  report(t, 'old group limit', result);
+  assert.equal(result.candidateCount, 12);
+  assert.equal(result.status, 'interrupted');
+  assert.equal(result.approve, undefined);
+  assert.deepEqual(result.groupTraffic.reads, []);
+});
+
+test('duplicate positions select five exact calls and pin them across fresh ZIPs', async t => {
+  const options = alternatives([65537, 81920, 98304, 114688, 131072, 163840, 262144]);
+  const fresh = await recorded(t, 6, 5, { ...options, inspect: r => {
+    assert.equal(r.candidateCount, 12);
+    assert.equal(r.unresolvedCalls, 4);
+    assert.equal(r.firstVisit.resolved, 5);
+    assert.equal(r.inventory.parsed, 7);
+  } });
+  await fresh('reversed calls', { width: 900 });
+  const switched = await fresh('changed position only', { width: 910, count: 0, refuse: true });
+  assert.equal(switched.scriptRule, 'position');
+  assert(switched.groupTraffic.reads.every(i => i === 0));
+  const computed = await fresh('computed branch', { width: 920, refuse: true });
+  assert.equal(computed.mappingStage, 'position');
+  assert(!computed.groupTraffic.reads.includes(2));
+  const late = await fresh('later wave', { width: 960, count: 0, refuse: true });
+  assert.equal(late.mappingStage, 'afterHandoff');
+  assert.deepEqual(late.groupTraffic.reads, [0]);
+  const replaced = await fresh('changed child', { refuse: true, change: files => { files[paths[3]].body += ' '; } });
+  assert.equal(replaced.scriptRule, 'response');
+  assert(!replaced.handoffs.includes(key(paths[3])));
+  const other = await fresh('other destination', { width: 930, refuse: true });
+  assert.equal(other.boundary, 'navigation');
+  assert(!other.handoffs.includes(key('/other')));
+  const hidden = await fresh('hidden heading', { width: 940, refuse: true });
+  assert.equal(hidden.unassisted.reason, 'outcome');
+  assert(hidden.handoffs.includes(key('/article')));
+  await fresh('original positions again', { count: 0 });
+});
+
+// Both rows name the same file and continuation. The observed function
+// positions must identify one coherent pair, even when names are equal.
+function pairedRows(calls = 'if(innerWidth===910)t.A(52);else t.A(56)', id = 73) {
+  const site = fixture(1, 1);
+  const target = paths[0].slice(7);
+  site.scripts['/caller.js'] = file(registration('41,t=>{' + calls + '},52,' + row(target, 73) +
+    ',56,' + row(target, id)));
+  return site;
+}
+
+test('duplicate positions require the same call and table row as the approved visit', async t => {
+  const site = pairedRows();
+  const runtime = site.scripts['/runtime.js'];
+  runtime.body = runtime.body.replace('factories.get(key)', 'factories.get(innerWidth===970 && key===56 ? 52 : key)');
+  const fresh = await recorded(t, 1, 1, { site, trial: positionTrial, inspect: r => {
+    assert.equal(r.candidateCount, 2);
+    assert.equal(r.firstVisit.resolved, 1);
+  } });
+  await fresh('selected later row');
+  const switched = await fresh('other valid pair', { width: 910, refuse: true });
+  assert.equal(switched.scriptRule, 'position');
+  assert.deepEqual(switched.groupTraffic.reads, []);
+  const mixed = await fresh('wrong table for call', { width: 970, refuse: true });
+  assert.equal(mixed.mappingStage, 'position');
+  assert.deepEqual(mixed.groupTraffic.reads, []);
+  await fresh('matching row after refusals');
+});
+
+test('duplicate positions cannot cover an ambiguous inventory or a seventh request', async t => {
+  for (const [name, make] of [
+    ['three calls', () => pairedRows('if(innerWidth<100)t.A(52);else if(innerWidth<200)t.A(56);else t.A(52)')],
+    ['different child IDs', () => pairedRows(undefined, 74)],
+    ['cross-file alternatives', () => {
+      const site = fixture(1, 0);
+      site.scripts['/caller.js'] = file(registration('41,t=>{if(innerWidth<100)t.A(52);else t.A(52)}'));
+      site.scripts['/runtime.js'].body += '\naddEventListener("DOMContentLoaded",()=>tools.r(41))';
+      site.scripts['/start.js'] = file(registration('43,()=>{}'));
+      return site;
+    }],
+    ['same child ID at different addresses', () => {
+      const { site } = alternatives();
+      const table = site.scripts['/table.js'];
+      table.body = table.body.replace('s(79)', 's(74)');
+      return site;
+    }],
+    ['eight addresses', () => {
+      const site = fixture(6, 5);
+      const table = site.scripts['/table.js'];
+      table.body = registration('52,' + row(paths[0].slice(7), 73) + ',58,' +
+        row(paths[6].slice(7), 79) + ',59,' + row('static/release/chunks/unused.js', 80));
+      const caller = site.scripts['/caller.js'];
+      caller.body = caller.body.replace('const calls', 'if(innerWidth<100){t.A(58);t.A(59)}const calls');
+      return site;
+    }],
+    ['thirteen entries', () => {
+      const { site } = alternatives();
+      const caller = site.scripts['/caller.js'];
+      caller.body = caller.body.replace('t.A(50+2)', 't.A(52)');
+      return site;
+    }],
+    ['seventh request', () => {
+      const { site } = alternatives();
+      const caller = site.scripts['/caller.js'];
+      caller.body = caller.body.replace('innerWidth < 100', 'innerWidth > 100');
+      return site;
+    }],
+  ]) await t.test(name, async t => {
+    const { result, net } = await visit(t, make(), 7, positionTrial);
+    report(t, name, result);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.boundary, 'unverified');
+    assert.equal(result.approve, undefined);
+    assert.equal(result.firstVisit.children, 0);
+    assert.deepEqual(result.confirmed, []);
+    assert(!net.requests.includes('/article'));
+    if (name === 'seventh request') {
+      assert.equal(result.groupTraffic.peak, 7);
+      assert(!result.groupTraffic.reads.includes(6));
+      assert(result.groupTraffic.reads.length <= 6);
+    } else {
+      if (name === 'eight addresses') assert.equal(result.candidateCount, 8);
+      if (name === 'thirteen entries') assert.equal(result.candidateCount, 13);
+      assert.deepEqual(result.groupTraffic.reads, []);
+    }
+  });
 });
