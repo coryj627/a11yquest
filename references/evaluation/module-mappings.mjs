@@ -136,10 +136,17 @@ function inspectMapping({ url, target, seen, frames, count, child } = {}, predic
     const split = frames.findIndex(f => f.scriptId !== frames[0].scriptId);
     requireEvidence(split >= 2 && split + 3 < count && frames[split].scriptId === frames[split + 1].scriptId &&
       frames[0].scriptId === frames[split + 2].scriptId);
-    const selected = frames.slice(0, split + 4).map(f => {
+    const selected = frames.slice(0, split + 4).map((f, index) => {
       const script = only(seen.filter(s => s.id === f.scriptId || s.url === f.url));
       requireEvidence(script && script.id === f.scriptId && script.url === f.url && script.url !== target &&
-        publicAddress(script.url).origin === origin && script.reason === 'parser' &&
+        publicAddress(script.url).origin === origin);
+      // #275. Name only the rejected frame position. This is not proof of
+      // the script's function. The same parser requirement still applies.
+      if (script.reason === 'preload') {
+        if (index < split || index === split + 2) report.stage = 'preloadAtLoader';
+        else report.stage = index === split + 3 ? 'preloadAtCaller' : 'preloadAtTable';
+      }
+      requireEvidence(script.reason === 'parser' &&
         script.startLine === 0 && script.startColumn === 0 && script.bytes.length <= 65536 &&
         Number.isSafeInteger(f.lineNumber) && f.lineNumber >= 0 &&
         Number.isSafeInteger(f.columnNumber) && f.columnNumber >= 0);

@@ -6,7 +6,10 @@ import { installMapping } from './mapped-delivery.mjs';
 async function firstVisit(mode, start, native, counts, requireScope, styles, tools) {
   const { default: dns } = await import('node:dns/promises');
   const { default: https } = await import('node:https');
-  const check = ok => requireScope(ok, 'unverified', 'script');
+  const check = (ok, rule) => {
+    if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
+    requireScope(ok, 'unverified', 'script');
+  };
   const paired = mode === 'paired';
   const observedOnly = mode === 'observed' || paired;
   check((mode === null || observedOnly) && dns.lookup.mock && https.request.mock && native &&
@@ -19,6 +22,13 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (event.type !== 'Script') return;
     const request = native.current()?.requests.get(event.request.url);
     if (request?.stack && request.requestId === event.requestId) request.before = before;
+  });
+  // Receipt is independent of a handoff. The original observer has
+  // already checked the notification on this frame and loader.
+  if (paired) native.session.on('Network.responseReceived', event => {
+    if (!counts.boundary && preload?.sent && preload.doc === native.current() &&
+        event.requestId === preload.request.requestId && event.response.url === preload.url &&
+        preload.request.received) counts.preloadReceived = true;
   });
   // The native handoff occurs only after the existing response and
   // fingerprint checks. Never learn from a held or rejected response.
@@ -58,7 +68,8 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       check(doc?.url === start && request?.type === 'Script' && !proof && !doc.deliveries.has(url));
       if (request.reason === 'parser') return;
       if (paired && request.reason === 'preload') {
-        check(!preload && !request.stack);
+        check(!preload, 'secondPreload');
+        check(!request.stack, 'unexpectedStack');
         preload = { doc, url, request };
         return;
       }
@@ -67,8 +78,9 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       counts.moduleStage = 'request';
       counts.moduleOrigin = observer.explain(url);
       counts.moduleStack = !!request.stack;
-      if (paired) check(preload?.verified && preload.sent);
+      if (paired) check(preload?.verified && preload.sent, 'beforeHandoff');
       const set = request.before;
+      if (paired && set) counts.candidateCount = set.choices.length;
       check(request.stack && set && !set.ambiguous && set.choices.length > 0 && set.choices.length <= 2);
       // #269. Unresolved calls cannot supply an address. The exact
       // executing call must still pass the independent stack check below.
@@ -82,7 +94,9 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       counts.moduleStage = 'caller';
       const selected = set.choices.find(choice => choice.target === url);
       const evidence = { url: start, target: url, ...request.stack };
-      check(selected && tools.requestMapping(evidence, selected).mapped);
+      const mapping = selected && tools.requestMapping(evidence, selected);
+      if (paired) counts.mappingStage = mapping?.stage ?? 'address';
+      check(mapping?.mapped);
       proof = { doc, url, evidence, selected };
       counts.moduleStage = 'mapped';
       trace.candidates = set.choices.length;
@@ -99,14 +113,16 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       const matches = raw => matchesScriptAddress(raw, start, url);
       const hintsHere = hints.preloads.filter(matches);
       if (preload?.url !== url) {
-        check(!hintsHere.length);
+        check(!hintsHere.length, 'missingAttribution');
         return;
       }
       const path = new URL(url).pathname;
       const tags = hints.declarations.filter(matches);
-      check(preload.doc === native.current() && !preload.checked && !proof &&
-        hints.preloads.length === 1 && hintsHere[0] === path && hints.classic.includes(path) && hints.classicTags.includes(path) &&
-        tags.length === 1 && tags[0] === path && hints.scripts.includes(path));
+      check(preload.doc === native.current() && !preload.checked && !proof, 'document');
+      check(hints.preloads.length === 1, 'hintCount');
+      check(hintsHere[0] === path && hints.classic.includes(path), 'hint');
+      check(tags.length === 1, 'tagCount');
+      check(tags[0] === path && hints.scripts.includes(path) && hints.classicTags.includes(path), 'tag');
       preload.checked = true;
       counts.pairedStage = 'declared';
     },
@@ -118,9 +134,10 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       if (kind === 'stylesheet') return;
       check(kind === 'script' && !response.importDigest);
       if (url === preload?.url) {
-        check(!proof && preload.checked && !preload.verified && response.scriptDigest &&
+        check(response.scriptDigest, 'response');
+        check(!proof && preload.checked && !preload.verified &&
           preload.doc === native.current() && preload.request === preload.doc.requests.get(url) &&
-          preload.request.reason === 'preload');
+          preload.request.reason === 'preload', 'identity');
         response.scriptDigest = hash('sha256', 'preload\n' + response.scriptDigest);
         preload.verified = true;
         counts.pairedStage = 'source';
@@ -140,7 +157,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       response.scriptDigest = hash('sha256', JSON.stringify([response.scriptDigest, proof.selected]));
     },
     confirm() {
-      if (paired) check(preload?.verified && preload.sent);
+      if (paired) check(preload?.verified && preload.sent, 'unconfirmed');
       check(proof?.verified && trace.children === 1);
     },
   };
