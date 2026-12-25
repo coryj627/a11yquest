@@ -1,6 +1,7 @@
 // #277. Observe only the first interruption in a disposable paired trial.
 // No handoff or permission can be derived from this observation.
-import { requestMapping } from './module-mappings.mjs';
+import { requestMapping, describeRequest } from './module-mappings.mjs';
+import { captureOrigin } from './pending-origin.mjs';
 
 export function stopBeforeDynamic(insert) {
   // Keep the ordinary checks on the first native hold and any later
@@ -24,16 +25,29 @@ export function stopBeforeDynamic(insert) {
     '/* author */    pendingTargets: () => Array.from(current?.pending ?? [], entry => entry.target),');
   insert('interactive', '    entry.resolve(network.get(event.networkId));',
     '/* author */    doc.requests.get(event.request.url).held = true;');
+  insert('static-styles', '    document(url, body) {', '/* author */    trialDocument: () => current,');
   insert('interactive', "  await context.route('**/*', async route => {", [
     "/* author */  stopped.addEventListener('abort', () => {",
-    "/* author */    process.emit('pending-pair', start, scripts.pendingTargets(), initiators.native.current());",
+    "/* author */    process.emit('pending-pair', start, scripts.pendingTargets(), initiators.native.current(),",
+    '/* author */      styles.trialDocument(), initiators);',
     "/* author */  }, { once: true });",
   ].join('\n'));
 }
 
 export function watchPair(t) {
+  return watch(t, false);
+}
+
+// #281. Report individual native requests in browser order. No URL, ID,
+// source text or stack leaves the observer. Never choose a subset of a
+// larger group as if it were the complete inventory.
+export function watchSix(t) {
+  return watch(t, true);
+}
+
+function watch(t, details) {
   let snapshot;
-  function capture(start, targets, doc) {
+  function capture(start, targets, doc, styles, observer) {
     const routes = targets.length;
     const distinct = new Set(targets).size;
     if (!doc || doc.url !== start || !doc.requests.get(start)?.received) {
@@ -48,6 +62,12 @@ export function watchPair(t) {
       const { held, before, stack } = request;
       pending.push({ target, held: !!held, before, stack });
     }
+    if (details && pending.length <= 6) {
+      for (const entry of pending) {
+        entry.addresses = targets.filter(target => target === entry.target).length;
+        entry.origin = captureOrigin(styles, observer, entry.target);
+      }
+    }
     snapshot = { routes, distinct, start, pending };
   }
   process.once('pending-pair', capture);
@@ -59,6 +79,28 @@ export function watchPair(t) {
     if (!pending) return { routes, distinct };
     const result = { routes, distinct, native: pending.length,
       held: pending.filter(r => r.held).length };
+    if (details) {
+      if (!pending.length || pending.length > 6) return result;
+      result.commonSnapshot = !!pending[0].before && pending.every(r => r.before === pending[0].before);
+      const lists = new Map();
+      result.checks = pending.map(({ target, held, addresses, before, stack, origin }, index) => {
+        const check = { held, addresses, ...origin(), ...describeRequest({ url: start, target, ...stack }, before, lists) };
+        // Compare bounded positions, never functions, arguments or the
+        // identities of the requested files. Only retain a row number.
+        if (stack?.count && stack.count === stack.frames.length && stack.frames.every(f =>
+          f.scriptId && f.url && Number.isSafeInteger(f.lineNumber) && Number.isSafeInteger(f.columnNumber))) {
+          const first = pending.findIndex(r => r.stack?.count === stack.count && r.stack.frames.length === stack.count &&
+            stack.frames.every((f, i) => {
+              const other = r.stack.frames[i];
+              return f.scriptId === other.scriptId && f.url === other.url &&
+                f.lineNumber === other.lineNumber && f.columnNumber === other.columnNumber;
+            }));
+          if (first >= 0 && first < index) check.samePositionsAs = first + 1;
+        }
+        return check;
+      });
+      return result;
+    }
     // Compare at most two independent browser requests against the same
     // earlier prediction. An address alone never establishes the caller.
     if (!pending.length || pending.length > 2) return result;

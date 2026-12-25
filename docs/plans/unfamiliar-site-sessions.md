@@ -359,3 +359,14 @@ For [#277](https://github.com/coryj627/a11yquest/issues/277), a separate [initia
 The disconnected guest confirmed the preload and all 39 handed-off responses, with two blocked evaluations, one command and one stop in 1,847 ms. The script ledger contained six pending checks at distinct addresses. Chromium independently reported six pending script requests on the document. One had a verified response hold and an independently matched mapping. No claim is possible about the other five callers or whether their files were necessary.
 
 **Zero actions were verified.** No dynamic file, save, ZIP, participant session or model transfer followed. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Individual pending requests
+
+For [#281](https://github.com/coryj627/a11yquest/issues/281), two fresh disconnected guests retained the original five instructions and the same first action in the full and limited previews. Each [observation](specs/pending-six.md) ended during the initial page load. Neither changes the [earlier counts](#overlapping-script-measurement). The rows are local to each visit.
+
+| Observation | Browser time | At the first stop |
+| --- | ---: | --- |
+| First individual comparison | 1,372 ms | Six distinct requests. Two verified holds. One predicted mapping. Five unpredicted requests stopped at the stack check with 27 frames each. |
+| Separate comparison with the failed rule recorded | 1,320 ms | Same counts. Each of the five failed the distinct source count check in the first ten frames. The original records cannot identify which two positions shared a source. |
+
+Each guest confirmed all 39 startup responses, including the matching preload. Both refused dynamic evaluation twice and stopped on an additional unverified script during the first command. All six dynamic requests were withheld in each visit. **Zero actions were verified.** No further navigation, approval, save, ZIP, model transfer or participant session took place. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
