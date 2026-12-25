@@ -8,6 +8,7 @@ import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { trialGuest } from './guest-trial.mjs';
+import { boundLauncher, launcher } from './isolated-launch.mjs';
 import { firstVisitTrial, observedTrial } from './first-visit.mjs';
 import { brief as moduleBrief, child, mixedCaller, pairBuild } from './module-fixture.mjs';
 import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
@@ -18,50 +19,7 @@ import { protectInteractive } from '../../skills/a11yquest-playwright/scripts/in
 import { observedContainers } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
 import { interactiveTarget, prepareInteractive, verifyInteractive } from '../../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 
-const image = 'mcr.microsoft.com/playwright@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe';
 const digest = value => hash('sha256', value);
-
-// Docker carries the two debugging pipes over stdin/stdout. Browser arguments
-// are fixed here so no host profile paths or arbitrary switches get through.
-function launcher(t) {
-  const dir = temporary(t);
-  const profile = readFileSync(process.env.A11YQUEST_TEST_SECCOMP);
-  assert.equal(digest(profile), 'cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849');
-  const rules = JSON.parse(profile);
-  // Chromium chroots inside its new user namespace. Keep the outer capability
-  // set empty. No daemon configuration changes or unsandboxed fallback.
-  const rule = rules.syscalls.find(s => s.names.join() === 'chroot');
-  assert.deepEqual(rule.includes, { caps: ['CAP_SYS_CHROOT'] });
-  rule.includes = {};
-  writeFileSync(join(dir, 'nested.json'), JSON.stringify(rules), { mode: 0o600 });
-  const executablePath = join(dir, 'launch');
-  writeFileSync(executablePath, String.raw`#!/bin/sh
-set -eu
-daemon=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
-case "$daemon" in unix:///*) ;; *) exit 1 ;; esac
-printf . >> "$0.count"
-exec docker --host "$daemon" run --rm --pull=never --init -i --network none --ipc=private --log-driver=none \
-  --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --security-opt "seccomp=$(dirname "$0")/nested.json" --pids-limit 128 --memory 1g --cpus 2 \
-  --tmpfs /tmp:rw,nosuid,nodev,size=128m --shm-size=128m --env HOME=/tmp --workdir /tmp \
-  --entrypoint /bin/sh ${image} -ec '
-  test "$(id -u)" = 1001
-  node -e "require(\"node:assert\").deepStrictEqual(Object.keys(require(\"node:os\").networkInterfaces()), [\"lo\"])"
-  test "$(wc -l < /proc/net/route)" -eq 1
-  grep -q "^NoNewPrivs:[[:space:]]*1$" /proc/self/status
-  grep -q "^CapEff:[[:space:]]*0*$" /proc/self/status
-  test ! -e /tmp/previous-guest
-  touch /tmp/previous-guest
-  set -- /ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell
-  test "$#" = 1
-  exec timeout -k 2s 30s "$1" --remote-debugging-pipe --user-data-dir=/tmp/guest \
-    --no-first-run --disable-background-networking --disable-dev-shm-usage --disable-gpu \
-    --disable-extensions --disable-sync --disable-breakpad --disable-component-update \
-    --no-default-browser-check --no-startup-window 3<&0 4>&1 </dev/null >/dev/null
-' <&3 >&4 3<&- 4>&-
-`, { mode: 0o700 });
-  return { executablePath, chromiumSandbox: true, timeout: 15000, env: { PATH: process.env.PATH, HOME: process.env.HOME } };
-}
 
 // Every case gets a new process, profile and in-memory filesystem. The URL
 // stays the same. A surviving marker would prevent the app from rendering.
@@ -561,23 +519,34 @@ if (process.env.A11YQUEST_BUILD_TOOLS) test('bootstrap analysis never runs modul
   }
 });
 
-// #267. The container has no release inventory or network route. The
-// host controls synthetic transport in exploration and in each extraction.
+// #267 and #271. The container has no release inventory or network route.
+// The host controls synthetic transport. Check the launch configuration
+// before each exploration and replay, including substituted containers.
 test('first-visit fingerprints hold across disconnected browser containers', { timeout: 120000 },
   t => isolatedRecording(t, firstVisitTrial));
-test('the observed call alone must match in disconnected browser containers', { timeout: 120000 },
+test('the observed call and launcher must match in disconnected browser containers', { timeout: 120000 },
   t => isolatedRecording(t, observedTrial));
 
 async function isolatedRecording(t, configure) {
   const mixed = configure === observedTrial;
   const site = pairBuild();
   if (mixed) site.scripts['/caller.js'] = mixedCaller();
-  const launch = launcher(t);
+  const { launch, bind } = boundLauncher(t);
+  const mismatch = boundLauncher(t).launch;
   const original = chromium.launch.bind(chromium);
-  t.mock.method(chromium, 'launch', options => original({ ...options, ...launch }));
-  const create = await trialGuest(t, configure);
+  let active = mismatch;
+  t.mock.method(chromium, 'launch', options => original({ ...options, ...active }));
+  const create = await trialGuest(t, insert => { configure(insert); bind(insert); });
+  const refused = create(t);
   const app = create(t);
   const net = Object.assign(transport(t.mock), structuredClone(site));
+  const other = await refused('explorepreview', moduleBrief);
+  const denied = await refused('exploreallow', { token: other.token });
+  assert.equal(denied.status, 'interrupted');
+  assert.equal(denied.approve, undefined);
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+  active = launch;
   const { token } = await app('explorepreview', moduleBrief);
   assert.deepEqual(net.lookups, []);
   const visit = await app('exploreallow', { token });
@@ -587,7 +556,7 @@ async function isolatedRecording(t, configure) {
   assert.equal(net.requests.at(-2), child);
   const saved = await app('approve', { token: visit.approve });
   let pin;
-  const modes = ['matching', 'other branch', 'changed child', 'matching again'];
+  const modes = ['matching', 'other branch', 'changed child', 'other launcher', 'matching again'];
   if (mixed) modes.splice(1, 0, 'computed');
   for (const mode of modes) {
     const preview = await app('export', saved);
@@ -598,16 +567,26 @@ async function isolatedRecording(t, configure) {
     const copy = structuredClone(site);
     if (mode === 'changed child') copy.scripts[child].body += '\n';
     const width = mode === 'computed' ? 1150 : mode === 'other branch' ? 800 : 1280;
-    simulateInContainer(cwd, launch, width, copy);
+    simulateInContainer(cwd, mode === 'other launcher' ? mismatch : launch, width, copy);
     const run = replayExtraction(cwd);
     if (mode.startsWith('matching')) {
       const result = await run;
       assert.equal(result.unassisted.outcome, 'completed');
       assert.equal(result.unassisted.confirmed.length, 1);
+      assert.equal(result.boundBrowser, true);
       assert.equal(result.firstVisit.children, 1);
     } else {
       await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
       const result = replayResult(cwd);
+      if (mode === 'other launcher') {
+        assert.equal(result.boundBrowser, false);
+        // The launch check runs before guard initialization and DNS.
+        assert.equal(result.requests, undefined);
+        assert.equal(result.firstVisit, undefined);
+        assert.deepEqual(result.unassisted.confirmed, []);
+        continue;
+      }
+      assert.equal(result.boundBrowser, true);
       if (mode === 'computed') {
         assert.equal(result.requestedModule, digest(new URL(child, start).href));
         assert.equal(result.unresolvedCalls, 14);
@@ -618,5 +597,6 @@ async function isolatedRecording(t, configure) {
       assert.deepEqual(result.unassisted.confirmed, []);
     }
   }
-  assert.equal(readFileSync(launch.executablePath + '.count', 'utf8'), '.'.repeat(1 + modes.length));
+  assert.equal(readFileSync(launch.executablePath + '.count', 'utf8'), '.'.repeat(modes.length));
+  assert.equal(readFileSync(mismatch.executablePath + '.count', 'utf8'), '..');
 }
