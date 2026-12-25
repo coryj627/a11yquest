@@ -30,9 +30,9 @@ function mixed() {
   return site;
 }
 
-async function observe(t, site, extended = false, declared = startup) {
+async function observe(t, site, analysis, declared = startup) {
   let browser;
-  if (extended) {
+  if (analysis) {
     const launch = chromium.launch.bind(chromium);
     t.mock.method(chromium, 'launch', async options => {
       assert.equal(browser, undefined);
@@ -53,11 +53,12 @@ async function observe(t, site, extended = false, declared = startup) {
   const app = create(t);
   const { token } = await app('explorepreview', brief);
   assert.deepEqual(net.lookups, []);
-  const finish = extended ? watchPositions(t) : watchSix(t);
+  const finish = analysis ? watchPositions(t) : watchSix(t);
   const visit = await app('exploreallow', { token });
-  if (extended) await assert.rejects(finish({ isConnected: () => true }), /shutdown/);
-  const report = await finish(browser);
-  assert.equal(await finish(browser), undefined);
+  assert.equal(visit.inventory, undefined);
+  if (analysis) await assert.rejects(finish({ isConnected: () => true }, analysis), /shutdown/);
+  const report = await finish(browser, analysis);
+  assert.equal(await finish(browser, analysis), undefined);
   t.diagnostic(JSON.stringify(report));
   assert.equal(visit.status, 'interrupted');
   assert.equal(visit.approve, undefined);
@@ -296,7 +297,7 @@ function positionFixture(unusedId = 79) {
 }
 
 test('an unused address can conflict even when every request matches one position', async t => {
-  const { positions } = await observe(t, positionFixture(74), true);
+  const { positions } = await observe(t, positionFixture(74), 'positions');
   assert.equal(positions.complete, true);
   assert.equal(positions.rule, 'reuse');
   assert.equal(positions.checks.length, 6);
@@ -304,7 +305,7 @@ test('an unused address can conflict even when every request matches one positio
 });
 
 test('after shutdown the bounded inventory and exact caller checks cannot supply missing holds', async t => {
-  const { inventory, positions, held } = await observe(t, positionFixture(), true);
+  const { inventory, positions, held } = await observe(t, positionFixture(), 'positions');
   assert.equal(held, 1);
   assert.equal(inventory.complete, false);
   assert.equal(positions.basis, 'extended');
@@ -326,7 +327,7 @@ test('after shutdown the bounded inventory and exact caller checks cannot supply
 test('a worker refusal leaves only the smaller diagnostic set available', async t => {
   const site = positionFixture();
   site.scripts['/start.js'].body = registration('42,()=>{}').padEnd(262145);
-  const { positions } = await observe(t, site, true);
+  const { positions } = await observe(t, site, 'positions');
   assert.equal(positions.complete, false);
   assert.equal(positions.inventory.stop, 'file');
   assert.equal(positions.basis, 'original');
@@ -339,7 +340,7 @@ test('a worker refusal leaves only the smaller diagnostic set available', async 
 test('a conflicting registration beyond the earlier ceiling prevents complete ownership', async t => {
   const site = positionFixture();
   site.scripts['/start.js'].body = registration(' '.repeat(65537) + '58,()=>{}');
-  const { positions } = await observe(t, site, true);
+  const { positions } = await observe(t, site, 'positions');
   assert.equal(positions.basis, 'extended');
   assert.equal(positions.rule, 'ownership');
   assert.equal(positions.complete, false);
@@ -350,7 +351,7 @@ test('a computed caller cannot borrow either inactive literal position', async t
   const caller = site.scripts['/caller.js'];
   caller.body = caller.body.replace('if(innerWidth>900){t.A(53);',
     'if(innerWidth>900){if(innerWidth>2000)t.A(53);else t.A(50+3);');
-  const { positions } = await observe(t, site, true);
+  const { positions } = await observe(t, site, 'positions');
   assert.equal(positions.complete, true);
   assert.equal(positions.checks[1].candidates, 2);
   assert.equal(positions.checks[1].exact, 0);
@@ -384,17 +385,22 @@ test('a worker failure discards earlier large registrations', async t => {
   assert.equal(positions.calls, 0);
 });
 
-test('valid files within the individual cap can still exceed the aggregate budget', async t => {
+function largerInputs(first, size = 160000, last = 164818) {
   const site = positionFixture();
   const declared = [...startup];
-  site.scripts['/start.js'] = file(registration('42,t=>{t.A(58)}').padEnd(160000));
+  site.scripts['/start.js'] = file(registration(first).padEnd(size));
   for (let i = 1; i < 7; i++) {
     const name = '/extra-' + i + '.js';
-    site.scripts[name] = file(registration((100 + i) + ',()=>{}').padEnd(i === 6 ? 164818 : 160000));
+    site.scripts[name] = file(registration((100 + i) + ',()=>{}').padEnd(i === 6 ? last : size));
     site.body += '<script src="' + name + '"></script>';
     declared.push(name);
   }
-  const { positions } = await observe(t, site, true, declared);
+  return { site, declared };
+}
+
+test('valid files within the individual cap can still exceed the aggregate budget', async t => {
+  const { site, declared } = largerInputs('42,t=>{t.A(58)}');
+  const { positions } = await observe(t, site, 'positions', declared);
   assert.equal(positions.bytes, 1124818);
   assert.equal(positions.overLimit, 0);
   assert.equal(positions.inventory.stop, 'total');
@@ -406,4 +412,62 @@ test('valid files within the individual cap can still exceed the aggregate budge
   assert.equal(positions.candidates, 12);
   assert.equal(positions.checks.length, 6);
   assert(positions.checks.every(row => row.exact === 1));
+});
+
+test('expanded observation parses seven larger inputs only after shutdown and preserves missing holds', async t => {
+  const { site, declared } = largerInputs('42,()=>{}');
+  const { positions, inventory, held } = await observe(t, site, 'budget', declared);
+  assert.equal(held, 1);
+  assert.equal(inventory.complete, false);
+  assert.equal(positions.bytes, 1124818);
+  assert.equal(positions.inventory.parsed, 7);
+  assert.equal(positions.basis, 'extended');
+  assert.equal(positions.complete, true);
+  assert.equal(positions.rule, undefined);
+  assert.equal(positions.candidates, 12);
+  assert.equal(positions.checks.length, 6);
+  assert(positions.checks.every(row => row.exact === 1));
+});
+
+test('expanded observation keeps extra candidates even when the six positions match', async t => {
+  const { site, declared } = largerInputs('42,t=>{t.A(58)}');
+  const { positions } = await observe(t, site, 'budget', declared);
+  assert.equal(positions.complete, true);
+  assert.equal(positions.rule, 'entries');
+  assert.equal(positions.candidates, 13);
+  assert.equal(positions.checks.length, 6);
+  assert(positions.checks.every(row => row.exact === 1));
+});
+
+test('expanded observation discards the larger results one byte over its budget', async t => {
+  const { site, declared } = largerInputs('42,t=>{t.A(58)}', 180000, 230721);
+  const { positions } = await observe(t, site, 'budget', declared);
+  assert.equal(positions.bytes, 1310721);
+  assert.equal(positions.inventory.stop, 'total');
+  assert.equal(positions.inventory.detail, 'bytes');
+  assert.equal(positions.inventory.at, 7);
+  assert.equal(positions.inventory.parsed, 6);
+  assert.equal(positions.basis, 'original');
+  assert.equal(positions.complete, false);
+  assert.equal(positions.candidates, 12);
+});
+
+// Match the single-request cutoff deterministically with an unsupported
+// registration. Do not depend on a particular V8 allocation outcome.
+test('expanded observation keeps a single pending call separate from a first-file refusal', async t => {
+  const { site, declared } = largerInputs('42,()=>{}');
+  site.scripts['/caller.js'] = file(registration('41,t=>{t.A(52)}'));
+  for (const path of declared) {
+    const size = site.scripts[path].body.length;
+    if (size > 65536) site.scripts[path] = file('void 0;'.padEnd(size));
+  }
+  const { native, inventory, positions } = await observe(t, site, 'budget', declared);
+  assert.equal(native, 1);
+  assert.equal(inventory.oversized, 7);
+  assert.equal(positions.inventory.at, 1);
+  assert.equal(positions.inventory.detail, 'unsupported');
+  assert.equal(positions.inventory.parsed, 0);
+  assert.equal(positions.complete, false);
+  assert.equal(positions.basis, 'original');
+  assert.deepEqual(positions.checks, [{ candidates: 1, stages: ['mapped'], exact: 1 }]);
 });
