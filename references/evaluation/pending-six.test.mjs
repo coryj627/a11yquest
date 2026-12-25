@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { start, transport } from '../playwright/document-transport.mjs';
 import { pairedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { brief, child, file, path, preloadBuild, registration, row, second, startup } from './module-fixture.mjs';
 import { describeRequest, requestMapping } from './module-mappings.mjs';
-import { stopBeforeDynamic, watchSix } from './pending-pair.mjs';
+import { stopBeforeDynamic, watchPositions, watchSix } from './pending-pair.mjs';
 
 function mixed() {
   const site = preloadBuild();
@@ -29,28 +30,39 @@ function mixed() {
   return site;
 }
 
-async function observe(t, site) {
+async function observe(t, site, extended = false, declared = startup) {
+  let browser;
+  if (extended) {
+    const launch = chromium.launch.bind(chromium);
+    t.mock.method(chromium, 'launch', async options => {
+      assert.equal(browser, undefined);
+      browser = await launch(options);
+      return browser;
+    });
+  }
   const create = await trialGuest(t, insert => {
     pairedTrial(insert);
     stopBeforeDynamic(insert);
     // Omit five native markers in the fixture. No production event or
     // timing changes. Only the first hold can establish route identity.
     insert('interactive', '    const fields = event.responseHeaders?.filter(h => h.name.toLowerCase() === marker);',
-      '    if (event.resourceType === "Script" && !' + JSON.stringify([...startup, child]) +
+      '    if (event.resourceType === "Script" && !' + JSON.stringify([...declared, child]) +
       '.includes(new URL(event.request.url).pathname)) return;');
   });
   const net = Object.assign(transport(t.mock), site);
   const app = create(t);
   const { token } = await app('explorepreview', brief);
   assert.deepEqual(net.lookups, []);
-  const finish = watchSix(t);
+  const finish = extended ? watchPositions(t) : watchSix(t);
   const visit = await app('exploreallow', { token });
-  const report = finish();
+  if (extended) await assert.rejects(finish({ isConnected: () => true }), /shutdown/);
+  const report = await finish(browser);
+  assert.equal(await finish(browser), undefined);
   t.diagnostic(JSON.stringify(report));
   assert.equal(visit.status, 'interrupted');
   assert.equal(visit.approve, undefined);
   assert.deepEqual(visit.confirmed, []);
-  assert.deepEqual(net.requests.sort(), ['/', ...startup].sort());
+  assert.deepEqual(net.requests.sort(), ['/', ...declared].sort());
   assert.equal(net.lookups.length, 1 + net.requests.length);
   assert.equal(net.connections.length, net.requests.length);
   assert.equal(visit.firstVisit.children, 0);
@@ -248,17 +260,21 @@ test('later startup inputs and late receipts cannot upgrade a pending request', 
   }
 });
 
-test('two local choices for each shared address cannot be selected by target', async t => {
+function duplicateFixture(unusedId = 74) {
   const site = preloadBuild();
   const files = site.scripts;
   const keys = [53, 54, 55, 56, 57];
   const rows = keys.map(key => key + ',' + row('static/release/chunks/group-' + key + '.js', key + 21));
   const calls = keys.map(key => 't.A(' + key + ')').join(';');
-  files['/table.js'] = file(registration('52,' + row(path, 73) + ',58,' + row(second.slice(7), 74)));
+  files['/table.js'] = file(registration('52,' + row(path, 73) + ',58,' + row(second.slice(7), unusedId)));
   files['/caller.js'] = file(registration(['41,t=>{if(innerWidth<100)t.A(58);else t.A(52);' +
     'if(innerWidth>900){' + calls + '}else{' + calls + '}}', ...rows].join(',')));
   files['/start.js'] = file('addEventListener("load",()=>tools.r(41))' + ' '.repeat(65537));
-  const { checks, inventory } = await observe(t, site);
+  return site;
+}
+
+test('two local choices for each shared address cannot be selected by target', async t => {
+  const { checks, inventory } = await observe(t, duplicateFixture());
   assert.equal(inventory.complete, false);
   assert.equal(inventory.candidates, 12);
   assert.equal(inventory.ambiguous, false); // Unique registration keys can still have multiple callers.
@@ -270,4 +286,120 @@ test('two local choices for each shared address cannot be selected by target', a
     assert.equal(check.localStage, undefined);
     assert.equal(check.prediction, 'absent');
   }
+});
+
+function positionFixture(unusedId = 79) {
+  const site = duplicateFixture(unusedId);
+  site.scripts['/runtime.js'].body += '\naddEventListener("load",()=>tools.r(41))';
+  site.scripts['/start.js'] = file(registration('42,()=>{}').padEnd(65537));
+  return site;
+}
+
+test('an unused address can conflict even when every request matches one position', async t => {
+  const { positions } = await observe(t, positionFixture(74), true);
+  assert.equal(positions.complete, true);
+  assert.equal(positions.rule, 'reuse');
+  assert.equal(positions.checks.length, 6);
+  assert(positions.checks.every(row => row.exact === 1));
+});
+
+test('after shutdown the bounded inventory and exact caller checks cannot supply missing holds', async t => {
+  const { inventory, positions, held } = await observe(t, positionFixture(), true);
+  assert.equal(held, 1);
+  assert.equal(inventory.complete, false);
+  assert.equal(positions.basis, 'extended');
+  assert.equal(positions.inventory.parsed, 1);
+  assert.equal(positions.complete, true);
+  assert.equal(positions.rule, undefined);
+  assert.equal(positions.candidates, 12);
+  assert.equal(positions.addresses, 7);
+  assert.equal(positions.checks.length, 6);
+  assert.deepEqual(positions.checks[0], { candidates: 1, stages: ['mapped'], exact: 1 });
+  for (const row of positions.checks.slice(1)) {
+    assert.equal(row.candidates, 2);
+    assert.equal(row.sameKey, true);
+    assert.equal(row.exact, 1);
+    assert.deepEqual(row.stages.toSorted(), ['mapped', 'requester']);
+  }
+});
+
+test('a worker refusal leaves only the smaller diagnostic set available', async t => {
+  const site = positionFixture();
+  site.scripts['/start.js'].body = registration('42,()=>{}').padEnd(262145);
+  const { positions } = await observe(t, site, true);
+  assert.equal(positions.complete, false);
+  assert.equal(positions.inventory.stop, 'file');
+  assert.equal(positions.basis, 'original');
+  assert.equal(positions.overLimit, 1);
+  assert.equal(positions.largest, 262145);
+  assert.equal(positions.checks.length, 6);
+  assert(positions.checks.every(row => row.exact === 1));
+});
+
+test('a conflicting registration beyond the earlier ceiling prevents complete ownership', async t => {
+  const site = positionFixture();
+  site.scripts['/start.js'].body = registration(' '.repeat(65537) + '58,()=>{}');
+  const { positions } = await observe(t, site, true);
+  assert.equal(positions.basis, 'extended');
+  assert.equal(positions.rule, 'ownership');
+  assert.equal(positions.complete, false);
+});
+
+test('a computed caller cannot borrow either inactive literal position', async t => {
+  const site = positionFixture();
+  const caller = site.scripts['/caller.js'];
+  caller.body = caller.body.replace('if(innerWidth>900){t.A(53);',
+    'if(innerWidth>900){if(innerWidth>2000)t.A(53);else t.A(50+3);');
+  const { positions } = await observe(t, site, true);
+  assert.equal(positions.complete, true);
+  assert.equal(positions.checks[1].candidates, 2);
+  assert.equal(positions.checks[1].exact, 0);
+  assert.deepEqual(positions.checks[1].stages, ['requester', 'requester']);
+});
+
+// Inject malformed bytes only into a simulated snapshot. Malformed
+// JavaScript on the page can stop the guest before any pending requests.
+test('a worker failure discards earlier large registrations', async t => {
+  const body = Buffer.from('page');
+  const target = new URL(child, start).href;
+  const before = { choices: [], calls: 0, accepted: 0, skipped: 7 };
+  const requests = new Map([[start, { received: true }], [target, { type: 'Script', before }]]);
+  const deliveries = new Map([[start, body]]);
+  for (let i = 0; i < 7; i++) {
+    const url = start + i + '.js';
+    const entry = i === 5 ? 'const =' : registration((100 + i) + ',t=>{t.A(52)}');
+    requests.set(url, { type: 'Script', reason: 'parser', received: true });
+    deliveries.set(url, Buffer.from(entry.padEnd(i === 6 ? 164818 : 160000)));
+  }
+  const finish = watchPositions(t);
+  process.emit('pending-pair', start, [target], { url: start, requests, deliveries, startupSnapshot: before },
+    { url: start, body, scriptHints: { scripts: [...deliveries.keys()].slice(1) } });
+  const { positions } = await finish({ isConnected: () => false });
+  assert.equal(positions.inventory.stop, 'worker');
+  assert.equal(positions.inventory.parsed, 5);
+  assert.equal(positions.complete, false);
+  assert.equal(positions.basis, 'original');
+  assert.equal(positions.calls, 0);
+});
+
+test('valid files within the individual cap can still exceed the aggregate budget', async t => {
+  const site = positionFixture();
+  const declared = [...startup];
+  site.scripts['/start.js'] = file(registration('42,t=>{t.A(58)}').padEnd(160000));
+  for (let i = 1; i < 7; i++) {
+    const name = '/extra-' + i + '.js';
+    site.scripts[name] = file(registration((100 + i) + ',()=>{}').padEnd(i === 6 ? 164818 : 160000));
+    site.body += '<script src="' + name + '"></script>';
+    declared.push(name);
+  }
+  const { positions } = await observe(t, site, true, declared);
+  assert.equal(positions.bytes, 1124818);
+  assert.equal(positions.overLimit, 0);
+  assert.equal(positions.inventory.stop, 'total');
+  assert.equal(positions.inventory.parsed, 6);
+  assert.equal(positions.complete, false);
+  assert.equal(positions.basis, 'original');
+  assert.equal(positions.candidates, 12);
+  assert.equal(positions.checks.length, 6);
+  assert(positions.checks.every(row => row.exact === 1));
 });

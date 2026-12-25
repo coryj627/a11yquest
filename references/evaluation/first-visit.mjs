@@ -25,29 +25,6 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
   // One proof per address. The observer rejects repeated addresses and
   // native IDs. Only the synthetic concurrency trial can keep more than one.
   const proofs = new Map();
-  // #289. More candidate sites do not permit more browser requests.
-  // A pair must agree on one child and identify distinct calls within
-  // the same verified registration. Keep the original ID and key
-  // exclusions between different addresses.
-  function alternatives(choices, url) {
-    const byAddress = Map.groupBy(choices, c => c.target);
-    check(byAddress.size <= 7);
-    const ids = new Set(), keys = new Set();
-    for (const group of byAddress.values()) {
-      const [a, b] = group;
-      check(group.length <= 2 && !ids.has(a.id) && !keys.has(a.key));
-      if (b) {
-        check(a.id === b.id && !keys.has(b.key) && a.caller === b.caller &&
-          a.table === a.caller && b.table === b.caller &&
-          [a, b].every(c => Number.isSafeInteger(c.callSite) && Number.isSafeInteger(c.loadSite)) &&
-          a.callSite !== b.callSite && (a.key === b.key) === (a.loadSite === b.loadSite));
-        keys.add(b.key);
-      }
-      ids.add(a.id);
-      keys.add(a.key);
-    }
-    return byAddress.get(url) ?? [];
-  }
   const unclassified = [];
   let preload, before = predictor.snapshot();
   const complete = () => proofs.size > 0 && trace.children === proofs.size &&
@@ -146,12 +123,17 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
         counts.unresolvedCalls = set.calls - set.choices.length;
         counts.requestedModule = hash('sha256', url);
       } else check(set.calls === set.choices.length);
-      if (!positions) {
+      let choices;
+      if (positions) {
+        const { groups } = positionGroups(set.choices);
+        check(groups);
+        choices = groups.get(url) ?? [];
+      } else {
         for (const field of ['target', 'id', 'key']) {
           check(new Set(set.choices.map(choice => choice[field])).size === set.choices.length);
         }
+        choices = set.choices.filter(c => c.target === url);
       }
-      const choices = positions ? alternatives(set.choices, url) : set.choices.filter(c => c.target === url);
       counts.moduleStage = 'caller';
       const evidence = { url: start, target: url, ...request.stack };
       const results = choices.map(choice => tools.requestMapping(evidence, choice, shared));
@@ -270,8 +252,33 @@ export function inventoryTrial(insert) {
   installInventory(insert, 'inventory');
 }
 
+// #289. Share the exact pair rules between the disconnected delivery
+// experiment and post-shutdown analysis of the frozen prediction set.
+export function positionGroups(choices) {
+  const groups = Map.groupBy(choices, c => c.target);
+  if (groups.size > 7) return { rule: 'addresses' };
+  const ids = new Set(), keys = new Set();
+  for (const group of groups.values()) {
+    const [a, b] = group;
+    if (group.length > 2) return { rule: 'multiplicity' };
+    if (ids.has(a.id) || group.some(c => keys.has(c.key))) return { rule: 'reuse' };
+    if (b) {
+      if (a.id !== b.id) return { rule: 'child' };
+      if (a.caller !== b.caller || a.table !== a.caller || b.table !== b.caller) return { rule: 'sources' };
+      if (!group.every(c => Number.isSafeInteger(c.callSite) && Number.isSafeInteger(c.loadSite)) ||
+          a.callSite === b.callSite || (a.key === b.key) !== (a.loadSite === b.loadSite)) return { rule: 'offsets' };
+      keys.add(b.key);
+    }
+    ids.add(a.id);
+    keys.add(a.key);
+  }
+  return { groups };
+}
+
 export function positionTrial(insert) {
   installInventory(insert, 'positions');
+  insert('interactive', 'async function firstVisit(mode, start, native, counts, requireScope, styles, tools) {',
+    positionGroups.toString());
   // A response fingerprint cannot check a new call site before the read.
   // Bind a second digest in the same per-document ledger for each pair.
   insert('script-media', '    request(url, resourceProgress) {', [
