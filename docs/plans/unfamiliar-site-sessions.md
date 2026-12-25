@@ -343,3 +343,11 @@ For [#271](https://github.com/coryj627/a11yquest/issues/271), both local preview
 | Read-only diagnostic | 4 | 711 ms | Chromium reported a preload. The original markup had one matching preload and one eligible script tag. This check prohibited every external script read and all interaction. |
 
 Each observation used a separate disconnected browser, recorded one refusal and verified zero actions. The diagnostic loaded the inert inventory earlier. It cannot identify the preceding request retrospectively. No public external script was delivered, no public journey was saved and no public ZIP was generated or run. The [previous pending connection](#mapping-a-pending-request) remains a separate outcome. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open for the original human check.
+
+### Verified preload and pending scripts
+
+For [#275](https://github.com/coryj627/a11yquest/issues/275), the local preview of the original five instructions and the one-line preview had the same first action. The [limited disconnected trial](specs/live-preload.md) authorized that header action alone. The guest had to establish the original tag and matching preload. Any single dynamic dependency needed independent evidence from parser-initiated scripts.
+
+The first attempt confirmed all 39 handed-off responses in 1,450 ms of browser work. They covered one document, three stylesheets and 35 declared scripts, including the preload. Dynamic evaluation remained blocked twice. One request matched a candidate from two possible mappings. The guest stopped on overlapping script checks at setup, with one refusal. The first dynamic file did not reach dispatch. Its registration and bytes are unknown. The overlap record does not establish how many additional requests there were, their initiators or their relationship to the other candidate.
+
+No header click, arrival, public save, ZIP, human session or model transfer occurred. The [earlier refusal](#limited-first-use-trial) stands. The offline rehearsal completed both the action and independent ZIP. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

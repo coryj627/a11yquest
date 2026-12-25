@@ -445,6 +445,11 @@ test('a paired preload can start the app but never establish a dynamic mapping',
   for (const path of ['/start.js', '/runtime.js', '/table.js', '/caller.js']) await t.test(path, async t => {
     const { net, result, trace, counts } = await visit(t, create, preloadBuild(path));
     assert.equal(counts.pairedStage, 'handoff');
+    assert.equal(counts.preloadReceived, true);
+    assert.equal(counts.candidateCount, 2);
+    const stages = { '/start.js': 'mapped', '/runtime.js': 'preloadAtLoader',
+      '/table.js': 'preloadAtTable', '/caller.js': 'preloadAtCaller' };
+    assert.equal(counts.mappingStage, stages[path]);
     assert.equal(net.requests.filter(request => request === path).length, 1);
     assert.equal(trace.declared, 4);
     if (path === '/start.js') {
@@ -486,6 +491,10 @@ test('a paired preload requires one literal hint and one eligible original tag',
     assert.equal(result.approve, undefined);
     assert.deepEqual(result.confirmed, []);
     assert.equal(counts.pairedStage, undefined);
+    assert.equal(counts.preloadReceived, undefined);
+    const rules = { duplicate: 'tagCount', alias: 'tagCount', module: 'tag',
+      'duplicate hint': 'hintCount', 'hint with alias': 'hint', 'unmatched rel': 'hint' };
+    if (rules[mode]) assert.equal(counts.preloadStop, rules[mode]);
     assert.equal(trace.children, 0);
     for (const url of ['/start.js', '/elsewhere.js', child, '/article']) assert(!net.requests.includes(url));
   });
@@ -511,6 +520,8 @@ test('paired preload cannot fall back to parser attribution or an unchecked resp
     assert.equal(result.approve, undefined);
     assert.deepEqual(result.confirmed, []);
     assert.equal(net.requests.includes('/start.js'), mode === 'no disposition');
+    assert.equal(counts.preloadStop, mode === 'parser' ? 'missingAttribution' : 'response');
+    assert.equal(counts.preloadReceived, undefined);
     assert(!counts.handoffs.includes(address('/start.js')));
     assert(!net.requests.includes(child));
   });
@@ -537,6 +548,8 @@ test('fresh ZIPs recheck the paired preload, selected module and destination', a
       assert.equal(replay.unassisted.outcome, 'completed');
       assert.equal(replay.unassisted.confirmed.length, 1);
       assert.equal(replay.pairedStage, 'handoff');
+      assert.equal(replay.preloadReceived, true);
+      assert.equal(replay.mappingStage, 'mapped');
       assert.equal(replay.firstVisit.children, 1);
       assert.deepEqual(replay.handoffs.slice().sort(), counts.handoffs.slice().sort());
       continue;
@@ -553,7 +566,10 @@ test('fresh ZIPs recheck the paired preload, selected module and destination', a
     if (mode === 'wrong destination') copy.article = '<h1>Another destination</h1>';
     const blocked = await refused(cwd, copy);
     assert.equal(blocked.scriptRule, 'response');
-    if (mode === 'preloaded bytes') assert.equal(blocked.pairedStage, 'source');
+    if (mode === 'preloaded bytes') {
+      assert.equal(blocked.pairedStage, 'source');
+      assert.equal(blocked.preloadReceived, undefined);
+    }
     const changed = { markup: '/', 'preloaded bytes': '/start.js', module: child, 'wrong destination': '/article' };
     assert(!blocked.handoffs.includes(address(changed[mode])));
   }
