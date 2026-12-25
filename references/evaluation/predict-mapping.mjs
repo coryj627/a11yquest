@@ -5,20 +5,20 @@ import { hash } from 'node:crypto';
 import { publicAddress } from '../../skills/a11yquest-playwright/scripts/public-guest.mjs';
 import { mappingEntries, mappingReport, mappingTrial, requestMapping, watchMapping } from './module-mappings.mjs';
 
-export function predictions(start) {
+export function predictions(start, shared = false) {
   const origin = publicAddress(start).origin;
   const owners = new Map(), calls = [], mappings = new Map();
   let skipped = 0, accepted = 0, scripts = 0, ambiguous = false;
   function observe(bytes) {
     if (++scripts > 64 || !bytes.length || bytes.length > 65536) {
       skipped++;
-      return;
+      return false;
     }
     let entry;
-    try { entry = mappingEntries(bytes); } catch { /* Unsupported script. */ }
+    try { entry = mappingEntries(bytes, shared); } catch { /* Unsupported script. */ }
     if (!entry) {
       skipped++;
-      return;
+      return false;
     }
     accepted++;
     const digest = hash('sha256', bytes);
@@ -31,17 +31,24 @@ export function predictions(start) {
       mappings.set(row.key, row);
     }
     calls.push(...entry.requests);
+    return true;
   }
 
   function snapshot() {
     const choices = [];
-    for (const { requester, key } of calls) {
+    for (const { requester, key, site } of calls) {
       const row = mappings.get(key);
-      if (!row || requester <= 0 || owners.get(requester) === owners.get(key) || owners.has(row.id)) continue;
+      if (!row || requester <= 0 || requester === key || owners.has(row.id)) continue;
+      const caller = owners.get(requester), table = owners.get(key);
+      // The two offsets come from the verified source alone, before
+      // Chromium requests the child. Keep both in the replay fingerprint.
+      const together = caller === table;
+      if (together && !(shared && Number.isSafeInteger(site) && Number.isSafeInteger(row.site))) continue;
       const target = origin + row.path;
       try { publicAddress(target); } catch { continue; }
-      choices.push(Object.freeze({ requester, key, target, id: row.id,
-        caller: owners.get(requester), table: owners.get(key) }));
+      const choice = { requester, key, target, id: row.id, caller, table };
+      if (together) Object.assign(choice, { callSite: site, loadSite: row.site });
+      choices.push(Object.freeze(choice));
     }
     const single = !ambiguous && skipped === 0 && calls.length === 1 && choices.length === 1 ? choices[0] : undefined;
     return Object.freeze({ accepted, skipped, ambiguous, calls: calls.length, rows: mappings.size,

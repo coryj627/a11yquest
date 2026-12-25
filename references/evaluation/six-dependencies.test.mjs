@@ -8,7 +8,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { concurrentTrial, pairedTrial } from './first-visit.mjs';
+import { concurrentTrial, pairedTrial, sharedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { boundLauncher } from './isolated-launch.mjs';
 import { brief, file, preloadBuild, registration, row, startup } from './module-fixture.mjs';
@@ -16,13 +16,16 @@ import { brief, file, preloadBuild, registration, row, startup } from './module-
 const key = path => digest(new URL(path, start).href);
 const paths = Array.from({ length: 7 }, (_, i) => '/_next/static/release/chunks/part-' + i + '.js');
 
-function fixture(n) {
+function fixture(n, shared = 0) {
   const site = preloadBuild();
   const members = paths.slice(0, n);
   const table = members.map((path, i) => (52 + i) + ',' + row(path.slice(7), 73 + i));
   const calls = members.map((_, i) => '()=>t.A(' + (52 + i) + ')');
-  site.scripts['/table.js'] = file(registration(table.join(',')));
-  site.scripts['/caller.js'] = file(registration(`41,t=>{
+  // #283. Move only the last rows into the caller's registration.
+  // Retain a separate startup file even when all rows move.
+  const local = table.splice(n - shared);
+  site.scripts['/table.js'] = file(registration(table.join(',') || '42,()=>{}'));
+  site.scripts['/caller.js'] = file(registration([`41,t=>{
     const calls = [${calls}];
     if (innerWidth === 900) calls.reverse();
     if (innerWidth === 910) calls.pop();
@@ -30,7 +33,7 @@ function fixture(n) {
     if (innerWidth === 950) calls.push(() => insert("${paths[6]}"));
     if (innerWidth === 920) calls[2] = () => t.A(50 + 4);
     for (const call of calls) call();
-  }`));
+  }`, ...local].join(',')));
   site.scripts['/start.js'] = file(`
     const ready = new Set();
     function reveal(id) {
@@ -44,6 +47,13 @@ function fixture(n) {
     }
     tools.r(41);
   `);
+  if (shared) {
+    // Keep all startup scripts except the loader readable as module
+    // registrations. Start only once the original tags have run.
+    site.scripts['/runtime.js'].body += site.scripts['/start.js'].body.replace('tools.r(41);',
+      'addEventListener("DOMContentLoaded",()=>tools.r(41));');
+    site.scripts['/start.js'] = file(registration('43,()=>{}'));
+  }
   for (const [i, path] of members.entries()) {
     site.scripts[path] = file(registration((73 + i) + ',()=>reveal(' + (73 + i) + ')'));
   }
@@ -108,7 +118,7 @@ async function visit(t, site, count, configure) {
 function report(t, label, r) {
   t.diagnostic(JSON.stringify({ label, status: r.status ?? r.unassisted?.outcome, reason: r.reason,
     boundary: r.boundary, stage: r.moduleStage, mapping: r.mappingStage, rule: r.scriptRule,
-    pauses: r.idPauses, received: r.idResponses, children: r.firstVisit?.children, ...r.groupTraffic,
+    pauses: r.idPauses, received: r.idResponses, children: r.firstVisit?.children, shared: r.firstVisit?.shared, ...r.groupTraffic,
     bound: r.boundBrowser, ms: r.browserMs ?? r.elapsedMs }));
 }
 
@@ -159,10 +169,11 @@ test('one-file control still rejects six candidates before a child read', async 
 
 // Independently extract and install even for negative runs. Only the
 // fixture transport and browser launch configuration live outside the ZIP.
-async function recorded(t, n) {
-  const site = fixture(n);
-  const { result, app, launch } = await visit(t, site, n, concurrentTrial);
+async function recorded(t, n, shared = 0) {
+  const site = fixture(n, shared);
+  const { result, app, launch } = await visit(t, site, n, shared ? sharedTrial : concurrentTrial);
   verified(t, 'explore ' + n, result, n, true);
+  if (shared) assert.equal(result.firstVisit.shared, shared);
   const saved = await app('approve', { token: result.approve });
   let archive;
   return async (label, { width = 1280, count = n, reverse = false, change, refuse = false } = {}) => {
@@ -174,7 +185,9 @@ async function recorded(t, n) {
     const plan = JSON.parse(readFileSync(join(cwd, 'replay.json'))).plan;
     assert.equal(plan.scripts.length, 2);
     assert.equal(Object.keys(plan.scripts[0]).length, 5 + n);
-    for (const path of paths.slice(0, n)) assert.match(plan.scripts[0][key(path)], /^inline:[a-f0-9]{64}$/);
+    for (const path of [...startup, ...paths.slice(0, n)]) {
+      assert.match(plan.scripts[0][key(path)], /^inline:[a-f0-9]{64}$/);
+    }
     const copy = structuredClone(site);
     change?.(copy.scripts);
     simulateDocuments(cwd, copy.body, copy.article, false, {}, copy.scripts);
@@ -188,6 +201,7 @@ async function recorded(t, n) {
     if (!refuse) {
       const replay = await run;
       verified(t, label, replay, n, reverse);
+      if (shared) assert.equal(replay.firstVisit.shared, shared);
       return replay;
     }
     await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
@@ -316,6 +330,110 @@ test('unverified siblings cannot borrow another request or registration', async 
       assert.equal(result.moduleStage, 'registration');
       assert.equal(result.groupTraffic.reads.length, 6);
       assert(!result.handoffs.includes(key(paths[3])));
+    }
+  });
+});
+
+// #283. A file boundary and a module boundary are different claims.
+for (const original of [pairedTrial, concurrentTrial]) {
+  test('shared modules stay blocked under ' + original.name, async t => {
+    const { result, net } = await visit(t, fixture(1, 1), 0, original);
+    report(t, 'unchanged control', result);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.candidateCount, 0);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.groupTraffic.reads, []);
+    assert.deepEqual(net.requests.toSorted(), ['/', ...startup].sort());
+  });
+}
+
+test('shared modules with a separate loader and one child in a fresh ZIP', async t => {
+  const fresh = await recorded(t, 1, 1);
+  await fresh('one shared row');
+});
+
+test('shared modules with one separate row and five local rows in reversed order', async t => {
+  const fresh = await recorded(t, 6, 5);
+  await fresh('five shared rows', { width: 900 });
+  for (const path of ['/runtime.js', '/caller.js', paths[2]]) {
+    const changed = await fresh('one changed byte ' + (path === paths[2] ? 'child' : path), {
+      refuse: true, change: files => { files[path].body += ' '; },
+    });
+    assert.equal(changed.scriptRule, 'response');
+    assert(!changed.handoffs.includes(key(path)));
+    assert(!changed.handoffs.includes(key('/article')));
+  }
+  const computed = await fresh('same address through a computed call', { refuse: true, width: 920 });
+  assert.equal(computed.mappingStage, 'requester');
+  assert(!computed.groupTraffic.reads.includes(2));
+  const other = await fresh('redirected click', { refuse: true, width: 930 });
+  assert.equal(other.boundary, 'navigation');
+  assert(!other.handoffs.includes(key('/other')));
+  const hidden = await fresh('hidden arrival', { refuse: true, width: 940 });
+  assert.equal(hidden.unassisted.reason, 'outcome');
+  assert(hidden.handoffs.includes(key('/article')));
+  await fresh('after refusals', { count: 0 });
+});
+
+test('shared modules cannot borrow another binding, loader or child', async t => {
+  const edit = (before, after) => files => {
+    const caller = files['/caller.js'];
+    assert.equal(caller.body.split(before).length, 2);
+    caller.body = caller.body.replace(before, after);
+  };
+  for (const [name, change, stop] of [
+    ['two keys for caller', edit('41,t=>', '40,41,t=>'), 'prediction'],
+    ['two keys for table', edit('52,t=>', '51,52,t=>'), 'prediction'],
+    ['duplicate key', edit('52,t=>', '52,()=>{},52,t=>'), 'prediction'],
+    ['duplicate owner across scripts', files => {
+      files['/table.js'] = file(registration('41,()=>{}'));
+    }, 'prediction'],
+    ['unreadable competing registration', files => {
+      files['/table.js'] = file(registration('41,()=>{},41,()=>{}'));
+    }, 'ownership'],
+    ['competing registration in preload', files => {
+      // Duplicate the child key without replacing the running table.
+      files['/start.js'] = file(registration('73,()=>{},73,()=>{}'));
+    }, 'ownership'],
+    ['already registered child', files => {
+      files['/table.js'] = file(registration('73,()=>{}'));
+    }, 'prediction'],
+    ['duplicate invocation', edit('()=>t.A(52)', '()=>t.A(52),()=>t.A(52)'), 'prediction'],
+    ['shadowed receiver', edit('()=>t.A(52)', '()=>innerWidth<100?t.A(52):((t)=>t.A(52))(t)'), 'requester'],
+    ['caller inside loader', files => {
+      files['/runtime.js'].body += '\nfunction fromLoader(t){return t.A(52)}';
+      edit('()=>t.A(52)', '()=>innerWidth<100?t.A(52):fromLoader(t)')(files);
+    }, 'stack'],
+    ['another row for the same path', files => {
+      edit('52,t=>', '55,' + row(paths[0].slice(7), 85) + ',52,t=>')(files);
+      const loader = files['/runtime.js'];
+      loader.body = loader.body.replace('factories.get(key)', 'factories.get(key === 52 ? 55 : key)');
+    }, 'requester'],
+    ['different module returned', files => {
+      files[paths[0]] = file(registration('85,()=>reveal(73)'));
+    }, 'registration'],
+    ['extra registration', files => {
+      files[paths[0]] = file(registration('73,()=>reveal(73),85,()=>{}'));
+    }, 'registration'],
+  ]) await t.test(name, async t => {
+    const site = fixture(1, 1);
+    change(site.scripts);
+    const { net, result } = await visit(t, site, 0, sharedTrial);
+    report(t, name, result);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.boundary, 'unverified');
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(result.firstVisit.children, 0);
+    assert(!net.requests.includes('/article'));
+    if (stop === 'registration') {
+      assert.equal(result.moduleStage, stop);
+      assert.deepEqual(result.groupTraffic.reads, [0]);
+      assert(!result.handoffs.includes(key(paths[0])));
+    } else {
+      assert.equal(result.mappingStage, stop);
+      assert.deepEqual(result.groupTraffic.reads, []);
+      assert(!net.connections.some(options => options.path === paths[0]));
     }
   });
 });
