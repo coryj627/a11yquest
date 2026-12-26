@@ -10,7 +10,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const positions = mode === 'positions' || mode === 'budget';
+  const positions = mode === 'positions' || mode === 'budget' || mode === 'selective';
   const bounded = mode === 'inventory' || positions;
   const shared = mode === 'shared' || bounded;
   const group = mode === 'concurrent' || shared;
@@ -283,6 +283,11 @@ export function positionTrial(insert) {
 // belongs only to this copy with simulated DNS and HTTPS.
 export function budgetTrial(insert) {
   installPositions(insert, 'budget');
+}
+
+// #297. Only change scope discovery in the isolated large-file worker.
+export function selectiveTrial(insert) {
+  installPositions(insert, 'selective');
 }
 
 function installPositions(insert, mode) {

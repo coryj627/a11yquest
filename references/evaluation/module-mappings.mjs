@@ -72,9 +72,26 @@ function mapping(bundle, invocation, each) {
 
 // #261. Read the supported declarations without a request, frame or
 // child inventory. Never choose a branch using the observed target.
-export function mappingEntries(bytes, positions = false, inventory = false) {
+export function mappingEntries(bytes, positions = false, inventory = false, selective = false) {
   const bundle = chunkRegistration(bytes, parser, true, true, inventory);
   if (!bundle) return;
+  if (inventory && selective) {
+    // #297. The full file and every key have already been checked. In this
+    // worker's private tree, omit only sibling factories with no possible
+    // loader calls from Babel's expensive scope traversal. Keep the owner
+    // map, wrapper, original offsets and entire relevant factories intact.
+    for (const [index, factory] of bundle.elements.entries()) {
+      if (!t.isArrowFunctionExpression(factory)) continue;
+      let relevant = false;
+      t.traverseFast(factory, node => {
+        if (t.isCallExpression(node) && (method(node.callee, 'A') || method(node.callee, 'l'))) {
+          relevant = true;
+          return t.traverseFast.stop;
+        }
+      });
+      if (!relevant) bundle.elements[index] = null;
+    }
+  }
   const requests = invocations(bundle, 'A').map(({ path, key }) => {
     const argument = only(path.node.arguments);
     const request = { requester: key, key: numeric(argument, bundle.source) ? argument.value : null };
