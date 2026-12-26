@@ -8,7 +8,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
-import { budgetTrial, concurrentTrial, inventoryTrial, pairedTrial, positionTrial, sharedTrial } from './first-visit.mjs';
+import { budgetTrial, concurrentTrial, inventoryTrial, pairedTrial, positionTrial, selectiveTrial, sharedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { boundLauncher } from './isolated-launch.mjs';
 import { boundedInventory } from './bounded-inventory.mjs';
@@ -766,6 +766,66 @@ test('isolated budget refuses excess inputs and conflicting keys before any chil
       assert.equal(result.inventory.parsed, 8);
       assert.equal(result.mappingStage, 'prediction');
     } else assert.equal(result.inventory.detail, detail);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(result.confirmed, []);
+    assert.deepEqual(result.groupTraffic.reads, []);
+  });
+});
+
+// #297. No large file may serve as a browser frame. Its complete key
+// inventory and unresolved calls still participate in every prediction.
+const densePath = '/inventory-5.js';
+function selectiveFixture() {
+  const options = alternatives(workerSizes);
+  const tail = ',6000,t=>t.A(10+42),6001,' + row('static/release/chunks/unused.js', 6002);
+  const source = denseRegistration(4000).replace(']);', tail + ']);');
+  assert(source.indexOf('t.A(') > 65536 && source.length <= workerSizes[5]);
+  options.site.scripts[densePath] = file(source.padEnd(workerSizes[5]));
+  return { ...options, trial: selectiveTrial };
+}
+
+test('selective scopes retain independent position, response and arrival checks on fresh ZIPs', async t => {
+  const fresh = await recorded(t, 6, 5, { ...selectiveFixture(), inspect: r => {
+    assert.equal(r.inventory.parsed, 7);
+    assert.equal(r.inventory.bytes, 1124818);
+    assert.equal(r.unresolvedCalls, 5);
+    assert.equal(r.candidateCount, 12);
+    assert.equal(r.firstVisit.resolved, 5);
+  } });
+  await fresh('selective reversed order', { width: 900 });
+  const changed = await fresh('changed unrelated factory', { refuse: true, change: scripts => {
+    scripts[densePath].body = scripts[densePath].body.replace('value=3999;', 'value=3998;');
+  } });
+  assert.equal(changed.scriptRule, 'response');
+  assert(!changed.handoffs.includes(key(densePath)));
+  assert.deepEqual(changed.groupTraffic.reads, []);
+  const switched = await fresh('selective changed position', { width: 910, count: 0, refuse: true });
+  assert.equal(switched.scriptRule, 'position');
+  assert(switched.groupTraffic.reads.every(i => i === 0));
+  const other = await fresh('selective wrong destination', { width: 930, refuse: true });
+  assert.equal(other.boundary, 'navigation');
+  assert(!other.handoffs.includes(key('/other')));
+  const hidden = await fresh('selective hidden heading', { width: 940, refuse: true });
+  assert.equal(hidden.unassisted.reason, 'outcome');
+  assert(hidden.handoffs.includes(key('/article')));
+  await fresh('unchanged selective ZIP');
+});
+
+test('selective scopes cannot suppress late ownership or extra candidates', async t => {
+  for (const [label, from, to] of [
+    ['late duplicate owner', '4999,t=>', '100,t=>'],
+    ['late extra candidate', 't.A(10+42)', 't.A(52)'],
+  ]) await t.test(label, async t => {
+    const { site } = selectiveFixture();
+    const script = site.scripts[densePath];
+    assert(script.body.indexOf(from) > 65536);
+    script.body = script.body.replace(from, to);
+    const { result } = await visit(t, site, 0, selectiveTrial);
+    report(t, label, result);
+    assert.equal(result.inventory.parsed, 7);
+    assert.equal(result.status, 'interrupted');
+    assert.equal(result.mappingStage, 'prediction');
+    assert.equal(result.candidateCount, label === 'late extra candidate' ? 13 : 12);
     assert.equal(result.approve, undefined);
     assert.deepEqual(result.confirmed, []);
     assert.deepEqual(result.groupTraffic.reads, []);

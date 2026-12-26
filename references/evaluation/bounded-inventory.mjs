@@ -1,14 +1,14 @@
 // #287. Assemble trusted parser code when building the disposable guest.
 // Page bytes travel only as worker data. Only a complete inventory or a
 // fixed refusal label may cross back, never source text or exception details.
-export function inventoryWorker(registration, mapping) {
+export function inventoryWorker(registration, mapping, selective = false) {
   const source = [
     "import { parentPort, workerData } from 'node:worker_threads';",
     'const trialBase = new URL(workerData.base);',
     registration.toString(), mapping.split('// Check the loader')[0],
     `function inspect() {
       try {
-        const entry = mappingEntries(workerData.bytes, true, true);
+        const entry = mappingEntries(workerData.bytes, true, true, ${selective === true});
         if (!entry) return 'unsupported';
         if (entry.keys.length > 4096) return 'keys';
         if (entry.requests.length > 32) return 'calls';

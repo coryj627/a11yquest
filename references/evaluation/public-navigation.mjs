@@ -38,7 +38,7 @@ export function chunkRegistration(bytes, parser, allowDirect = false, grouped = 
     }
     i++;
   }
-  return { modules, types, file, source };
+  return { modules, types, file, source, elements: entries };
 }
 
 export function registration(bytes, id, parser) {
