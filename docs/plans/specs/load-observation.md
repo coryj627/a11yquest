@@ -37,7 +37,9 @@ Two disconnected rehearsals used simulated DNS and HTTPS. At exactly 1,310,720 b
 
 A [controlled overlap](../../../references/evaluation/load-observation.test.mjs) held worker completion until Chromium produced a dynamic hold. Five startup scripts passed response checks, four reached the browser and the one pending dynamic request remained unverified. The test reproduces the count difference without a public retry. Other controls cover incorrect positions, competing keys, reused IDs, delayed receipts and oversized inputs.
 
-All 115 focused checks passed with Node 24, Chromium and the existing Playwright installation. These are separate from the private rehearsals and the interrupted public visit.
+A seventh request originally caused the comparison to discard the group while reporting only six observations. The new control reproduced the undercount. The report now counts all observed requests and explicitly refuses groups over six without evaluating the excess. This change followed the public visit and did not affect its single observation.
+
+All 116 focused checks passed with Node 24, Chromium and the existing Playwright installation. These are separate from the private rehearsals and the interrupted public visit.
 
 ```sh
 A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/{native-responses,pending-pair,pending-six,lean-inventory,bounded-inventory}.test.mjs references/evaluation/load-observation.test.mjs

@@ -21,7 +21,7 @@ export function observeLoad(insert) {
 
 const original = request => ['parser', 'preload'].includes(request?.reason);
 
-function inventoryAtRequest(doc, page, inputs, set, counts) {
+function inventoryAtRequest({ doc, page, inputs, set, counts }) {
   const tags = page?.scriptHints?.scripts.length;
   const confirmed = inputs.filter(url => doc.requests.get(url)?.received).length;
   const { accepted, skipped, calls, choices, ambiguous } = set;
@@ -37,7 +37,7 @@ function inventoryAtRequest(doc, page, inputs, set, counts) {
   return report;
 }
 
-function compare(doc, page, observer, target, request, set, loader, inventory) {
+function compare({ doc, page, observer, target, request, set, loader }, inventory) {
   if (inventory.stop) return { stage: inventory.stop };
   if (!request.before || !request.stack || observer.explain(target) !== 'externalScript' ||
       diagnoseScriptSource(page, page, target) !== 'missing') return { stage: 'source' };
@@ -59,7 +59,7 @@ export function watchLoad(t) {
       new URL('../ilts-04/package.json', import.meta.url), stats, 'budget');
     const predictor = predictions(start, true, parser.entries);
     const inputs = [], rows = [];
-    let doc, loader, before, overflow = false;
+    let doc, loader, before, observed = 0;
     measurement.prepare = async (url, bytes, stopped) => {
       if (!doc || doc !== current() || doc.url !== start || signal !== stopped || rows.length ||
           !original(doc.requests.get(url))) throw Error('Unverified startup source');
@@ -80,11 +80,12 @@ export function watchLoad(t) {
       const target = event.request.url;
       const request = doc.requests.get(target);
       if (!request || request.requestId !== event.requestId || original(request)) return;
-      if (rows.length >= 6) { overflow = true; return; }
+      if (++observed > 6) return;
       const began = performance.now();
-      const page = styles.trialDocument();
-      const inventory = before ? inventoryAtRequest(doc, page, inputs, before, counts) : { stop: 'startup' };
-      const result = compare(doc, page, observer, target, request, before, loader, inventory);
+      const snapshot = { doc, page: styles.trialDocument(), observer, inputs, counts,
+        target, request, set: before, loader };
+      const inventory = before ? inventoryAtRequest(snapshot) : { stop: 'startup' };
+      const result = compare(snapshot, inventory);
       const us = Math.ceil((performance.now() - began) * 1000);
       rows.push({ target, request, before, inventory, result, us });
     }
@@ -93,8 +94,11 @@ export function watchLoad(t) {
     signal.addEventListener('abort', () => {
       session.off('trial-delivery', delivery);
       session.off('Network.requestWillBeSent', inspect);
-      report = { worker: { ...stats.inventory }, observed: rows.length };
-      if (overflow || !doc || current() !== doc || !rows.length) return;
+      report = { worker: { ...stats.inventory }, observed };
+      // Never report the checked prefix as the whole group.
+      if (observed > rows.length) report.stop = 'overflow';
+      else if (!doc || current() !== doc) report.stop = 'document';
+      if (report.stop || !rows.length) return;
       report.common = !!before && rows.every(row => row.before === before);
       report.checks = rows.map(({ target, request, inventory, result, us }) => ({
         inventory, ...result, us, held: request.held === true && doc.requests.get(target) === request &&

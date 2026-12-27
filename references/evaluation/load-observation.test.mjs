@@ -7,7 +7,7 @@ import { observeLoad, watchLoad } from './load-observation.mjs';
 import { brief, child, denseRegistration, file, positionFixture, registration, startup } from './module-fixture.mjs';
 import { watchSix } from './pending-pair.mjs';
 
-async function observe(t, site, delayed = false) {
+async function measure(t, site, setup, expected = startup) {
   const create = await trialGuest(t, insert => {
     pairedTrial(insert);
     observeLoad(insert);
@@ -16,28 +16,7 @@ async function observe(t, site, delayed = false) {
   const app = create(t);
   const { token } = await app('explorepreview', brief);
   assert.deepEqual(net.lookups, []);
-  if (delayed) {
-    // Withhold the preload receipt until just after the first dynamic
-    // request. No change to the browser or its intercepted responses.
-    function delay(session) {
-      let receipt;
-      const emit = session.emit.bind(session);
-      t.mock.method(session, 'emit', (name, event, ...rest) => {
-        if (name === 'Network.responseReceived' && event.response.url.endsWith('/start.js')) {
-          receipt = () => emit(name, event, ...rest);
-          return true;
-        }
-        const result = emit(name, event, ...rest);
-        if (name === 'Network.requestWillBeSent' && event.initiator.type === 'script' && receipt) {
-          receipt();
-          receipt = undefined;
-        }
-        return result;
-      });
-    }
-    process.once('trial-assets', delay);
-    t.after(() => process.off('trial-assets', delay));
-  }
+  setup?.(t, net);
   const finish = watchLoad(t), frozen = watchSix(t);
   const visit = await app('exploreallow', { token });
   const load = finish(), pending = frozen();
@@ -46,10 +25,15 @@ async function observe(t, site, delayed = false) {
   assert.equal(visit.approve, undefined);
   assert.deepEqual(visit.confirmed, []);
   assert.equal(visit.firstVisit.children, 0);
-  assert.deepEqual(net.requests.sort(), ['/', ...startup].sort());
+  assert.deepEqual(net.requests.sort(), ['/', ...expected].sort());
   assert.equal(net.lookups.length, net.requests.length + 1);
   assert.equal(net.connections.length, net.requests.length);
   assert.doesNotMatch(JSON.stringify(load), /https:|\.js|requestId|scriptId|sha256|[a-f\d]{32}/);
+  return { visit, load, pending };
+}
+
+async function observe(t, site, setup) {
+  const { visit, load, pending } = await measure(t, site, setup);
   if (load.checks) {
     assert.equal(load.common, true);
     assert.equal(pending.native, 6);
@@ -59,6 +43,40 @@ async function observe(t, site, delayed = false) {
   }
   return load;
 }
+
+function delayReceipt(t) {
+  // Withhold the preload receipt until just after the first dynamic
+  // request. No change to the browser or its intercepted responses.
+  function delay(session) {
+    let receipt;
+    const emit = session.emit.bind(session);
+    t.mock.method(session, 'emit', (name, event, ...rest) => {
+      if (name === 'Network.responseReceived' && event.response.url.endsWith('/start.js')) {
+        receipt = () => emit(name, event, ...rest);
+        return true;
+      }
+      const result = emit(name, event, ...rest);
+      if (name === 'Network.requestWillBeSent' && event.initiator.type === 'script' && receipt) {
+        receipt();
+        receipt = undefined;
+      }
+      return result;
+    });
+  }
+  process.once('trial-assets', delay);
+  t.after(() => process.off('trial-assets', delay));
+}
+
+test('count a seventh request and refuse the whole group without comparing beyond six', async t => {
+  const site = positionFixture();
+  const runtime = site.scripts['/runtime.js'];
+  runtime.body = runtime.body.replace('()=>tools.r(41)', '()=>{tools.r(41);insert("/seventh.js")}');
+  const { load, pending } = await measure(t, site);
+  assert.equal(pending.native, 7);
+  assert.equal(load.observed, 7);
+  assert.equal(load.stop, 'overflow');
+  assert.equal(load.checks, undefined);
+});
 
 test('verify six calls at request time while the paired guest still stops on the second hold', async t => {
   const site = positionFixture();
@@ -93,7 +111,7 @@ test('reject a reused module ID even if every requested address has a prediction
 });
 
 test('a delayed receipt cannot complete the inventory of an earlier request', async t => {
-  const { checks } = await observe(t, positionFixture(), true);
+  const { checks } = await observe(t, positionFixture(), delayReceipt);
   assert.equal(checks[0].inventory.confirmed, 3);
   assert.equal(checks[0].stage, 'startup');
   assert(checks.slice(1).every(c => c.inventory.confirmed === 4 && c.stage === 'mapped'));
@@ -108,21 +126,7 @@ test('refuse an oversized startup file before handing it to Chromium', async t =
   assert.equal(worker.parsed, 0);
 });
 
-test('a verified startup response can still be in the worker at the first dynamic hold', async t => {
-  const site = positionFixture();
-  site.body += '<script async src="/later.js"></script>';
-  site.scripts['/later.js'] = file(registration('60,()=>{}').padEnd(65537));
-  site.scripts['/start.js'] = file(registration('42,()=>{}'));
-  site.scripts['/runtime.js'].body = site.scripts['/runtime.js'].body.replace('"load"', '"DOMContentLoaded"');
-  site.scripts['/caller.js'] = file(registration('41,t=>{if(innerWidth<100)t.A(58);else t.A(52)}'));
-  const create = await trialGuest(t, insert => {
-    pairedTrial(insert);
-    observeLoad(insert);
-  });
-  const net = Object.assign(transport(t.mock), site);
-  const app = create(t);
-  const { token } = await app('explorepreview', brief);
-  const finish = watchLoad(t), frozen = watchSix(t);
+function overlapWorker(t, net) {
   const started = Promise.withResolvers(), held = Promise.withResolvers();
   // Order the fixture's last blocking script and the worker's completion.
   // The browser still produces the real request, denial and native hold.
@@ -146,17 +150,18 @@ test('a verified startup response can still be in the worker at the first dynami
   process.once('trial-assets', attach);
   t.after(() => process.off('worker', overlap));
   t.after(() => process.off('trial-assets', attach));
-  const visit = await app('exploreallow', { token });
-  const load = finish(), pending = frozen();
-  assert.equal(visit.status, 'interrupted');
-  assert.equal(visit.approve, undefined);
-  assert.deepEqual(visit.confirmed, []);
-  assert.deepEqual(net.requests.sort(), ['/', ...startup, '/later.js'].sort());
-  assert.equal(net.lookups.length, 7);
-  assert.equal(net.connections.length, 6);
+}
+
+test('a verified startup response can still be in the worker at the first dynamic hold', async t => {
+  const site = positionFixture();
+  site.body += '<script async src="/later.js"></script>';
+  site.scripts['/later.js'] = file(registration('60,()=>{}').padEnd(65537));
+  site.scripts['/start.js'] = file(registration('42,()=>{}'));
+  site.scripts['/runtime.js'].body = site.scripts['/runtime.js'].body.replace('"load"', '"DOMContentLoaded"');
+  site.scripts['/caller.js'] = file(registration('41,t=>{if(innerWidth<100)t.A(58);else t.A(52)}'));
+  const { visit, load, pending } = await measure(t, site, overlapWorker, [...startup, '/later.js']);
   assert.equal(visit.inlineScripts, 5);
   assert.equal(visit.firstVisit.declared, 4);
-  assert.equal(visit.firstVisit.children, 0);
   assert.equal(visit.idResponses, 5);
   assert.equal(visit.idPauses, 7);
   assert.equal(load.worker.parsed, 1);
