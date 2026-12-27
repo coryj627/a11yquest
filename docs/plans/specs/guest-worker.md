@@ -86,6 +86,6 @@ A11YQUEST_TEST_SECCOMP="$profile" A11YQUEST_VERIFY_INSTALL=1 \
   node --test --test-name-pattern='guest worker' references/evaluation/sync-group.trial.mjs
 ```
 
-## Next decision
+## Follow-up
 
-A separate, limited public trial could check whether the same worker completes startup under real scheduling. It would need its own authorization for the header action and a conditional fresh ZIP replay. No such visit was made here.
+The [separately authorized public trial](guest-worker-live.md) subsequently observed all 35 startup receipts at the first dynamic request. A second request interrupted verification before the first browser hold. No public replay followed.

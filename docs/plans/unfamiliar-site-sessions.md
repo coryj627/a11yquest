@@ -438,3 +438,9 @@ For [#313](https://github.com/coryj627/a11yquest/issues/313), the one-action pre
 For [#317](https://github.com/coryj627/a11yquest/issues/317), the first instruction matched the original full preview. The [single public attempt](specs/sync-group-live.md) allowed up to six independently verified scripts. At the first dynamic request, three of 35 startup receipts remained outstanding. The guest had received two more confirmations when the 250 ms check stopped. It was still withholding the last startup script.
 
 **The header click remains unverified.** No dynamic file was fetched. There was no public ZIP, replay, retry, participant session or AI transfer. The [isolated comparison](specs/sync-group-live.md#offline-comparison) recorded both successful verification and deadline stops with three outstanding inputs. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Second request before the first browser hold
+
+For [#321](https://github.com/coryj627/a11yquest/issues/321), the original five instructions and single header action matched their previews. In the [one-worker public trial](specs/guest-worker-live.md), all 35 startup receipts were present. A second dynamic request arrived before the first browser hold. The guest stopped at 30.844 ms without looking up either address. The offline fixture reproduced this ordering with either worker strategy.
+
+**The header click remains unverified.** No public ZIP, replay, retry, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
