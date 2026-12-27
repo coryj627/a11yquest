@@ -3,8 +3,9 @@ import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { start, transport } from '../playwright/document-transport.mjs';
 import { pairedTrial } from './first-visit.mjs';
+import { startupWorker } from './mapped-delivery.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { brief, child, file, path, preloadBuild, registration, row, second, startup } from './module-fixture.mjs';
+import { brief, child, denseRegistration, file, path, preloadBuild, registration, row, second, startup } from './module-fixture.mjs';
 import { describeRequest, requestMapping } from './module-mappings.mjs';
 import { stopBeforeDynamic, watchPositions, watchSix } from './pending-pair.mjs';
 
@@ -289,6 +290,10 @@ test('two local choices for each shared address cannot be selected by target', a
   }
 });
 
+function assertSixExactCalls(positions) {
+  assert.deepEqual(positions.checks.map(row => row.exact), [1, 1, 1, 1, 1, 1]);
+}
+
 function positionFixture(unusedId = 79) {
   const site = duplicateFixture(unusedId);
   site.scripts['/runtime.js'].body += '\naddEventListener("load",()=>tools.r(41))';
@@ -300,8 +305,7 @@ test('an unused address can conflict even when every request matches one positio
   const { positions } = await observe(t, positionFixture(74), 'positions');
   assert.equal(positions.complete, true);
   assert.equal(positions.rule, 'reuse');
-  assert.equal(positions.checks.length, 6);
-  assert(positions.checks.every(row => row.exact === 1));
+  assertSixExactCalls(positions);
 });
 
 test('after shutdown the bounded inventory and exact caller checks cannot supply missing holds', async t => {
@@ -333,8 +337,7 @@ test('a worker refusal leaves only the smaller diagnostic set available', async 
   assert.equal(positions.basis, 'original');
   assert.equal(positions.overLimit, 1);
   assert.equal(positions.largest, 262145);
-  assert.equal(positions.checks.length, 6);
-  assert(positions.checks.every(row => row.exact === 1));
+  assertSixExactCalls(positions);
 });
 
 test('a conflicting registration beyond the earlier ceiling prevents complete ownership', async t => {
@@ -410,8 +413,7 @@ test('valid files within the individual cap can still exceed the aggregate budge
   assert.equal(positions.complete, false);
   assert.equal(positions.basis, 'original');
   assert.equal(positions.candidates, 12);
-  assert.equal(positions.checks.length, 6);
-  assert(positions.checks.every(row => row.exact === 1));
+  assertSixExactCalls(positions);
 });
 
 test('expanded observation parses seven larger inputs only after shutdown and preserves missing holds', async t => {
@@ -425,8 +427,7 @@ test('expanded observation parses seven larger inputs only after shutdown and pr
   assert.equal(positions.complete, true);
   assert.equal(positions.rule, undefined);
   assert.equal(positions.candidates, 12);
-  assert.equal(positions.checks.length, 6);
-  assert(positions.checks.every(row => row.exact === 1));
+  assertSixExactCalls(positions);
 });
 
 test('expanded observation keeps extra candidates even when the six positions match', async t => {
@@ -435,22 +436,23 @@ test('expanded observation keeps extra candidates even when the six positions ma
   assert.equal(positions.complete, true);
   assert.equal(positions.rule, 'entries');
   assert.equal(positions.candidates, 13);
-  assert.equal(positions.checks.length, 6);
-  assert(positions.checks.every(row => row.exact === 1));
+  assertSixExactCalls(positions);
 });
 
-test('expanded observation discards the larger results one byte over its budget', async t => {
-  const { site, declared } = largerInputs('42,t=>{t.A(58)}', 180000, 230721);
-  const { positions } = await observe(t, site, 'budget', declared);
-  assert.equal(positions.bytes, 1310721);
-  assert.equal(positions.inventory.stop, 'total');
-  assert.equal(positions.inventory.detail, 'bytes');
-  assert.equal(positions.inventory.at, 7);
-  assert.equal(positions.inventory.parsed, 6);
-  assert.equal(positions.basis, 'original');
-  assert.equal(positions.complete, false);
-  assert.equal(positions.candidates, 12);
-});
+for (const mode of ['budget', 'selective']) {
+  test(mode + ' observation discards the larger results one byte over its budget', async t => {
+    const { site, declared } = largerInputs('42,t=>{t.A(58)}', 180000, 230721);
+    const { positions } = await observe(t, site, mode, declared);
+    assert.equal(positions.bytes, 1310721);
+    assert.equal(positions.inventory.stop, 'total');
+    assert.equal(positions.inventory.detail, 'bytes');
+    assert.equal(positions.inventory.at, 7);
+    assert.equal(positions.inventory.parsed, 6);
+    assert.equal(positions.basis, 'original');
+    assert.equal(positions.complete, false);
+    assert.equal(positions.candidates, 12);
+  });
+}
 
 // Match the single-request cutoff deterministically with an unsupported
 // registration. Do not depend on a particular V8 allocation outcome.
@@ -470,4 +472,41 @@ test('expanded observation keeps a single pending call separate from a first-fil
   assert.equal(positions.complete, false);
   assert.equal(positions.basis, 'original');
   assert.deepEqual(positions.checks, [{ candidates: 1, stages: ['mapped'], exact: 1 }]);
+});
+
+// #299. Reuse the paired guest. Only the host reading the frozen snapshot
+// after shutdown can select the lean worker and the larger aggregate budget.
+test('selective observation keeps late calls at the exact budget without upgrading holds', async t => {
+  const { site, declared } = largerInputs('42,()=>{}', 180000, 230720);
+  const source = denseRegistration(4000).replace(']);', ',6000,t=>t.A(10+42)]);');
+  assert(source.indexOf('t.A(') > 65536);
+  site.scripts[declared.at(-1)] = file(source.padEnd(230720));
+  const worker = t.mock.method(process.getBuiltinModule('node:worker_threads'), 'Worker');
+  const { inventory, positions, held } = await observe(t, site, 'selective', declared);
+  const expected = startupWorker({ selective: true });
+  assert.equal(worker.mock.callCount(), 7);
+  assert(worker.mock.calls.every(call => call.arguments[0].href === expected));
+  assert.equal(held, 1);
+  assert.equal(inventory.complete, false);
+  assert.equal(inventory.calls, 12);
+  assert.equal(positions.bytes, 1310720);
+  assert.equal(positions.inventory.parsed, 7);
+  assert.equal(positions.basis, 'extended');
+  assert.equal(positions.complete, true);
+  assert.equal(positions.calls, 13);
+  assert.equal(positions.candidates, 12);
+  assert.equal(positions.rule, undefined);
+  assertSixExactCalls(positions);
+});
+
+test('selective observation rejects a late conflicting owner despite six matching positions', async t => {
+  const { site, declared } = largerInputs('42,()=>{}');
+  const source = denseRegistration(4000).replace('4999,t=>', '42,t=>');
+  assert(source.indexOf('42,t=>{const value=3999;') > 65536);
+  site.scripts[declared.at(-1)] = file(source);
+  const { positions } = await observe(t, site, 'selective', declared);
+  assert.equal(positions.inventory.parsed, 7);
+  assert.equal(positions.complete, false);
+  assert.equal(positions.rule, 'ownership');
+  assertSixExactCalls(positions);
 });
