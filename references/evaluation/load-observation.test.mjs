@@ -4,7 +4,8 @@ import { transport } from '../playwright/document-transport.mjs';
 import { pairedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { observeLoad, watchLoad } from './load-observation.mjs';
-import { brief, child, denseRegistration, file, positionFixture, registration, startup } from './module-fixture.mjs';
+import { brief, denseRegistration, file, positionFixture, registration, startup } from './module-fixture.mjs';
+import { declared, overlapSite, overlapWorker } from './startup-overlap.mjs';
 import { watchSix } from './pending-pair.mjs';
 
 async function measure(t, site, setup, expected = startup) {
@@ -126,40 +127,9 @@ test('refuse an oversized startup file before handing it to Chromium', async t =
   assert.equal(worker.parsed, 0);
 });
 
-function overlapWorker(t, net) {
-  const started = Promise.withResolvers(), held = Promise.withResolvers();
-  // Order the fixture's last blocking script and the worker's completion.
-  // The browser still produces the real request, denial and native hold.
-  net.schedule = (path, send) => path === '/start.js' ? started.promise.then(send) : send();
-  function overlap(worker) {
-    const terminate = worker.terminate.bind(worker);
-    t.mock.method(worker, 'terminate', async () => {
-      const code = await terminate();
-      await held.promise;
-      return code;
-    });
-    started.resolve();
-  }
-  function attach(session) {
-    session.on('Fetch.requestPaused', event => {
-      if (event.request.url.endsWith(child)) held.resolve();
-    });
-    session.once('close', held.resolve);
-  }
-  process.once('worker', overlap);
-  process.once('trial-assets', attach);
-  t.after(() => process.off('worker', overlap));
-  t.after(() => process.off('trial-assets', attach));
-}
-
 test('a verified startup response can still be in the worker at the first dynamic hold', async t => {
-  const site = positionFixture();
-  site.body += '<script async src="/later.js"></script>';
-  site.scripts['/later.js'] = file(registration('60,()=>{}').padEnd(65537));
-  site.scripts['/start.js'] = file(registration('42,()=>{}'));
-  site.scripts['/runtime.js'].body = site.scripts['/runtime.js'].body.replace('"load"', '"DOMContentLoaded"');
-  site.scripts['/caller.js'] = file(registration('41,t=>{if(innerWidth<100)t.A(58);else t.A(52)}'));
-  const { visit, load, pending } = await measure(t, site, overlapWorker, [...startup, '/later.js']);
+  const site = overlapSite();
+  const { visit, load, pending } = await measure(t, site, overlapWorker, declared);
   assert.equal(visit.inlineScripts, 5);
   assert.equal(visit.firstVisit.declared, 4);
   assert.equal(visit.idResponses, 5);

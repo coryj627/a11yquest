@@ -45,4 +45,4 @@ All 116 focused checks passed with Node 24, Chromium and the existing Playwright
 A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/{native-responses,pending-pair,pending-six,lean-inventory,bounded-inventory}.test.mjs references/evaluation/load-observation.test.mjs
 ```
 
-A possible next comparison is to separate verification of already requested startup bytes from their browser handoff. Freeze the exact outstanding inputs at the first dynamic request and test the ordering in isolation. Keep later discoveries, missing receipts and conflicting registrations ineligible. No change to live behavior is authorized by these results.
+The [isolated follow-up](startup-sync.md) froze the verified startup inputs at the first dynamic request. It tested whether already admitted work could finish while refusing new sources, missing receipts and conflicting registrations. The original public stop and live permissions remain unchanged.
