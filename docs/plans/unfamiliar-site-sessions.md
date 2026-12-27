@@ -420,3 +420,9 @@ For [#305](https://github.com/coryj627/a11yquest/issues/305), the original five 
 The harness failed its read-count assertion. The saved ledgers accounted for 39 host reads and 38 browser handoffs. A declared script was still held. A controlled offline overlap reproduced the difference. The first visit stands.
 
 **Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Bounded startup verification
+
+For [#309](https://github.com/coryj627/a11yquest/issues/309), the complete local preview preserved all five instructions and the single-action preview matched the first header action. The first dynamic request arrived with 34 of 35 startup scripts confirmed. The [bounded comparison](specs/sync-observation.md) retained that sample and verified the final previously admitted input, browser binding and one exact call in 104.992 ms. No other request arrived during the wait.
+
+**Zero dynamic reads and zero verified actions.** The guest stopped before clicking the header link. No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
