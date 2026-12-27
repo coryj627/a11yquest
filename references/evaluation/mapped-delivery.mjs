@@ -5,7 +5,7 @@ import { concurrent } from './guest-trial.mjs';
 import { chunkRegistration } from './public-navigation.mjs';
 import { snapshotStack } from './module-mappings.mjs';
 import { predictions } from './predict-mapping.mjs';
-import { boundedInventory, inventoryWorker } from './bounded-inventory.mjs';
+import { boundedInventory, inventoryLimit, inventoryWorker } from './bounded-inventory.mjs';
 
 async function isolatedDelivery(release, start, native, counts, requireScope, styles, tools) {
   const { default: dns } = await import('node:dns/promises');
@@ -137,7 +137,11 @@ export function startupWorker({ mapping = mappingSource(), selective = false } =
 export function installMapping(insert, strategy, release = null) {
   concurrent(insert);
   const scripts = '../../skills/a11yquest-playwright/scripts/';
+  // Worker lifetime does not change the first-visit strategy or parser.
+  const reuse = release === 'guest';
+  if (reuse) release = 'selective';
   const selective = release === 'selective' || release === 'synchronized';
+  const inventoryMode = reuse ? 'guest' : selective ? 'budget' : release;
   const bounded = selective || release === 'inventory' || release === 'positions' || release === 'budget';
   const mapping = mappingSource();
   insert('interactive', 'export async function protectInteractive', [
@@ -146,9 +150,9 @@ export function installMapping(insert, strategy, release = null) {
     'function forecastTools() {',
     chunkRegistration.toString(), source(scripts + 'script-loading-operation.mjs'),
     mapping, predictions.toString(),
-    ...(bounded ? [boundedInventory.toString(),
+    ...(bounded ? [inventoryLimit.toString(), boundedInventory.toString(),
       'const inventory = counts => boundedInventory(' + JSON.stringify(startupWorker({ mapping, selective })) +
-      ', trialBase, counts, ' + JSON.stringify(selective ? 'budget' : release) + ');'] : []),
+      ', trialBase, counts, ' + JSON.stringify(inventoryMode) + ');'] : []),
     'return { predictions, mappingReport, requestMapping' + (bounded ? ', inventory' : '') + ' };', '}',
     source(scripts + 'script-source-diagnostic.mjs'),
     strategy.toString(),

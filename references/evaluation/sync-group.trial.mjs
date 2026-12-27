@@ -8,7 +8,7 @@ import { start, transport } from '../playwright/document-transport.mjs';
 import { digest } from './deployed-assets.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { singleGuest } from './isolated-launch.mjs';
-import { brief, child, file, registration, row, second } from './module-fixture.mjs';
+import { brief, child, denseRegistration, file, registration, row, second } from './module-fixture.mjs';
 import {
   checkReplay, checkStartup, configureReplay, declared, fullInventory, overlapSite, overlapWorker, reviewedZip,
 } from './startup-overlap.mjs';
@@ -26,10 +26,10 @@ const widths = {
 const key = path => digest(new URL(path, start).href);
 const paths = [child, ...Array.from({ length: 5 }, (_, i) => '/_next/static/release/chunks/group-' + i + '.js'), second];
 
-function fixture(n, early, settled) {
+function fixture(n, early, { settled, denseStartup }) {
   const site = overlapSite(true), expected = [...declared];
   fullInventory(site, expected);
-  if (settled) {
+  if (settled || denseStartup) {
     // Parallel the previously observed timing without any public content.
     site.body = site.body.replace('async src="/later.js"', 'src="/later.js"');
     for (const path of ['/base.css', '/theme.css', '/nav.css']) {
@@ -37,6 +37,15 @@ function fixture(n, early, settled) {
       const headers = { 'content-type': 'text/css', 'content-disposition': 'inline; filename="' + path.slice(1) + '"' };
       const fields = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, [v]]));
       site.scripts[path] = { body: 'nav{display:block}', headers, fields };
+    }
+  }
+  if (denseStartup) {
+    for (const path of ['/part-4.js', '/part-5.js', '/later.js']) {
+      site.body = site.body.replace('src="' + path + '"', 'async src="' + path + '"');
+    }
+    for (const [index, count] of [[4, 2200], [5, 2900]]) {
+      const part = site.scripts['/part-' + index + '.js'];
+      part.body = denseRegistration(count, index * 10000).padEnd(part.body.length);
     }
   }
   const local = paths.slice(1, 6).map((path, i) => (53 + i) + ',' + row(path.slice(7), 74 + i));
@@ -75,11 +84,57 @@ function fixture(n, early, settled) {
   return { site, expected };
 }
 
-function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold, missingReceipt, immediate, settled, beforeHold }) {
+// #319. Queue the final three large scripts and the last blocking
+// script together. Only synthetic server replies are coordinated. No
+// worker results, native holds or receipts are supplied by the fixture.
+function threePending(t, net, shutdownDelay) {
+  const batch = ['/part-4.js', '/part-5.js', '/later.js', '/start.js'];
+  const queued = new Map();
+  let receipts = 0;
+  function release() {
+    if (receipts !== 31 || queued.size !== batch.length) return;
+    for (const path of batch) queued.get(path)();
+    queued.clear();
+  }
+  const threads = { starts: 0, exits: 0 };
+  function observe(worker) {
+    threads.starts++;
+    worker.once('exit', () => threads.exits++);
+    if (shutdownDelay) {
+      const terminate = worker.terminate.bind(worker);
+      t.mock.method(worker, 'terminate', async () => {
+        const code = await terminate();
+        await process.getBuiltinModule('node:timers/promises').setTimeout(shutdownDelay);
+        return code;
+      });
+    }
+  }
+  function attach(session, counts) {
+    counts.threads = threads;
+    session.on('Network.responseReceived', event => {
+      if (event.type === 'Script') { receipts++; release(); }
+    });
+    net.onLookup = () => {
+      if (counts.traffic.requests.length) counts.atLookup ??= { ...threads };
+    };
+  }
+  process.on('worker', observe);
+  process.once('trial-assets', attach);
+  t.after(() => process.off('worker', observe));
+  t.after(() => process.off('trial-assets', attach));
+  return (path, send) => {
+    if (!batch.includes(path)) return send();
+    queued.set(path, send);
+    release();
+  };
+}
+
+function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold, missingReceipt,
+  immediate, settled, beforeHold, denseStartup, shutdownDelay }) {
   const first = width === widths.reverse ? n - 1 : 0;
   const count = width === widths.missing ? n - 1 : width === widths.late ? 1 : n;
-  if (!settled) overlapWorker(t, net, 6, delay, paths[first], beforeHold);
-  const startup = net.schedule ?? ((_, send) => send());
+  if (!settled && !denseStartup) overlapWorker(t, net, 6, delay, paths[first], beforeHold);
+  const startup = denseStartup ? threePending(t, net, shutdownDelay) : net.schedule ?? ((_, send) => send());
   const lookup = dns.lookup.bind(dns);
   // Only the synthetic server waits for the other requests. The guard
   // has no target count, minimum delay or additional time allowance.
@@ -172,11 +227,17 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
 
 function report(t, label, r) {
   t.diagnostic(JSON.stringify({ label, status: r.status ?? r.unassisted?.outcome,
+    threads: r.threads, atLookup: r.atLookup, worker: r.parserWorker, inventory: r.inventory,
     reason: r.reason ?? r.unassisted?.reason, boundary: r.boundary, stage: r.moduleStage,
     offlineInstall: r.unassisted ? process.env.A11YQUEST_VERIFY_INSTALL === '1' : undefined,
     rule: r.scriptRule, mapping: r.mappingStage, received: r.idResponses, children: r.firstVisit?.children,
     resolved: r.firstVisit?.resolved, group: r.group, sync: r.sync, flow: r.traffic, ms: r.browserMs ?? r.elapsedMs }));
   assert.equal(r.boundBrowser, true);
+  if (r.parserWorker) {
+    assert.deepEqual(r.threads, { starts: 1, exits: 1 });
+    assert.deepEqual(r.parserWorker, r.threads);
+    if (r.atLookup) assert.deepEqual(r.atLookup, r.threads);
+  }
   assert.equal(r.traffic.premature, undefined);
   assert.equal(r.traffic.unchecked, undefined);
   assert.doesNotMatch(JSON.stringify([r.group, r.sync, r.traffic]), /https:|\.js|requestId|scriptId|sha256|[a-f\d]{32}/);
@@ -185,10 +246,11 @@ function report(t, label, r) {
 async function explore(t, n, { early, change, single, ...options } = {}) {
   const { launch, bind, assertClosed } = singleGuest(t, chromium);
   const create = await trialGuest(t, insert => {
-    (single ? syncDelivery : syncGroup)(insert);
+    if (single) syncDelivery(insert);
+    else syncGroup(insert, { reuse: options.reuse });
     bind(insert);
   });
-  const app = create(t), { site, expected } = fixture(n, early, options.settled);
+  const app = create(t), { site, expected } = fixture(n, early, options);
   change?.(site);
   const net = Object.assign(transport(t.mock), structuredClone(site));
   const { token } = await app('explorepreview', brief);
@@ -198,10 +260,11 @@ async function explore(t, n, { early, change, single, ...options } = {}) {
   report(t, t.name, result);
   assertClosed();
   await assert.rejects(app('exploreallow', { token }));
-  return { app, launch, result, site, expected, net };
+  const resources = [...expected, ...Object.keys(site.scripts).filter(path => path.endsWith('.css'))];
+  return { app, launch, result, site, expected, resources, net };
 }
 
-function complete(r, n, expected, replay, settled) {
+function complete(r, n, expected, replay, { settled, denseStartup, reuse }) {
   if (replay) assert.equal(r.unassisted.outcome, 'completed');
   else assert.equal(r.status, 'complete');
   assert.equal((r.unassisted ?? r).confirmed.length, 1);
@@ -222,13 +285,19 @@ function complete(r, n, expected, replay, settled) {
   }
   if (settled) assert.equal(traffic.laterHold, true);
   assert.deepEqual(traffic.replies, replay || settled ? traffic.reads : traffic.reads.toReversed());
-  checkStartup(r, settled);
+  checkStartup(r, settled, denseStartup ? 3 : undefined);
+  if (denseStartup) {
+    const starts = reuse ? 1 : 7;
+    assert.deepEqual(r.atLookup, { starts, exits: starts });
+    assert.deepEqual(r.threads, r.atLookup);
+    assert.equal(!!r.parserWorker, reuse);
+  }
 }
 
-async function record(t, n, { settled = false, beforeHold = false } = {}) {
-  const { app, launch, result, site, expected, net } = await explore(t, n, { settled, immediate: settled, beforeHold });
-  const resources = [...expected, ...Object.keys(site.scripts).filter(path => path.endsWith('.css'))];
-  complete(result, n, resources, false, settled);
+async function record(t, n, options = {}) {
+  const { settled = false, beforeHold = false, denseStartup } = options;
+  const { app, launch, result, site, expected, resources, net } = await explore(t, n, { ...options, immediate: settled });
+  complete(result, n, resources, false, options);
   assert.equal(result.traffic.receiptBeforeHold, settled || beforeHold);
   assert.deepEqual(net.requests.toSorted(), ['/', ...resources, ...paths.slice(0, n), '/article'].sort());
   assert.equal(net.lookups.length, 1 + net.requests.length);
@@ -239,7 +308,7 @@ async function record(t, n, { settled = false, beforeHold = false } = {}) {
   assert.equal(action.shows.name, 'Field guides');
   const saved = await app('approve', { token: result.approve });
   const extract = reviewedZip(t, app, saved);
-  return async (label, { change, width = widths.reverse, delay, reject = false, missingReceipt } = {}) => {
+  return async (label, { change, width = widths.reverse, delay, reject = false, missingReceipt, shutdownDelay } = {}) => {
     const { cwd, plan } = await extract();
     assert.equal(Object.keys(plan.scripts[0]).length, 36 + n + (n - 1));
     for (const path of [...expected, ...paths.slice(0, n)]) {
@@ -251,13 +320,14 @@ async function record(t, n, { settled = false, beforeHold = false } = {}) {
       "import dns from 'node:dns/promises';",
       'const widths = ' + JSON.stringify(widths) + ';',
       'const overlapWorker = ' + overlapWorker + ';',
+      'const threePending = ' + threePending + ';',
       '(' + schedule + ')(t, state, ' + JSON.stringify(paths) + ', ' + JSON.stringify({
-        n, width, delay, settled, immediate: settled, missingReceipt, beforeHold,
+        n, width, delay, settled, immediate: settled, missingReceipt, beforeHold, denseStartup, shutdownDelay,
       }) + ');',
     ]);
     const replay = await checkReplay(cwd, reject, r => report(t, label, r));
     if (reject) return replay;
-    complete(replay, n, resources, true, settled);
+    complete(replay, n, resources, true, options);
     assert.equal(replay.traffic.receiptBeforeHold, settled || beforeHold);
   };
 }
@@ -284,6 +354,14 @@ test('last startup receipt between request and first hold', async t => {
   await replay('reverse after intervening receipt');
 });
 
+// Move a mapping to the final startup input. Call count and original
+// target stay identical. Only the eligible choices change.
+function moveMapping(site) {
+  const table = site.scripts['/table.js'];
+  table.body = table.body.replace(',58,' + row(second.slice(7), 79), '');
+  site.scripts['/later.js'].body = registration('58,' + row(second.slice(7), 79)).padEnd(65537);
+}
+
 test('ZIP rejects a new mapped address below the group cap', async t => {
   const replay = await record(t, 2);
   const extra = await replay('third address', { reject: true, width: widths.extra });
@@ -295,13 +373,7 @@ for (const [label, options, outcome] of [
   ['during the wait', { early: true }, 'newRequest'],
   ['late startup', { delay: 300 }, 'expired'],
   ...[false, true].map(beforeHold => ['new prediction ' + (beforeHold ? 'before' : 'after') + ' first hold',
-    { beforeHold, change: s => {
-      // Move a mapping to the final startup input. Call count and
-      // original target stay identical. Only the eligible choices change.
-      const table = s.scripts['/table.js'];
-      table.body = table.body.replace(',58,' + row(second.slice(7), 79), '');
-      s.scripts['/later.js'].body = registration('58,' + row(second.slice(7), 79)).padEnd(65537);
-    } }, 'inventory']),
+    { beforeHold, change: moveMapping }, 'inventory']),
   ['single-file control', { single: true }, 'verified'],
   ['missing sibling hold', { missingHold: true }, 'verified'],
   ['wrong sibling registration', { change: s => {
@@ -336,7 +408,10 @@ for (const [label, options, outcome] of [
 }
 
 test('independent fingerprints in six-file ZIP', async t => {
-  const replay = await record(t, 6);
+  await fingerprints(await record(t, 6));
+});
+
+async function fingerprints(replay) {
   async function refuse(label, path, change) {
     const r = await replay(label, { reject: true, change });
     assert.equal(r.scriptRule, 'response');
@@ -358,10 +433,13 @@ test('independent fingerprints in six-file ZIP', async t => {
   }
   await refuse('outstanding input', '/later.js', s => { s.scripts['/later.js'].body += ' '; });
   await replay('unchanged after substitutions');
-});
+}
 
 test('fresh membership, positions, interaction and destination in six-file ZIP', async t => {
-  const replay = await record(t, 6);
+  await membership(await record(t, 6), { delay: 300 });
+});
+
+async function membership(replay, deadline) {
   const deny = (label, width) => replay(label, { reject: true, width });
   const missing = await deny('missing', widths.missing);
   assert.equal(missing.scriptRule, 'missing');
@@ -378,8 +456,9 @@ test('fresh membership, positions, interaction and destination in six-file ZIP',
   const late = await deny('after first handoff', widths.late);
   assert.equal(late.group.stop, 'late');
   assert.deepEqual(late.traffic.reads, [0]);
-  const expired = await replay('late startup', { reject: true, delay: 300 });
+  const expired = await replay('late startup', { reject: true, ...deadline });
   assert.equal(expired.sync.outcome, 'expired');
+  assert.equal(expired.atLookup, undefined);
   assert.deepEqual(expired.traffic.reads, []);
   const other = await deny('changed click', widths.redirect);
   assert.equal(other.boundary, 'navigation');
@@ -390,4 +469,52 @@ test('fresh membership, positions, interaction and destination in six-file ZIP',
   assert.equal(hidden.firstVisit.children, 6);
   assert(hidden.handoffs.includes(key('/article')));
   await replay('unchanged after refusals');
+}
+
+function refusedStartup(r, outcome) {
+  assert.equal(r.status, 'interrupted');
+  assert.equal(r.sync.outcome, outcome);
+  assert.equal(r.approve, undefined);
+  assert.deepEqual(r.confirmed, []);
+  assert.equal(r.atLookup, undefined);
+  assert.deepEqual(r.traffic.reads, []);
+}
+
+// Alternate which strategy runs first. A safe deadline stop is an
+// observation in these pairs. The ZIP tests below require actual success.
+const dense = { denseStartup: true, reuse: true };
+for (let pair = 1; pair <= 5; pair++) {
+  for (const reuse of pair % 2 ? [false, true] : [true, false]) {
+    test('guest worker comparison ' + pair + (reuse ? ' reused' : ' per file'), async t => {
+      const options = { ...dense, reuse };
+      const { result: r, resources } = await explore(t, 6, options);
+      assert.equal(r.sync.admitted, 35);
+      assert.equal(r.sync.outstanding, 3);
+      assert.equal(r.sync.initial.inventory.confirmed, 32);
+      if (r.status === 'complete') {
+        complete(r, 6, resources, false, options);
+      } else refusedStartup(r, 'expired');
+    });
+  }
+}
+
+test('guest worker dense startup and fresh ZIP', async t => {
+  const replay = await record(t, 6, dense);
+  await replay('reverse dense startup');
+  await fingerprints(replay);
+  await membership(replay, { shutdownDelay: 300 });
+  const lost = await replay('one missing receipt', { reject: true, missingReceipt: true });
+  assert.equal(lost.group.stop, 'incomplete');
+  assert.equal(lost.traffic.received.length, 5);
 });
+
+for (const [label, options, outcome] of [
+  ['additional request', { early: true }, 'newRequest'],
+  ['delayed worker shutdown', { shutdownDelay: 300 }, 'expired'],
+  ['new prediction', { change: moveMapping }, 'inventory'],
+]) {
+  test('guest worker refuses ' + label, async t => {
+    const { result: r } = await explore(t, 6, { ...dense, ...options });
+    refusedStartup(r, outcome);
+  });
+}

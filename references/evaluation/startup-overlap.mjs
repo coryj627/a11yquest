@@ -92,12 +92,12 @@ export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0, firs
   t.after(() => process.off('trial-assets', attach));
 }
 
-export function checkStartup({ sync, inventory }, settled = false) {
-  assert.equal(sync.initial.inventory.handed, settled ? 35 : 34);
-  assert.equal(sync.initial.stage, settled ? 'mapped' : 'startup');
-  assert.equal(sync.initial.inventory.confirmed, settled ? 35 : 34);
+export function checkStartup({ sync, inventory }, settled = false, outstanding = settled ? 0 : 1) {
+  assert.equal(sync.initial.inventory.handed, 35 - outstanding);
+  assert.equal(sync.initial.stage, outstanding ? 'startup' : 'mapped');
+  assert.equal(sync.initial.inventory.confirmed, 35 - outstanding);
   assert.equal(sync.admitted, 35);
-  assert.equal(sync.outstanding, settled ? 0 : 1);
+  assert.equal(sync.outstanding, outstanding);
   assert.equal(sync.bound, true);
   assert.equal(sync.inventory.confirmed, 35);
   assert.equal(sync.inventory.accepted, 34);
