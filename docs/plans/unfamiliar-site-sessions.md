@@ -426,3 +426,9 @@ The harness failed its read-count assertion. The saved ledgers accounted for 39 
 For [#309](https://github.com/coryj627/a11yquest/issues/309), the complete local preview preserved all five instructions and the single-action preview matched the first header action. The first dynamic request arrived with 34 of 35 startup scripts confirmed. The [bounded comparison](specs/sync-observation.md) retained that sample and verified the final previously admitted input, browser binding and one exact call in 104.992 ms. No other request arrived during the wait.
 
 **Zero dynamic reads and zero verified actions.** The guest stopped before clicking the header link. No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Second script during address lookup
+
+For [#313](https://github.com/coryj627/a11yquest/issues/313), the one-action preview matched the original first header instruction. The [limited public trial](specs/sync-live.md) had all 35 startup receipts at the first request. The guest matched the call and native hold in 77.540 ms. A second script request arrived during the first dynamic file's address check. Both files stayed withheld.
+
+**The header click remains unverified.** No public approval, ZIP, replay, retry, participant session or AI transfer occurred. A separate offline comparison reproduced the stop. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
