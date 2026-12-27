@@ -412,3 +412,11 @@ For [#303](https://github.com/coryj627/a11yquest/issues/303), the preview preser
 [Passive monitoring](specs/hold-observation.md) verified the other four during normal shutdown, 1.344–1.697 ms after the stop. The original record stayed unchanged. The independent post-shutdown analysis found one exact call position per request. The earlier visit’s unconfirmed requests remain unclassified.
 
 **Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Startup verification during page load
+
+For [#305](https://github.com/coryj627/a11yquest/issues/305), the original five instructions and first header action matched their previews. The [in-load comparison](specs/load-observation.md) observed one dynamic request with 34 of 35 startup scripts confirmed. The browser binding and ordinary candidate matched. The complete inventory check stopped before verifying the call position.
+
+The harness failed its read-count assertion. The saved ledgers accounted for 39 host reads and 38 browser handoffs. A declared script was still held. A controlled offline overlap reproduced the difference. The first visit stands.
+
+**Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
