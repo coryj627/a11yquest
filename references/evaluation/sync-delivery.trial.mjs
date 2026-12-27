@@ -3,17 +3,17 @@
 // supplies neither the guest's decision nor a prior registration.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
-import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
+import { start, transport } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { singleGuest } from './isolated-launch.mjs';
 import { brief, child, registration } from './module-fixture.mjs';
-import { declared, fullInventory, overlapSite, overlapWorker } from './startup-overlap.mjs';
+import { configureReplay, declared, fullInventory, overlapSite, overlapWorker } from './startup-overlap.mjs';
 import { synchronize } from './startup-sync.mjs';
 import { syncDelivery } from './sync-delivery.mjs';
 
@@ -173,18 +173,11 @@ async function record(t) {
     for (const path of [...expected, child]) assert.match(plan.scripts[0][key(path)], /^inline:[a-f0-9]{64}$/);
     const copy = structuredClone(site);
     change?.(copy);
-    simulateDocuments(cwd, copy.body, copy.article, false, {}, copy.scripts);
-    const config = join(cwd, 'playwright.config.mjs');
-    appendFileSync(config, [
-      '', 'const child = ' + JSON.stringify(child) + ';',
-      "const t = { mock, after: fn => process.once('exit', fn) };",
+    configureReplay(cwd, copy, launch, width, [
+      'const child = ' + JSON.stringify(child) + ';',
       '(' + overlapWorker + ')(t, state, 6, ' + delay + ');',
       '(' + observe + ')(t, state);',
-    ].join('\n'));
-    renameSync(config, join(cwd, 'fixture.mjs'));
-    const use = { viewport: { width, height: 720 },
-      launchOptions: { executablePath: launch.executablePath, chromiumSandbox: true } };
-    writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
+    ]);
     const run = replayExtraction(cwd);
     if (change || width !== 1280 || delay) {
       await assert.rejects(run, { code: 1, stdout: /^indeterminate / });

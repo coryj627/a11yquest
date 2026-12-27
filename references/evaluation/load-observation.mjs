@@ -58,14 +58,22 @@ function evaluate(snapshot) {
   return { inventory, result, selected };
 }
 
+// Both delivery experiments use the same registration, inventory and
+// position checks. The group trial already has a full startup predictor.
+export function comparisonSource() {
+  return [
+    'const original = ' + original.toString() + ';',
+    inventoryAtRequest, compare, evaluate,
+  ].join('\n');
+}
+
 // Keep the same request-time observer in the disposable ZIP. It can
 // inspect the existing hold, but cannot deliver a response.
 export function monitorSource() {
   return [
     'function monitorStartup(tools, stats, synchronize, publish) {',
     'const { predictions, requestMapping } = tools;',
-    'const original = ' + original.toString() + ';',
-    positionGroups, inventoryAtRequest, compare, evaluate, loadObserver,
+    positionGroups, comparisonSource(), loadObserver,
     'return loadObserver(tools.inventory(stats), stats, synchronize, publish);',
     '}',
   ].join('\n');

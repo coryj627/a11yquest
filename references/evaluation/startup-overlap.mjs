@@ -1,3 +1,6 @@
+import { appendFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { simulateDocuments } from '../playwright/document-transport.mjs';
 import { child, denseRegistration, file, positionFixture, registration, startup, workerSizes } from './module-fixture.mjs';
 
 export const declared = [...startup, '/later.js'];
@@ -34,7 +37,21 @@ export function fullInventory(site, expected) {
   site.body = site.body.replace('<script src="/start.js">', tags + '<script src="/start.js">');
 }
 
-export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0) {
+// The guest and its ledger are unchanged inside the extracted ZIP.
+// Only the test site, response timing and disconnected launcher live outside.
+export function configureReplay(cwd, site, launch, width, setup) {
+  simulateDocuments(cwd, site.body, site.article, false, {}, site.scripts);
+  const config = join(cwd, 'playwright.config.mjs');
+  appendFileSync(config, [
+    '', "const t = { mock, after: fn => process.once('exit', fn) };", ...setup,
+  ].join('\n'));
+  renameSync(config, join(cwd, 'fixture.mjs'));
+  const use = { viewport: { width, height: 720 },
+    launchOptions: { executablePath: launch.executablePath, chromiumSandbox: true } };
+  writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
+}
+
+export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0, first = child) {
   const started = Promise.withResolvers(), held = Promise.withResolvers();
   // Order the fixture's last blocking script and the worker's completion.
   // The browser still produces the real request, denial and native hold.
@@ -63,7 +80,7 @@ export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0) {
   }
   function attach(session) {
     session.on('Fetch.requestPaused', event => {
-      if (event.request.url.endsWith(child)) held.resolve();
+      if (event.request.url.endsWith(first)) held.resolve();
     });
     session.once('close', held.resolve);
   }

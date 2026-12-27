@@ -6,7 +6,7 @@
 
 **The guest stopped before clicking the header link.** It verified the first dynamic request in 77.540 ms. During the address check for that file, Chromium requested a second script. The [single-file guard](../../../references/evaluation/sync-delivery.mjs) stops on additional traffic before handoff. Neither dynamic file reached a host connection, download or execution. Keep the live limit at one.
 
-The first request already had all 35 startup receipts. Increasing the startup wait would leave the later stop in place. A separate experiment could combine [concurrent verification](six-dependencies.md) with the [bounded startup check](startup-sync.md) in disconnected guests. It would need to distinguish traffic during the wait from requests arriving after verification and before the first handoff. This trial grants no additional permission.
+The first request already had all 35 startup receipts. Increasing the startup wait would leave the later stop in place. The [subsequent disconnected experiment](sync-group.md) combined [concurrent verification](six-dependencies.md) with the [bounded startup check](startup-sync.md). It refused additional traffic during the wait and independently verified up to six requests reported before the first dynamic handoff. This trial grants no additional permission.
 
 ## Scope and acceptance criteria
 
