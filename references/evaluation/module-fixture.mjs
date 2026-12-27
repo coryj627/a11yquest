@@ -100,3 +100,23 @@ export function denseRegistration(count) {
   return registration(Array.from({ length: count }, (_, k) =>
     (k + 1000) + ',t=>{const value=' + k + ';return [value,value+1]}').join(','));
 }
+
+export function duplicateFixture(unusedId = 74) {
+  const site = preloadBuild();
+  const files = site.scripts;
+  const keys = [53, 54, 55, 56, 57];
+  const rows = keys.map(key => key + ',' + row('static/release/chunks/group-' + key + '.js', key + 21));
+  const calls = keys.map(key => 't.A(' + key + ')').join(';');
+  files['/table.js'] = file(registration('52,' + row(path, 73) + ',58,' + row(second.slice(7), unusedId)));
+  files['/caller.js'] = file(registration(['41,t=>{if(innerWidth<100)t.A(58);else t.A(52);' +
+    'if(innerWidth>900){' + calls + '}else{' + calls + '}}', ...rows].join(',')));
+  files['/start.js'] = file('addEventListener("load",()=>tools.r(41))' + ' '.repeat(65537));
+  return site;
+}
+
+export function positionFixture(unusedId = 79) {
+  const site = duplicateFixture(unusedId);
+  site.scripts['/runtime.js'].body += '\naddEventListener("load",()=>tools.r(41))';
+  site.scripts['/start.js'] = file(registration('42,()=>{}').padEnd(65537));
+  return site;
+}

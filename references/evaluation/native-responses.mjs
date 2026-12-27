@@ -1,7 +1,7 @@
 // #235. Embedded only in the disposable header comparison. Playwright owns
 // each route, Chromium holds its empty denial, and the original guard is the
 // only source of bytes. Neither a pause nor the marker can grant a read.
-export async function nativeResponses({ session, current, stylesheets }, counts, signal, stop, receipt, afterStop) {
+export async function nativeResponses({ session, current, stylesheets, atCutoff }, counts, signal, stop, receipt, afterStop) {
   const types = new Map([['document', 'Document'], ['script', 'Script']]);
   if (stylesheets) types.set('stylesheet', 'Stylesheet');
   const marker = 'x-trial-response';
@@ -22,7 +22,21 @@ export async function nativeResponses({ session, current, stylesheets }, counts,
     stop();
   }
   signal.throwIfAborted();
-  signal.addEventListener('abort', cancel, { once: true });
+  // #301. An isolated diagnostic can inspect the first stop. Never pass
+  // it a resolver, delivery callback or the live waiting map.
+  signal.addEventListener('abort', () => {
+    if (failed || !atCutoff) return cancel();
+    const start = performance.now();
+    const pending = new Map();
+    for (const [token, { type, url, doc, until }] of waiting) pending.set(token, { type, url, doc, until });
+    const held = new Set();
+    for (const [id, record] of network) {
+      if (record.sent || record.doc !== current()) return cancel();
+      held.add(id);
+    }
+    cancel();
+    atCutoff({ start, session, current, pending, held, identify });
+  }, { once: true });
   session.once('close', () => {
     if (waiting.size || network.size) refuse('closed');
     cancel();
@@ -33,17 +47,23 @@ export async function nativeResponses({ session, current, stylesheets }, counts,
       request?.type === event.resourceType && request.requestId === event.networkId &&
       !request.received && !event.redirectedRequestId && event.request.method === 'GET';
   }
+  function identify(event, entries, reject) {
+    const fields = event.responseHeaders?.filter(h => h.name.toLowerCase() === marker);
+    const entry = fields?.length === 1 && entries.get(fields[0].value);
+    if (!entry || event.responseStatusCode !== 403 || event.responseErrorReason ||
+        entry.url !== event.request.url || entry.type !== event.resourceType) return reject('route');
+    if (!event.requestId || !event.networkId || pauses.has(event.requestId) ||
+        seen.has(event.networkId)) return reject('identity');
+    const doc = current();
+    if ((entry.type !== 'Document' && entry.doc !== doc) || !matches(doc, event)) return reject('observer');
+    return { token: fields[0].value, entry, doc };
+  }
   session.on('Fetch.requestPaused', event => {
     if (failed) return;
-    const fields = event.responseHeaders?.filter(h => h.name.toLowerCase() === marker);
-    const entry = fields?.length === 1 && waiting.get(fields[0].value);
-    if (!entry || event.responseStatusCode !== 403 || event.responseErrorReason ||
-        entry.url !== event.request.url || entry.type !== event.resourceType) return refuse('route');
-    if (!event.requestId || !event.networkId || pauses.has(event.requestId) ||
-        seen.has(event.networkId)) return refuse('identity');
-    const doc = current();
-    if ((entry.type !== 'Document' && entry.doc !== doc) || !matches(doc, event)) return refuse('observer');
-    waiting.delete(fields[0].value);
+    const match = identify(event, waiting, refuse);
+    if (!match) return;
+    const { token, entry, doc } = match;
+    waiting.delete(token);
     pauses.add(event.requestId);
     seen.add(event.networkId);
     network.set(event.networkId, { event, doc, sent: false });
@@ -89,10 +109,10 @@ export async function nativeResponses({ session, current, stylesheets }, counts,
       if (!type || failed || signal.aborted) throw Error('No native response');
       const token = globalThis.crypto.randomUUID();
       const { promise, resolve } = Promise.withResolvers();
-      waiting.set(token, { resolve, type, url: request.url(), doc: current() });
       // A missing interceptor gets only an inert denial. Never send the
       // intended bytes through Playwright or continue to the network.
       const until = performance.now() + 250;
+      waiting.set(token, { resolve, type, url: request.url(), doc: current(), until });
       const timer = setTimeout(() => refuse('timeout'), 250);
       const denial = route.fulfill({ status: 403, body: '', headers: {
         [marker]: token, 'content-type': 'text/plain', 'x-content-type-options': 'nosniff',

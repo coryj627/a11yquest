@@ -5,7 +5,10 @@ import { start, transport } from '../playwright/document-transport.mjs';
 import { pairedTrial } from './first-visit.mjs';
 import { startupWorker } from './mapped-delivery.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { brief, child, denseRegistration, file, path, preloadBuild, registration, row, second, startup } from './module-fixture.mjs';
+import {
+  brief, child, denseRegistration, duplicateFixture, file, path, positionFixture, preloadBuild, registration,
+  row, second, startup,
+} from './module-fixture.mjs';
 import { describeRequest, requestMapping } from './module-mappings.mjs';
 import { stopBeforeDynamic, watchPositions, watchSix } from './pending-pair.mjs';
 
@@ -262,19 +265,6 @@ test('later startup inputs and late receipts cannot upgrade a pending request', 
   }
 });
 
-function duplicateFixture(unusedId = 74) {
-  const site = preloadBuild();
-  const files = site.scripts;
-  const keys = [53, 54, 55, 56, 57];
-  const rows = keys.map(key => key + ',' + row('static/release/chunks/group-' + key + '.js', key + 21));
-  const calls = keys.map(key => 't.A(' + key + ')').join(';');
-  files['/table.js'] = file(registration('52,' + row(path, 73) + ',58,' + row(second.slice(7), unusedId)));
-  files['/caller.js'] = file(registration(['41,t=>{if(innerWidth<100)t.A(58);else t.A(52);' +
-    'if(innerWidth>900){' + calls + '}else{' + calls + '}}', ...rows].join(',')));
-  files['/start.js'] = file('addEventListener("load",()=>tools.r(41))' + ' '.repeat(65537));
-  return site;
-}
-
 test('two local choices for each shared address cannot be selected by target', async t => {
   const { checks, inventory } = await observe(t, duplicateFixture());
   assert.equal(inventory.complete, false);
@@ -292,13 +282,6 @@ test('two local choices for each shared address cannot be selected by target', a
 
 function assertSixExactCalls(positions) {
   assert.deepEqual(positions.checks.map(row => row.exact), [1, 1, 1, 1, 1, 1]);
-}
-
-function positionFixture(unusedId = 79) {
-  const site = duplicateFixture(unusedId);
-  site.scripts['/runtime.js'].body += '\naddEventListener("load",()=>tools.r(41))';
-  site.scripts['/start.js'] = file(registration('42,()=>{}').padEnd(65537));
-  return site;
 }
 
 test('an unused address can conflict even when every request matches one position', async t => {
