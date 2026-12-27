@@ -1,3 +1,8 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
+import { simulateDocuments } from '../playwright/document-transport.mjs';
 import { child, denseRegistration, file, positionFixture, registration, startup, workerSizes } from './module-fixture.mjs';
 
 export const declared = [...startup, '/later.js'];
@@ -34,7 +39,21 @@ export function fullInventory(site, expected) {
   site.body = site.body.replace('<script src="/start.js">', tags + '<script src="/start.js">');
 }
 
-export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0) {
+// The guest and its ledger are unchanged inside the extracted ZIP.
+// Only the test site, response timing and disconnected launcher live outside.
+export function configureReplay(cwd, site, launch, width, setup) {
+  simulateDocuments(cwd, site.body, site.article, false, {}, site.scripts);
+  const config = join(cwd, 'playwright.config.mjs');
+  appendFileSync(config, [
+    '', "const t = { mock, after: fn => process.once('exit', fn) };", ...setup,
+  ].join('\n'));
+  renameSync(config, join(cwd, 'fixture.mjs'));
+  const use = { viewport: { width, height: 720 },
+    launchOptions: { executablePath: launch.executablePath, chromiumSandbox: true } };
+  writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
+}
+
+export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0, first = child, beforeHold = false) {
   const started = Promise.withResolvers(), held = Promise.withResolvers();
   // Order the fixture's last blocking script and the worker's completion.
   // The browser still produces the real request, denial and native hold.
@@ -62,8 +81,8 @@ export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0) {
     started.resolve();
   }
   function attach(session) {
-    session.on('Fetch.requestPaused', event => {
-      if (event.request.url.endsWith(child)) held.resolve();
+    session.on(beforeHold ? 'Network.requestWillBeSent' : 'Fetch.requestPaused', event => {
+      if (event.request.url.endsWith(first)) held.resolve();
     });
     session.once('close', held.resolve);
   }
@@ -71,4 +90,54 @@ export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0) {
   process.once('trial-assets', attach);
   t.after(() => process.off('worker', overlap));
   t.after(() => process.off('trial-assets', attach));
+}
+
+export function checkStartup({ sync, inventory }, settled = false) {
+  assert.equal(sync.initial.inventory.handed, settled ? 35 : 34);
+  assert.equal(sync.initial.stage, settled ? 'mapped' : 'startup');
+  assert.equal(sync.initial.inventory.confirmed, settled ? 35 : 34);
+  assert.equal(sync.admitted, 35);
+  assert.equal(sync.outstanding, settled ? 0 : 1);
+  assert.equal(sync.bound, true);
+  assert.equal(sync.inventory.confirmed, 35);
+  assert.equal(sync.inventory.accepted, 34);
+  assert.equal(sync.inventory.candidates, 12);
+  assert.equal(sync.inventory.calls, 16);
+  assert.equal(sync.exact, 1);
+  assert.equal(sync.outcome, 'verified');
+  assert.ok(sync.us > 0 && sync.us <= 250000);
+  assert.equal(inventory.parsed, 7);
+  assert.equal(inventory.bytes, 1124818);
+}
+
+export function reviewedZip(t, app, saved) {
+  let archive;
+  return async () => {
+    const preview = await app('export', saved);
+    archive ??= preview.sha256;
+    assert.equal(preview.sha256, archive);
+    const { cwd, contents } = await extract(t, app, preview);
+    assert.doesNotMatch(contents.toString(), /part-\d+\.js|group-\d+\.js|nested\.json|A11YQUEST_TEST_SECCOMP/);
+    const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+    assert.equal(plan.scripts.length, 2);
+    assert.equal(Object.keys(plan.scripts[1]).length, 1);
+    return { cwd, plan };
+  };
+}
+
+export async function checkReplay(cwd, reject, report) {
+  const run = replayExtraction(cwd);
+  if (reject) {
+    await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
+    const replay = replayResult(cwd);
+    report(replay);
+    assert.deepEqual(replay.unassisted.confirmed, []);
+    return replay;
+  }
+  const replay = await run.catch(error => {
+    report(replayResult(cwd));
+    throw error;
+  });
+  report(replay);
+  return replay;
 }

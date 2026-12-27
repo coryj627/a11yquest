@@ -3,17 +3,16 @@
 // supplies neither the guest's decision nor a prior registration.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
-import { simulateDocuments, start, transport } from '../playwright/document-transport.mjs';
-import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
+import { start, transport } from '../playwright/document-transport.mjs';
 import { digest } from './deployed-assets.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { singleGuest } from './isolated-launch.mjs';
 import { brief, child, registration } from './module-fixture.mjs';
-import { declared, fullInventory, overlapSite, overlapWorker } from './startup-overlap.mjs';
+import {
+  checkReplay, checkStartup, configureReplay, declared, fullInventory, overlapSite, overlapWorker, reviewedZip,
+} from './startup-overlap.mjs';
 import { synchronize } from './startup-sync.mjs';
 import { syncDelivery } from './sync-delivery.mjs';
 
@@ -131,22 +130,7 @@ function complete(r, expected) {
   assert.equal(r.idResponses, 38);
   assert.deepEqual(r.handoffs.toSorted(), ['/', ...expected, child, '/article'].map(key).sort());
   assert.deepEqual(r.sequence, ['lookup-verified', 'read-verified', 'send-registered', 'receipt', 'parsed']);
-  const { sync } = r;
-  assert.equal(sync.initial.stage, 'startup');
-  assert.equal(sync.initial.inventory.confirmed, 34);
-  assert.equal(sync.admitted, 35);
-  assert.equal(sync.outstanding, 1);
-  assert.equal(sync.initial.inventory.handed, 34);
-  assert.equal(sync.bound, true);
-  assert.equal(sync.inventory.confirmed, 35);
-  assert.equal(sync.inventory.accepted, 34);
-  assert.equal(sync.inventory.candidates, 12);
-  assert.equal(sync.inventory.calls, 16);
-  assert.equal(sync.exact, 1);
-  assert.equal(sync.outcome, 'verified');
-  assert.ok(sync.us > 0 && sync.us <= 250000);
-  assert.equal(r.inventory.parsed, 7);
-  assert.equal(r.inventory.bytes, 1124818);
+  checkStartup(r);
 }
 
 async function record(t) {
@@ -159,45 +143,21 @@ async function record(t) {
   assert.equal(action.url, start + 'article');
   assert.equal(action.shows.name, 'Field guides');
   const saved = await app('approve', { token: result.approve });
-  let archive;
+  const extract = reviewedZip(t, app, saved);
   return async (label, { change, width = 1280, delay = 0 } = {}) => {
-    const preview = await app('export', saved);
-    archive ??= preview.sha256;
-    assert.equal(preview.sha256, archive);
-    const { cwd, contents } = await extract(t, app, preview);
-    assert.doesNotMatch(contents.toString(), /part-\d+\.js|nested\.json|A11YQUEST_TEST_SECCOMP/);
-    const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
-    assert.equal(plan.scripts.length, 2);
-    assert.equal(Object.keys(plan.scripts[1]).length, 1);
+    const { cwd, plan } = await extract();
     assert.equal(Object.keys(plan.scripts[0]).length, 37);
     for (const path of [...expected, child]) assert.match(plan.scripts[0][key(path)], /^inline:[a-f0-9]{64}$/);
     const copy = structuredClone(site);
     change?.(copy);
-    simulateDocuments(cwd, copy.body, copy.article, false, {}, copy.scripts);
-    const config = join(cwd, 'playwright.config.mjs');
-    appendFileSync(config, [
-      '', 'const child = ' + JSON.stringify(child) + ';',
-      "const t = { mock, after: fn => process.once('exit', fn) };",
+    configureReplay(cwd, copy, launch, width, [
+      'const child = ' + JSON.stringify(child) + ';',
       '(' + overlapWorker + ')(t, state, 6, ' + delay + ');',
       '(' + observe + ')(t, state);',
-    ].join('\n'));
-    renameSync(config, join(cwd, 'fixture.mjs'));
-    const use = { viewport: { width, height: 720 },
-      launchOptions: { executablePath: launch.executablePath, chromiumSandbox: true } };
-    writeFileSync(config, "import './fixture.mjs';\nexport default " + JSON.stringify({ use }));
-    const run = replayExtraction(cwd);
-    if (change || width !== 1280 || delay) {
-      await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
-      const replay = replayResult(cwd);
-      report(t, label, replay);
-      assert.deepEqual(replay.unassisted.confirmed, []);
-      return replay;
-    }
-    const replay = await run.catch(error => {
-      report(t, label, replayResult(cwd));
-      throw error;
-    });
-    report(t, label, replay);
+    ]);
+    const reject = change || width !== 1280 || delay;
+    const replay = await checkReplay(cwd, reject, r => report(t, label, r));
+    if (reject) return replay;
     complete(replay, expected);
   };
 }

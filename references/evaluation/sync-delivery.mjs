@@ -7,17 +7,10 @@ import { guardStartup, synchronize } from './startup-sync.mjs';
 export function syncDelivery(insert) {
   synchronizedTrial(insert);
   prepareStartup(insert, 'measurement');
-  guardStartup(insert, true);
-  insert('interactive', '    entry.resolve(network.get(event.networkId));',
-    '    doc.requests.get(event.request.url).held = true;');
-  insert('static-styles', '    document(url, body) {', '    trialDocument: () => current,');
+  deliveryGuards(insert);
   insert('interactive', 'export async function protectInteractive',
     [monitorSource(), synchronize, singleDependency].join('\n'));
-  insert('interactive', "  await context.route('**/*', async route => {", [
-    "  requireScope(counts.boundBrowser === true, 'unverified', 'script');",
-    '  const measurement = singleDependency(start, initiators, styles, counts, stopped,',
-    "    () => outside('unverified', 'script'));",
-  ].join('\n'));
+  installMeasurement(insert, singleDependency);
   insert('interactive', "      if (kind === 'script') trial.request(target.href, initiators);", [
     "      if (kind === 'script') {",
     '        const selected = trial.request(target.href, initiators);',
@@ -25,6 +18,21 @@ export function syncDelivery(insert) {
     '        stopped.throwIfAborted();',
     '      }',
   ].join('\n'), '');
+}
+
+export function deliveryGuards(insert) {
+  guardStartup(insert, true);
+  insert('interactive', '    entry.resolve(network.get(event.networkId));',
+    '    doc.requests.get(event.request.url).held = true;');
+  insert('static-styles', '    document(url, body) {', '    trialDocument: () => current,');
+}
+
+export function installMeasurement(insert, measure) {
+  insert('interactive', "  await context.route('**/*', async route => {", [
+    "  requireScope(counts.boundBrowser === true, 'unverified', 'script');",
+    '  const measurement = ' + measure.name + '(start, initiators, styles, counts, stopped,',
+    "    () => outside('unverified', 'script'), trial);",
+  ].join('\n'));
 }
 
 function singleDependency(start, observer, styles, counts, signal, stop) {
