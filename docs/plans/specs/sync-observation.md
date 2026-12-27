@@ -39,4 +39,4 @@ Before the visit, three disconnected rehearsals used generated scripts and simul
 
 The [32 disconnected cases](startup-sync.md#verification) and 116 focused regression checks all passed. The linked commands reproduce those offline checks. The three rehearsals and single public visit used a private harness. An offline reconciliation compared the original sample with the stop and the independent request counts. Checksums confirmed the prior observation records remained unchanged.
 
-An isolated delivery test would be needed to show whether the same checks can gate one synthetic response, verify the returned registration before execution and repeat the decision with exact fingerprints in a fresh ZIP guest. This observation grants no delivery permission.
+A later [isolated delivery test](sync-delivery.md) verified one synthetic registration before execution and repeated the checks in two fresh ZIP replays. This observation grants no delivery permission.

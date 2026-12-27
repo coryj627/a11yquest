@@ -137,7 +137,7 @@ export function startupWorker({ mapping = mappingSource(), selective = false } =
 export function installMapping(insert, strategy, release = null) {
   concurrent(insert);
   const scripts = '../../skills/a11yquest-playwright/scripts/';
-  const selective = release === 'selective';
+  const selective = release === 'selective' || release === 'synchronized';
   const bounded = selective || release === 'inventory' || release === 'positions' || release === 'budget';
   const mapping = mappingSource();
   insert('interactive', 'export async function protectInteractive', [

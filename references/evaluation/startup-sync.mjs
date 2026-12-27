@@ -14,10 +14,19 @@ export function startupTrial(insert, bounded) {
   ].join('\n'), '');
   insert('interactive', "  requireScope(!!measurement.prepare, 'unverified', 'script');",
     "  requireScope(!!measurement.admit, 'unverified', 'script');");
+  guardStartup(insert);
+  // Require the existing one-file proof and native hold too. Keep the
+  // unconditional independent refusal before DNS in stopBeforeDynamic.
+  insert('interactive', "      if (kind === 'script' && counts.moduleStage === 'mapped') return;",
+    "      if (kind === 'script' && counts.moduleStage === 'mapped') return measurement.held(target.href);", '');
+}
+
+export function guardStartup(insert, delivery = false) {
   // No new lookup or connection after the first dynamic request.
   for (const mark of ["    requireScope(++attempts <= 64, 'limit', kind);",
     '    return documentBytes(url, addresses[0], stopped, counts, async response => {']) {
-    insert('interactive', mark, "    requireScope(!measurement.frozen, 'unverified', kind);");
+    const allow = delivery ? 'measurement.allowed(kind, url.href)' : '!measurement.frozen';
+    insert('interactive', mark, "    requireScope(" + allow + ", 'unverified', kind);");
   }
   // The guard has checked the inert declaration, native identity, response
   // and fingerprint. Record bytes just before entering the worker queue.
@@ -33,39 +42,38 @@ export function startupTrial(insert, bounded) {
     'nativeResponses({ session, current, stylesheets, atCutoff, active }', '');
   insert('interactive', '        record.sent = true;',
     "        if (!active()) throw Error('Startup stopped');");
-  // Require the existing one-file proof and native hold too. Keep the
-  // unconditional independent refusal before DNS in stopBeforeDynamic.
-  insert('interactive', "      if (kind === 'script' && counts.moduleStage === 'mapped') return;",
-    "      if (kind === 'script' && counts.moduleStage === 'mapped') return measurement.held(target.href);", '');
 }
 
 export function watchSynchronized(t) {
   return watchLoad(t, synchronize);
 }
 
-const windowMs = 250;
-
-function synchronize(measurement, signal, evaluate) {
+export function synchronize(measurement, signal, evaluate, verified) {
+  const windowMs = 250;
   const sources = new Map();
   const report = {};
-  let first, began, timer, binding;
+  let first, began, timer, binding, predicted;
   function end(outcome) {
     if (signal.aborted || report.outcome) return false;
     report.outcome = outcome;
     if (first) report.us = Math.ceil((performance.now() - began) * 1000);
-    measurement.stop();
+    if (outcome === 'verified' && verified) {
+      verified(finish(), url => url === first.target && first.request.held && unchanged());
+    } else measurement.stop();
     return false;
   }
   function current() {
     if (signal.aborted || report.outcome) return false;
     if (performance.now() - began >= windowMs) return end('expired');
+    return unchanged() || end('changed');
+  }
+  function unchanged() {
     const { doc, page, observer, target, request } = first;
-    if (doc !== observer.native.current() || page !== first.styles.trialDocument() ||
-        doc.frame !== first.frame || doc.loader !== first.loaderId || page.sealed ||
-        doc.requests.size !== first.size || doc.requests.get(target) !== request ||
-        request.requestId !== first.id || request.stack !== first.stack || request.before !== first.before ||
-        request.received || doc.deliveries.has(target)) return end('changed');
-    return true;
+    return doc === observer.native.current() && page === first.styles.trialDocument() &&
+      doc.frame === first.frame && doc.loader === first.loaderId && !page.sealed &&
+      doc.requests.size === first.size && doc.requests.get(target) === request &&
+      request.requestId === first.id && request.stack === first.stack && request.before === first.before &&
+      !request.received && !doc.deliveries.has(target);
   }
   function matches(source, bytes) {
     const { doc, url, request, id, digest } = source;
@@ -90,8 +98,9 @@ function synchronize(measurement, signal, evaluate) {
     source.sent = true;
     return true;
   };
-  measurement.held = target => {
-    if (!first || first.target !== target || !first.request.held) return end('identity');
+  measurement.held = (target, selected) => {
+    if (binding || !first || first.target !== target || !first.request.held) return end('identity');
+    predicted = selected;
     binding = true;
     check();
   };
@@ -103,13 +112,32 @@ function synchronize(measurement, signal, evaluate) {
     }
     // Recheck the entire registration set. The caller and its browser
     // positions still come exclusively from the original request.
-    const { inventory, result } = evaluate(first);
+    const { inventory, result, selected } = evaluate(first);
+    if (verified && result.stage === 'mapped') {
+      // No later input may supply or replace the original prediction.
+      const { isDeepStrictEqual } = process.getBuiltinModule('node:util');
+      if (!selected || !isDeepStrictEqual(predicted, selected) ||
+          !first.set.choices.some(c => isDeepStrictEqual(c, selected))) return end('prediction');
+    }
     if (!current()) return;
     Object.assign(report, { inventory, ...result });
     end(result.stage === 'mapped' ? 'verified' : result.stage);
   }
   const additional = () => end('newRequest');
   const failed = () => end('failed');
+  function finish() {
+    clearTimeout(timer);
+    if (first) {
+      const { session } = first.observer.native;
+      session.off('Network.requestWillBeSent', additional);
+      session.off('Network.loadingFailed', failed);
+      session.off('Network.responseReceived', check);
+      report.us ??= Math.ceil((performance.now() - began) * 1000);
+    }
+    report.bound = binding === true;
+    report.outcome ??= 'cancelled';
+    return report;
+  }
   return {
     begin(snapshot, initial, start) {
       if (first) return additional();
@@ -143,18 +171,6 @@ function synchronize(measurement, signal, evaluate) {
       session.on('Network.responseReceived', check);
       timer = setTimeout(() => end('expired'), Math.ceil(windowMs - (performance.now() - began)));
     },
-    finish() {
-      clearTimeout(timer);
-      if (first) {
-        const { session } = first.observer.native;
-        session.off('Network.requestWillBeSent', additional);
-        session.off('Network.loadingFailed', failed);
-        session.off('Network.responseReceived', check);
-        report.us ??= Math.ceil((performance.now() - began) * 1000);
-      }
-      report.bound = binding === true;
-      report.outcome ??= 'cancelled';
-      return report;
-    },
+    finish,
   };
 }
