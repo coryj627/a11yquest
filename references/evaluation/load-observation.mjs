@@ -50,7 +50,12 @@ function compare({ doc, page, observer, target, request, set, loader }, inventor
   return { stage: exact === 1 ? 'mapped' : 'position', stages, exact };
 }
 
-export function watchLoad(t) {
+function evaluate(snapshot) {
+  const inventory = snapshot.set ? inventoryAtRequest(snapshot) : { stop: 'startup' };
+  return { inventory, result: compare(snapshot, inventory) };
+}
+
+export function watchLoad(t, synchronize) {
   let report;
   function attach(measurement, start, observer, styles, counts, signal) {
     const { session, current } = observer.native;
@@ -60,11 +65,15 @@ export function watchLoad(t) {
     const predictor = predictions(start, true, parser.entries);
     const inputs = [], rows = [];
     let doc, loader, before, observed = 0;
+    // Only the isolated comparison can finish a previously admitted parse.
+    // Keep the original observer and its request-time results independent.
+    const sync = synchronize?.(measurement, signal, snapshot =>
+      evaluate({ ...snapshot, set: before, loader }));
     measurement.prepare = async (url, bytes, stopped) => {
       if (!doc || doc !== current() || doc.url !== start || signal !== stopped || rows.length ||
           !original(doc.requests.get(url))) throw Error('Unverified startup source');
       await parser.prepare(bytes, signal);
-      if (doc !== current() || rows.length) throw Error('Startup changed');
+      if (doc !== current() || (rows.length && !sync)) throw Error('Startup changed');
     };
     function delivery(type, url) {
       if (type === 'Document' && url === start) doc = current();
@@ -82,12 +91,12 @@ export function watchLoad(t) {
       if (!request || request.requestId !== event.requestId || original(request)) return;
       if (++observed > 6) return;
       const began = performance.now();
-      const snapshot = { doc, page: styles.trialDocument(), observer, inputs, counts,
+      const snapshot = { doc, page: styles.trialDocument(), styles, observer, inputs, counts,
         target, request, set: before, loader };
-      const inventory = before ? inventoryAtRequest(snapshot) : { stop: 'startup' };
-      const result = compare(snapshot, inventory);
+      const { inventory, result } = evaluate(snapshot);
       const us = Math.ceil((performance.now() - began) * 1000);
       rows.push({ target, request, before, inventory, result, us });
+      sync?.begin(snapshot, inventory, began);
     }
     session.on('trial-delivery', delivery);
     session.on('Network.requestWillBeSent', inspect);
@@ -95,6 +104,7 @@ export function watchLoad(t) {
       session.off('trial-delivery', delivery);
       session.off('Network.requestWillBeSent', inspect);
       report = { worker: { ...stats.inventory }, observed };
+      if (sync) report.sync = sync.finish();
       // Never report the checked prefix as the whole group.
       if (observed > rows.length) report.stop = 'overflow';
       else if (!doc || current() !== doc) report.stop = 'document';

@@ -1,0 +1,52 @@
+# Finishing startup checks after a dynamic request
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Issue #307](https://github.com/coryj627/a11yquest/issues/307) · [Original interruption](load-observation.md) · [Browser isolation](isolated-browser.md)
+
+## Decision
+
+**In 10 of 10 isolated comparisons, the guest could finish verifying work that was already underway.** Every original sample lacked one startup receipt. A bounded wait filled that gap and identified one exact call for the held request. No dynamic script was read or delivered. Keep the one-file live limit. The public result in #305 remains incomplete.
+
+A browser receipt confirms delivery to a particular browser request. It cannot prove that a script finished executing. This experiment checks whether the original request has sufficient supporting evidence before a download. It says nothing about the contents or behavior of a withheld file.
+
+## Scope and acceptance criteria
+
+1. Compare the [original cutoff](../../../references/evaluation/load-observation.mjs) and [bounded check](../../../references/evaluation/startup-sync.mjs) in separate, fresh disconnected Chromium containers with simulated DNS and HTTPS. Keep the original sample at the first dynamic request, including the incomplete inventory. Do not update it with later evidence.
+2. Freeze admission at that request. A startup script must already have passed the original declaration, native hold, response and fingerprint checks. A verified buffer entering the bounded parser queue or waiting for a browser receipt qualifies. An address, unfinished host read or new request cannot join. Reject additional traffic, changes to document, frame, loader, request identity or bytes, duplicate ownership, failed loading and cancellation.
+3. Allow at most 250 ms from the first dynamic notification, matching the existing native hold ceiling. This is an experimental upper bound. Never restart a route, worker or overall deadline. Keep the existing [worker budgets](lean-inventory.md). Recheck the clock before handoff and after comparing positions. A timer can only stop the observation.
+4. Require the original one-file prediction and native binding. Reuse the original request's stack, full registration and receipt checks, separate loader and [position comparison](../../../references/evaluation/first-visit.mjs). Exactly one call must match. No later source may supply a new caller. The comparison ends the guest even on a match. The [independent denial before lookup](../../../references/evaluation/pending-pair.mjs) remains in force.
+5. Check the complete simulated read list, DNS, connections, browser closure, zero dynamic handoffs and zero approved or completed actions on every run. No public visit, model call, ZIP or replay. Production and replay code remain unchanged.
+
+Chromium reports request IDs and receipts. The existing worker verifies registrations. Neither operation records which exact startup responses had passed verification at the first request. The experiment records those buffers and their fingerprints in memory and uses existing events to finish the comparison. It adds no fixed delay to successful runs.
+
+## Isolated results
+
+The [series](../../../references/evaluation/startup-sync.trial.mjs) used 31 fresh browsers. The [fixture](../../../references/evaluation/startup-overlap.mjs) kept the last worker from returning to the guest until Chromium produced the dynamic hold. Each size had five pairs, alternating which arm ran first. The large case used seven generated large inputs totaling 1,124,818 bytes, 16 calls, 12 candidates and seven possible addresses. Only one dynamic request was in scope. The fixture reproduces counts and overlap, not a public application's behavior.
+
+| Startup scripts | Receipts at request, both arms | Complete under original rule | Complete with bounded check | Median time to decision | Range |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 4 | 0/5 | 5/5 | 86.524 ms | 77.091–88.053 ms |
+| 35 | 34 | 0/5 | 5/5 | 94.844 ms | 91.354–104.209 ms |
+
+Times run from the host's initial request comparison to its decision, including the remaining parser work, receipt and position checks. They do not measure added latency on a public site. A separate delayed receipt after handoff verified in 4.849 ms.
+
+| Refusal controls | Observed result |
+| --- | --- |
+| Additional script request or an original download still awaiting a response | Refused both. No new lookup or connection. |
+| Changed bytes, identical copy in a different buffer, changed startup request ID or changed document loader | All four stopped before the outstanding handoff. |
+| Cancellation | No late handoff or completed comparison. |
+| Conflicting registration in the outstanding input | All startup receipts arrived. Ownership failed before position selection. |
+| Missing startup receipt or missing dynamic hold | Both expired. No verified match. |
+
+The timeout callbacks ran at 250.915 and 250.673 ms respectively. The clock checks prevent acceptance after the deadline even when callback scheduling runs late. The series used 20,169 ms of browser work and 21.6 seconds elapsed. All 486 simulated reads were initial documents or declared startup scripts. Earlier development runs of three, fourteen and two cases passed separately. No public evidence was reused.
+
+## Verification
+
+All 116 focused regression checks and 31 disconnected cases passed. Use Node 24, the existing Playwright installation and the [local container prerequisites](isolated-browser.md#reproduce). Run the two commands separately.
+
+```sh
+A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/{native-responses,pending-pair,pending-six,lean-inventory,bounded-inventory}.test.mjs references/evaluation/load-observation.test.mjs
+A11YQUEST_TEST_SECCOMP="$profile" A11YQUEST_VERIFY_INSTALL=1 \
+  node --test references/evaluation/startup-sync.trial.mjs
+```
+
+A separate read-only public observation would be needed to establish whether the same timing works there. A second dynamic request during the wait must still stop the comparison. No result here authorizes that observation or a download.
