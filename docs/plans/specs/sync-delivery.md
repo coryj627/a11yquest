@@ -6,7 +6,7 @@
 
 **One synthetic dependency worked in exploration and in two fresh ZIP replays.** All three browsers independently verified the same call, checked the returned registration before delivery, and reached the requested page by clicking the header link. All 18 refusal cases stopped. The one-file live limit stays in place. No public visit, model call or production change occurred.
 
-This answers a timing question for a generated application. Verifying a registration establishes which module the response supplies. It cannot establish whether arbitrary code is safe or whether a live application will load a second dependency. The earlier public observation withheld every dynamic script. A live delivery trial would require a separate decision.
+This answers a timing question for a generated application. Verifying a registration establishes which module the response supplies. It cannot establish whether arbitrary code is safe or whether a live application will load a second dependency. The earlier public observation withheld every dynamic script. A [separately authorized public trial](sync-live.md) later stopped on a second request before either dynamic file was fetched.
 
 ## Scope and acceptance criteria
 
