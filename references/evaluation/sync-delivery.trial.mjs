@@ -2,6 +2,7 @@
 // The harness can delay a worker and observe the native response. It
 // supplies neither the guest's decision nor a prior registration.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,18 +11,61 @@ import { simulateDocuments, start, transport } from '../playwright/document-tran
 import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { boundLauncher } from './isolated-launch.mjs';
+import { singleGuest } from './isolated-launch.mjs';
 import { brief, child, registration } from './module-fixture.mjs';
 import { declared, fullInventory, overlapSite, overlapWorker } from './startup-overlap.mjs';
+import { synchronize } from './startup-sync.mjs';
 import { syncDelivery } from './sync-delivery.mjs';
 
 const key = path => digest(new URL(path, start).href);
 
+// Advance the clock during the final identity check without sleeping.
+for (const ms of [249, 250, 251]) {
+  test('terminal startup decision at ' + ms + ' ms', t => {
+    let now = 0, evaluated = false, resumed = false, stopped = false;
+    t.mock.method(performance, 'now', () => now);
+    const target = 'child', choice = { target, id: 73 };
+    const set = { choices: [choice] };
+    const request = { requestId: 'one', held: true, stack: {}, before: set };
+    const doc = { requests: new Map([[target, request]]), deliveries: new Map() };
+    const page = { scripts: new Set(), usedScripts: new Set() };
+    const observer = { explain: () => 'externalScript', native: {
+      session: new EventEmitter(),
+      current() {
+        if (evaluated) now = ms;
+        return doc;
+      },
+    } };
+    const measurement = { stop() { stopped = true; } };
+    const sync = synchronize(measurement, new AbortController().signal, () => {
+      evaluated = true;
+      return { result: { stage: 'mapped' }, selected: choice };
+    }, () => { resumed = true; });
+    sync.begin({ doc, page, observer, target, request, set, styles: { trialDocument: () => page } },
+      { inventory: { tags: 0 } }, 0);
+    measurement.held(target, choice);
+    const report = sync.finish();
+    assert.equal(report.us, ms * 1000);
+    assert.equal(report.outcome, ms < 250 ? 'verified' : 'expired');
+    assert.equal(resumed, ms < 250);
+    assert.equal(stopped, ms >= 250);
+  });
+}
+
 function observe(t, net) {
   function attach(session, counts) {
     const events = counts.sequence = [];
+    // At the native request the only eligible next lookup belongs to
+    // this file. Stop recording at dispatch, before the eventual click.
+    session.on('Network.requestWillBeSent', event => {
+      if (event.request.url.endsWith(child)) {
+        net.onLookup = () => events.push('lookup-' + counts.sync?.outcome);
+      }
+    });
     net.onRequest = () => {
-      if (net.requests.at(-1) === child) events.push('read-' + counts.sync?.outcome);
+      if (net.requests.at(-1) !== child) return;
+      net.onLookup = undefined;
+      events.push('read-' + counts.sync?.outcome);
     };
     session.on('trial-delivery', (_, url) => {
       if (url.endsWith(child)) events.push('send-' + counts.moduleStage);
@@ -46,17 +90,14 @@ function report(t, label, r) {
   assert.doesNotMatch(JSON.stringify(r.sync), /https:|\.js|requestId|scriptId|sha256|[a-f\d]{32}/);
 }
 
-async function explore(t, change, delay) {
-  const { launch, bind } = boundLauncher(t);
-  const original = chromium.launch.bind(chromium);
-  let browser;
-  t.mock.method(chromium, 'launch', async options => {
-    assert.equal(browser, undefined);
-    browser = await original({ ...options, ...launch });
-    return browser;
-  });
+async function explore(t, change, delay, mismatch = false) {
+  const { launch, bind, assertClosed } = singleGuest(t, chromium);
   const create = await trialGuest(t, insert => {
     syncDelivery(insert);
+    // Keep both real predictions and the stack intact. Substitute only
+    // the copy crossing from the held route to the startup comparison.
+    if (mismatch) insert('interactive', '    measurement.held(url, selected);',
+      '    measurement.held(url, { ...selected, id: selected.id + 1 });', '');
     bind(insert);
   });
   const app = create(t), site = overlapSite(true), expected = [...declared];
@@ -72,7 +113,7 @@ async function explore(t, change, delay) {
   observe(t, net);
   const result = await app('exploreallow', { token });
   report(t, t.name, result);
-  assert.equal(browser.isConnected(), false);
+  assertClosed();
   assert.equal(net.lookups.length, 1 + net.requests.length);
   assert.equal(net.connections.length, net.requests.length);
   await assert.rejects(app('exploreallow', { token }));
@@ -89,7 +130,7 @@ function complete(r, expected) {
   assert.equal(r.idPauses, 38);
   assert.equal(r.idResponses, 38);
   assert.deepEqual(r.handoffs.toSorted(), ['/', ...expected, child, '/article'].map(key).sort());
-  assert.deepEqual(r.sequence, ['read-verified', 'send-registered', 'receipt', 'parsed']);
+  assert.deepEqual(r.sequence, ['lookup-verified', 'read-verified', 'send-registered', 'receipt', 'parsed']);
   const { sync } = r;
   assert.equal(sync.initial.stage, 'startup');
   assert.equal(sync.initial.inventory.confirmed, 34);
@@ -181,7 +222,7 @@ test('one dynamic file with a held startup receipt and fresh ZIP', async t => {
     assert.equal(r.firstVisit.children, 0);
     assert(!r.handoffs.includes(key(path)));
     assert(!r.handoffs.includes(key('/article')));
-    assert.deepEqual(r.sequence, path === child ? ['read-verified'] : []);
+    assert.deepEqual(r.sequence, path === child ? ['lookup-verified', 'read-verified'] : []);
     if (change === wrongId) assert.equal(r.moduleStage, 'registration');
     else {
       assert.equal(r.scriptRule, 'response');
@@ -212,7 +253,7 @@ test('a verified child cannot grant another request', async t => {
   assert.deepEqual(result.confirmed, []);
   assert.equal(result.additionalScript, 'other');
   assert.equal(result.firstVisit.children, 1);
-  assert.deepEqual(result.sequence, ['read-verified', 'send-registered', 'receipt', 'parsed']);
+  assert.deepEqual(result.sequence, ['lookup-verified', 'read-verified', 'send-registered', 'receipt', 'parsed']);
   assert.deepEqual(net.requests.toSorted(), ['/', ...expected, child].sort());
 });
 
@@ -223,6 +264,7 @@ function wrongId(site) {
 for (const [label, outcome, change, delay] of [
   ['wrong module', 'verified', wrongId],
   ['additional registration', 'verified', s => { s.scripts[child].body = registration('73,()=>{},74,()=>{}'); }],
+  ['altered prediction', 'prediction'],
   ['competing startup owner', 'ownership', s => {
     s.scripts['/later.js'].body = registration('58,()=>{}').padEnd(65537);
   }],
@@ -234,7 +276,7 @@ for (const [label, outcome, change, delay] of [
   ['expired startup', 'expired', undefined, 300],
 ]) {
   test(label + ' stops before release', async t => {
-    const { result, expected, net } = await explore(t, change, delay);
+    const { result, expected, net } = await explore(t, change, delay, outcome === 'prediction');
     assert.equal(result.status, 'interrupted');
     assert.equal(result.approve, undefined);
     assert.deepEqual(result.confirmed, []);
@@ -244,7 +286,7 @@ for (const [label, outcome, change, delay] of [
     assert(!result.handoffs.includes(key(child)));
     if (outcome === 'verified') {
       assert.equal(result.moduleStage, 'registration');
-      assert.deepEqual(result.sequence, ['read-verified']);
+      assert.deepEqual(result.sequence, ['lookup-verified', 'read-verified']);
       expected.push(child);
     } else assert.deepEqual(result.sequence, []);
     assert.deepEqual(net.requests.toSorted(), ['/', ...expected].sort());

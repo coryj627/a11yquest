@@ -55,8 +55,14 @@ export function synchronize(measurement, signal, evaluate, verified) {
   let first, began, timer, binding, predicted;
   function end(outcome) {
     if (signal.aborted || report.outcome) return false;
+    if (first) {
+      // Sample after the last identity check. A late callback can only
+      // refuse, even if current() began within the window.
+      const elapsed = performance.now() - began;
+      report.us = Math.ceil(elapsed * 1000);
+      if (outcome === 'verified' && elapsed >= windowMs) outcome = 'expired';
+    }
     report.outcome = outcome;
-    if (first) report.us = Math.ceil((performance.now() - began) * 1000);
     if (outcome === 'verified' && verified) {
       verified(finish(), url => url === first.target && first.request.held && unchanged());
     } else measurement.stop();

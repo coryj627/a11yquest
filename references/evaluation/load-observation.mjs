@@ -47,14 +47,14 @@ function compare({ doc, page, observer, target, request, set, loader }, inventor
   const evidence = { url: doc.url, target, ...request.stack };
   const stages = choices.map(choice => requestMapping(evidence, choice, true).stage);
   const exact = stages.filter(stage => stage === 'mapped').length;
-  return { stage: exact === 1 ? 'mapped' : 'position', stages, exact };
+  const selected = exact === 1 ? choices[stages.indexOf('mapped')] : undefined;
+  return { stage: selected ? 'mapped' : 'position', stages, exact, selected };
 }
 
 function evaluate(snapshot) {
   const inventory = snapshot.set ? inventoryAtRequest(snapshot) : { stop: 'startup' };
-  const result = compare(snapshot, inventory);
-  const selected = result.stage === 'mapped' &&
-    snapshot.set.choices.filter(c => c.target === snapshot.target)[result.stages.indexOf('mapped')];
+  // Only the private comparison needs the choice. Keep it out of reports.
+  const { selected, ...result } = compare(snapshot, inventory);
   return { inventory, result, selected };
 }
 

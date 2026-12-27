@@ -274,7 +274,7 @@ For [#307](https://github.com/coryj627/a11yquest/issues/307), the [isolated comp
 
 For [#309](https://github.com/coryj627/a11yquest/issues/309), the [single read-only observation](unfamiliar-site-sessions.md#bounded-startup-verification) retained the 34-of-35 sample. The final admitted script completed and the original request matched one call in 104.992 ms. No additional request arrived during the wait. No dynamic file was read or delivered.
 
-For [#311](https://github.com/coryj627/a11yquest/issues/311), the [isolated delivery series](specs/sync-delivery.md#results) completed one exploration and two fresh ZIP replays. All 17 refusal controls stopped, including a second request and an unchanged ZIP that missed the deadline. The one-file live limit remains unchanged.
+For [#311](https://github.com/coryj627/a11yquest/issues/311), the [isolated delivery series](specs/sync-delivery.md#results) completed one exploration and two fresh ZIP replays. All 18 refusal controls stopped, including a second request and an unchanged ZIP that missed the deadline. The one-file live limit remains unchanged.
 
 For [#124](https://github.com/coryj627/a11yquest/issues/124), authors can [name a journey](web-authoring.md#name-a-journey) on the initial form. Keyboard and Guidepup Virtual checks distinguished two similar names and the revised export at 320 CSS pixels. Local tests reopened prepared and discovered journeys and checked that names stayed out of simulated provider requests, reader evidence, replay and ZIPs. These checks used synthetic data. The independent author sessions under [#56](https://github.com/coryj627/a11yquest/issues/56) remain open.
 

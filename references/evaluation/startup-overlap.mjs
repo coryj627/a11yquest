@@ -56,7 +56,7 @@ export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0) {
     t.mock.method(worker, 'terminate', async () => {
       const code = await terminate();
       await held.promise;
-      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      if (delay) await process.getBuiltinModule('node:timers/promises').setTimeout(delay);
       return code;
     });
     started.resolve();
