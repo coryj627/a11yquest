@@ -342,8 +342,7 @@ async function record(t, n, options = {}) {
   assert.equal(action.shows.name, 'Field guides');
   const saved = await app('approve', { token: result.approve });
   const extract = reviewedZip(t, app, saved);
-  return async (label, { change, width = widths.reverse, delay, reject = false, missingReceipt,
-    shutdownDelay, reverseHolds, missingHold } = {}) => {
+  return async (label, { change, width = widths.reverse, reject = false, ...faults } = {}) => {
     const { cwd, plan } = await extract();
     assert.equal(Object.keys(plan.scripts[0]).length, 36 + n + (n - 1));
     for (const path of [...expected, ...paths.slice(0, n)]) {
@@ -358,8 +357,7 @@ async function record(t, n, options = {}) {
       'const threePending = ' + threePending + ';',
       'const observeThreads = ' + observeThreads + ';',
       '(' + schedule + ')(t, state, ' + JSON.stringify(paths) + ', ' + JSON.stringify({
-        n, width, delay, settled, immediate, missingReceipt, beforeHold, denseStartup, shutdownDelay,
-        reuse, reverseHolds, missingHold, natural: options.natural,
+        ...faults, n, width, settled, immediate, beforeHold, denseStartup, reuse, natural: options.natural,
       }) + ');',
     ]);
     const replay = await checkReplay(cwd, reject, r => report(t, label, r));
@@ -476,23 +474,26 @@ test('fresh membership, positions, interaction and destination in six-file ZIP',
   await membership(await record(t, 6), { delay: 300 });
 });
 
-async function membership(replay, deadline) {
+async function membership(replay, deadline, { queue = false } = {}) {
+  function unread(result, index) {
+    if (queue) {
+      assert.equal(result.sync.queued, 6);
+      withheld(result);
+    } else assert(!result.traffic.reads.includes(index));
+  }
   const deny = (label, width) => replay(label, { reject: true, width });
   const missing = await deny('missing', widths.missing);
   assert.equal(missing.scriptRule, 'missing');
   assert.equal(missing.firstVisit.children, 5);
   const extra = await deny('seventh', widths.extra);
   assert.equal(extra.group.stop, 'limit');
-  if (extra.sync.queued) withheld(extra);
-  else assert(!extra.traffic.reads.includes(6));
+  unread(extra, 6);
   const changed = await deny('different position', widths.position);
   assert.equal(changed.scriptRule, 'position');
-  if (changed.sync.queued) withheld(changed);
-  else assert(!changed.traffic.reads.includes(1));
+  unread(changed, 1);
   const computed = await deny('unresolved call', widths.computed);
   assert.equal(computed.mappingStage, 'position');
-  if (computed.sync.queued) withheld(computed);
-  else assert(!computed.traffic.reads.includes(2));
+  unread(computed, 2);
   const late = await deny('after first handoff', widths.late);
   assert.equal(late.group.stop, 'late');
   assert.deepEqual(late.traffic.reads, [0]);
@@ -579,7 +580,7 @@ test('early group checks each ZIP fingerprint and rejects wrong membership, call
   const replay = await record(t, 6, burst);
   await replay('reversed holds', { reverseHolds: true });
   await fingerprints(replay);
-  await membership(replay, { shutdownDelay: 300 });
+  await membership(replay, { shutdownDelay: 300 }, burst);
 });
 
 test('early group blocks every lookup if a hold is missing and requires every receipt', async t => {

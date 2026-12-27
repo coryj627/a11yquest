@@ -60,3 +60,5 @@ To reproduce offline, use the [local prerequisites](isolated-browser.md#reproduc
 ## Next decision
 
 Evaluate a bounded queue **in isolation** for predicted requests arriving before the first observed dynamic hold, limited to cases with all startup receipts already present. Keep every file withheld until the original request and each queued request independently satisfy the evidence checks. Preserve the original timer, six-file cap, refusal of unrelated traffic, worker shutdown and fresh ZIP verification. The current results establish the ordering problem only. They do not establish that the second public script would qualify. Any future public trial requires a separate decision.
+
+The [disconnected queue experiment](early-group.md) subsequently tested this ordering with synthetic scripts. It did not repeat this public visit.
