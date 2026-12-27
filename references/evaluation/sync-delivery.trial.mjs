@@ -19,36 +19,50 @@ import { syncDelivery } from './sync-delivery.mjs';
 const key = path => digest(new URL(path, start).href);
 
 // Advance the clock during the final identity check without sleeping.
-for (const ms of [249, 250, 251]) {
-  test('terminal startup decision at ' + ms + ' ms', t => {
-    let now = 0, evaluated = false, resumed = false, stopped = false;
-    t.mock.method(performance, 'now', () => now);
-    const target = 'child', choice = { target, id: 73 };
-    const set = { choices: [choice] };
-    const request = { requestId: 'one', held: true, stack: {}, before: set };
-    const doc = { requests: new Map([[target, request]]), deliveries: new Map() };
-    const page = { scripts: new Set(), usedScripts: new Set() };
-    const observer = { explain: () => 'externalScript', native: {
-      session: new EventEmitter(),
-      current() {
-        if (evaluated) now = ms;
-        return doc;
-      },
-    } };
-    const measurement = { stop() { stopped = true; } };
-    const sync = synchronize(measurement, new AbortController().signal, () => {
-      evaluated = true;
-      return { result: { stage: 'mapped' }, selected: choice };
-    }, () => { resumed = true; });
-    sync.begin({ doc, page, observer, target, request, set, styles: { trialDocument: () => page } },
-      { inventory: { tags: 0 } }, 0);
-    measurement.held(target, choice);
-    const report = sync.finish();
-    assert.equal(report.us, ms * 1000);
-    assert.equal(report.outcome, ms < 250 ? 'verified' : 'expired');
-    assert.equal(resumed, ms < 250);
-    assert.equal(stopped, ms >= 250);
-  });
+for (const queued of [false, true]) {
+  for (const ms of [249, 250, 251]) {
+    test((queued ? 'queued' : 'single') + ' terminal startup decision at ' + ms + ' ms',
+      t => deadline(t, ms, queued));
+  }
+}
+
+function deadline(t, ms, queued) {
+  let now = 0, evaluated = false, resumed = false, stopped = false;
+  t.mock.method(performance, 'now', () => now);
+  const target = 'child', choice = { target, id: 73 };
+  const set = { choices: [choice] };
+  const request = { requestId: 'one', held: !queued, stack: {}, before: set };
+  const doc = { requests: new Map([[target, request]]), deliveries: new Map() };
+  const page = { scripts: new Set(), usedScripts: new Set() };
+  const observer = { explain: () => 'externalScript', native: {
+    session: new EventEmitter(),
+    current() {
+      if (evaluated) now = ms;
+      return doc;
+    },
+  } };
+  const measurement = { stop() { stopped = true; } };
+  const sync = synchronize(measurement, new AbortController().signal, () => {
+    evaluated = true;
+    return { result: { stage: 'mapped' }, selected: choice };
+  }, () => { resumed = true; }, queued ? () => true : undefined);
+  sync.begin({ doc, page, observer, target, request, set, styles: { trialDocument: () => page } },
+    { inventory: { tags: 0, confirmed: 0 }, stage: 'mapped', exact: 1 }, 0);
+  if (queued) {
+    now = 240;
+    for (let i = 1; i < 6; i++) {
+      doc.requests.set('member' + i, { requestId: i });
+      observer.native.session.emit('Network.requestWillBeSent', { requestId: i });
+    }
+  }
+  request.held = true;
+  measurement.held(target, choice);
+  const report = sync.finish();
+  assert.equal(report.queued, queued ? 6 : undefined);
+  assert.equal(report.us, ms * 1000);
+  assert.equal(report.outcome, ms < 250 ? 'verified' : 'expired');
+  assert.equal(resumed, ms < 250);
+  assert.equal(stopped, ms >= 250);
 }
 
 function observe(t, net) {
