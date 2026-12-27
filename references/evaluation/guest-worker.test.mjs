@@ -72,13 +72,19 @@ test('mutated queued bytes cannot supply another result', async () => {
 for (const [detail, code] of [
   ['identity', 'send(at + 1, digest)'], ['identity', 'send(at, "bad")'],
   ['identity', 'send(at, digest); send(at, digest)'],
+  ['invalid', 'send(at, digest, {keys:["bad"]})'],
+  ['keys', 'send(at, digest, {keys:Array.from({length:4097}, (_,i)=>i)})'],
+  ['invalid', 'send(at, digest, {keys:[1,1]})'],
+  ['invalid', 'send(at, digest, {requests:[{requester:1,key:2,site:99999}]})'],
+  ['invalid', 'send(at, digest, {rows:[{key:2,id:3,path:"bad",site:10}]})'],
   ['exception', 'throw Error("private")'], ['exit', 'process.exit(0)'], ['file', ''],
 ]) test('refuse worker reply ' + (code || 'timeout'), async () => {
   const guest = fresh(data(`import { parentPort } from 'node:worker_threads';
     import { hash } from 'node:crypto';
     parentPort.on('message', ({ at, bytes }) => {
       const digest = hash('sha256', bytes);
-      const send = (at, digest) => parentPort.postMessage({at,digest,entry:{keys:[],requests:[],rows:[]}});
+      const send = (at, digest, override) =>
+        parentPort.postMessage({at,digest,entry:{keys:[1],requests:[],rows:[],...override}});
       ${code}
     });`));
   const last = input();

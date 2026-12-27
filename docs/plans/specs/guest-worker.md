@@ -15,7 +15,7 @@ In the first five paired comparisons, **one worker per guest completed startup f
 
 ## Implementation
 
-The [bounded parser](../../../references/evaluation/bounded-inventory.mjs) uses Node’s worker threads and the [existing selective Babel parser](lean-inventory.md). Node handles message transport and termination. The guest must associate each response with a particular admitted buffer and its position in the queue. The host records the ordinal and SHA-256 at admission. The worker receives a copy, hashes it and parses the whole file independently. The host checks the returned ordinal and digest against the single outstanding job and rechecks the original bytes before retaining the entry for that buffer. Duplicate, out-of-order or malformed replies fail the series.
+The [bounded parser](../../../references/evaluation/bounded-inventory.mjs) uses Node’s worker threads and the [existing selective Babel parser](lean-inventory.md). Node handles message transport and termination. The guest must associate each response with a particular admitted buffer and its position in the queue. The host records the ordinal and SHA-256 at admission. The worker receives a copy, hashes it and parses the whole file independently. The host checks the returned ordinal and digest against the single outstanding job and rechecks the original bytes before retaining the entry for that buffer. The host also checks the inventory limits, key uniqueness, owner references, record shapes and position bounds. Duplicate, out-of-order or malformed replies fail the series. The trusted parser remains responsible for interpreting the source.
 
 Only the [isolated group experiment](../../../references/evaluation/sync-group.mjs) opts in. The worker keeps the parser loaded between jobs. Its environment and argument list are empty. The existing selective parser checks all registered module owners before filtering unrelated bodies for binding analysis. No startup file gains permission to supply caller or loader evidence by passing the larger-file parser.
 
@@ -65,6 +65,8 @@ A changed response can arrive after other verified files have already reached Ch
 ## Verification
 
 The [worker checks](../../../references/evaluation/guest-worker.test.mjs) compare complete entries against the per-file worker, including repeated calls, identical buffers with separate identities and late source offsets. They cover invalid and stale replies, mutated inputs, parse failure, worker exit, cancellation, deadlines and limits. One guest checked every key from five consecutive 256 KiB inputs of 4,096 registrations each. A separate series exceeded the combined byte limit by one and stopped.
+
+**Review correction.** After the initial series and a second successful group run, a review identified that the host trusted the parser to enforce the contents of three arrays. A deliberately substituted test worker supplied the right job and digest with an invalid key, excess keys, duplicate keys, a position outside the file or an invalid mapping. All five initially escaped the host checks. The regular parser already enforced its own bounds. With independent host validation inside the deadlines, all five substitutions now fail. The comparison also uses a shared refusal check and selects worker lifetime separately from the visit strategy.
 
 Use Node 24, the installed Playwright packages and the [local container prerequisites](isolated-browser.md#reproduce). Run the browser suites sequentially. Omitting the name filter includes the [earlier group tests](sync-group.md#verification).
 

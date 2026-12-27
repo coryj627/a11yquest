@@ -10,7 +10,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const positions = mode === 'positions' || mode === 'budget' || mode === 'selective' || mode === 'guest';
+  const positions = mode === 'positions' || mode === 'budget' || mode === 'selective';
   const bounded = mode === 'inventory' || positions;
   const shared = mode === 'shared' || bounded;
   const group = mode === 'concurrent' || shared;

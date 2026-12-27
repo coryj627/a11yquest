@@ -471,6 +471,15 @@ async function membership(replay, deadline) {
   await replay('unchanged after refusals');
 }
 
+function refusedStartup(r, outcome) {
+  assert.equal(r.status, 'interrupted');
+  assert.equal(r.sync.outcome, outcome);
+  assert.equal(r.approve, undefined);
+  assert.deepEqual(r.confirmed, []);
+  assert.equal(r.atLookup, undefined);
+  assert.deepEqual(r.traffic.reads, []);
+}
+
 // Alternate which strategy runs first. A safe deadline stop is an
 // observation in these pairs. The ZIP tests below require actual success.
 const dense = { denseStartup: true, reuse: true };
@@ -484,13 +493,7 @@ for (let pair = 1; pair <= 5; pair++) {
       assert.equal(r.sync.initial.inventory.confirmed, 32);
       if (r.status === 'complete') {
         complete(r, 6, resources, false, options);
-      } else {
-        assert.equal(r.sync.outcome, 'expired');
-        assert.equal(r.atLookup, undefined);
-        assert.deepEqual(r.traffic.reads, []);
-        assert.equal(r.approve, undefined);
-        assert.deepEqual(r.confirmed, []);
-      }
+      } else refusedStartup(r, 'expired');
     });
   }
 }
@@ -512,11 +515,6 @@ for (const [label, options, outcome] of [
 ]) {
   test('guest worker refuses ' + label, async t => {
     const { result: r } = await explore(t, 6, { ...dense, ...options });
-    assert.equal(r.status, 'interrupted');
-    assert.equal(r.sync.outcome, outcome);
-    assert.equal(r.approve, undefined);
-    assert.deepEqual(r.confirmed, []);
-    assert.equal(r.atLookup, undefined);
-    assert.deepEqual(r.traffic.reads, []);
+    refusedStartup(r, outcome);
   });
 }

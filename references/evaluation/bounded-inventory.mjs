@@ -1,19 +1,22 @@
 // #287. Assemble trusted parser code when building the disposable guest.
 // Page bytes travel only as worker data. Only a complete inventory or a
 // fixed refusal label may cross back, never source text or exception details.
+export function inventoryLimit(entry) {
+  if (entry.keys.length > 4096) return 'keys';
+  if (entry.requests.length > 32) return 'calls';
+  if (entry.rows.length > 65536 || Buffer.byteLength(JSON.stringify(entry)) > 65536) return 'output';
+}
+
 export function inventoryWorker(registration, mapping, selective = false) {
   const source = [
     "import { parentPort, workerData } from 'node:worker_threads';",
     'const trialBase = new URL(workerData.base);',
-    registration.toString(), mapping.split('// Check the loader')[0],
+    inventoryLimit.toString(), registration.toString(), mapping.split('// Check the loader')[0],
     `function inspect(bytes) {
       try {
         const entry = mappingEntries(bytes, true, true, ${selective === true});
         if (!entry) return 'unsupported';
-        if (entry.keys.length > 4096) return 'keys';
-        if (entry.requests.length > 32) return 'calls';
-        if (Buffer.byteLength(JSON.stringify(entry)) > 65536) return 'output';
-        return entry;
+        return inventoryLimit(entry) ?? entry;
       } catch (error) {
         if (error?.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return 'encoding';
         if (error instanceof SyntaxError) return 'syntax';
@@ -105,6 +108,29 @@ export function boundedInventory(program, base, counts, mode) {
       timeout.removeEventListener('abort', expired);
     }
   }
+  // A matching job and digest identify the input. Validate the result
+  // separately before letting it influence any other file's prediction.
+  function validate(entry, length, at) {
+    const invalid = () => stop('worker', 'invalid', at);
+    let limit;
+    try { limit = inventoryLimit(entry); } catch { invalid(); }
+    if (limit) stop('registration', limit, at);
+    const keys = new Set(entry.keys);
+    if (Object.keys(entry).length !== 3 || keys.size !== entry.keys.length) invalid();
+    for (const key of keys) if (!Number.isSafeInteger(key) || key < 0) invalid();
+    const position = site => Number.isSafeInteger(site) && site >= 0 && site < length;
+    const literal = id => Number.isSafeInteger(id) && id > 0;
+    for (const call of entry.requests) {
+      if (!position(call?.site) || Object.keys(call).length !== 3 ||
+          !(call.requester === null || keys.has(call.requester)) ||
+          !(call.key === null || literal(call.key))) invalid();
+    }
+    for (const row of entry.rows) {
+      if (!position(row?.site) || Object.keys(row).length !== 4 || !keys.has(row.key) ||
+          !literal(row.id) || typeof row.path !== 'string' ||
+          !/^\/_next\/static\/(?:[\w-]+\/)?chunks\/[\w~-]+\.js$/.test(row.path)) invalid();
+    }
+  }
   // Capture the ordinal when queued. Later admissions and cancellations
   // must not overwrite the reason or attribute it to another input.
   function stop(rule, detail, at) {
@@ -141,7 +167,6 @@ export function boundedInventory(program, base, counts, mode) {
     }
     if (stats.stop || signal.aborted) stop('worker', 'cancelled', at);
     if (timeout.aborted || performance.now() >= deadline) stop('time', timer, at);
-    if (reuse && performance.now() - began >= 1000) stop('time', 'file', at);
     if (reuse && digest(bytes) !== fingerprint) stop('worker', 'identity', at);
     if (!reply) stop('worker', 'exit', at);
     const [entry] = reply;
@@ -149,6 +174,12 @@ export function boundedInventory(program, base, counts, mode) {
     if (['unsupported', 'keys', 'calls', 'output'].includes(entry)) stop('registration', entry, at);
     if (!Array.isArray(entry?.keys) || !Array.isArray(entry.requests) || !Array.isArray(entry.rows)) {
       stop('worker', 'invalid', at);
+    }
+    if (reuse) {
+      validate(entry, bytes.length, at);
+      const now = performance.now();
+      if (now >= deadline) stop('time', 'series', at);
+      if (now - began >= 1000) stop('time', 'file', at);
     }
     entries.set(bytes, entry);
     stats.parsed++;
