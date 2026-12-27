@@ -96,7 +96,7 @@ export function watchLoad(t, synchronize) {
       const { inventory, result } = evaluate(snapshot);
       const us = Math.ceil((performance.now() - began) * 1000);
       rows.push({ target, request, before, inventory, result, us });
-      sync?.begin(snapshot, inventory, began);
+      sync?.begin(snapshot, { inventory, ...result, us }, began);
     }
     session.on('trial-delivery', delivery);
     session.on('Network.requestWillBeSent', inspect);

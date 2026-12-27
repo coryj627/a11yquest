@@ -20,28 +20,31 @@ Chromium reports request IDs and receipts. The existing worker verifies registra
 
 ## Isolated results
 
-The [series](../../../references/evaluation/startup-sync.trial.mjs) used 31 fresh browsers. The [fixture](../../../references/evaluation/startup-overlap.mjs) kept the last worker from returning to the guest until Chromium produced the dynamic hold. Each size had five pairs, alternating which arm ran first. The large case used seven generated large inputs totaling 1,124,818 bytes, 16 calls, 12 candidates and seven possible addresses. Only one dynamic request was in scope. The fixture reproduces counts and overlap, not a public application's behavior.
+The [series](../../../references/evaluation/startup-sync.trial.mjs) used 32 fresh browsers. The [fixture](../../../references/evaluation/startup-overlap.mjs) kept the last worker from returning to the guest until Chromium produced the dynamic hold. Each size had five pairs, alternating which arm ran first. The large case used seven generated large inputs totaling 1,124,818 bytes, 16 calls, 12 candidates and seven possible addresses. Only one dynamic request was in scope. The fixture reproduces counts and overlap, not a public application's behavior.
 
 | Startup scripts | Receipts at request, both arms | Complete under original rule | Complete with bounded check | Median time to decision | Range |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | 4 | 0/5 | 5/5 | 86.524 ms | 77.091–88.053 ms |
-| 35 | 34 | 0/5 | 5/5 | 94.844 ms | 91.354–104.209 ms |
+| 5 | 4 | 0/5 | 5/5 | 83.792 ms | 83.123–86.277 ms |
+| 35 | 34 | 0/5 | 5/5 | 91.515 ms | 87.298–95.492 ms |
 
-Times run from the host's initial request comparison to its decision, including the remaining parser work, receipt and position checks. They do not measure added latency on a public site. A separate delayed receipt after handoff verified in 4.849 ms.
+Times run from the host's initial request comparison to its decision, including the remaining parser work, receipt and position checks. They do not measure added latency on a public site. A separate delayed receipt after handoff verified in 3.755 ms.
 
 | Refusal controls | Observed result |
 | --- | --- |
 | Additional script request or an original download still awaiting a response | Refused both. No new lookup or connection. |
 | Changed bytes, identical copy in a different buffer, changed startup request ID or changed document loader | All four stopped before the outstanding handoff. |
+| Loss of the observed document | Refused the changed context and preserved the original four-receipt sample independently of the native binding. |
 | Cancellation | No late handoff or completed comparison. |
 | Conflicting registration in the outstanding input | All startup receipts arrived. Ownership failed before position selection. |
 | Missing startup receipt or missing dynamic hold | Both expired. No verified match. |
 
-The timeout callbacks ran at 250.915 and 250.673 ms respectively. The clock checks prevent acceptance after the deadline even when callback scheduling runs late. The series used 20,169 ms of browser work and 21.6 seconds elapsed. All 486 simulated reads were initial documents or declared startup scripts. Earlier development runs of three, fourteen and two cases passed separately. No public evidence was reused.
+The timeout callbacks ran at 250.534 and 250.155 ms respectively. The clock checks prevent acceptance after the deadline even when callback scheduling runs late. The series used 20,192 ms of browser work and 21.7 seconds elapsed. All 492 simulated reads were initial documents or declared startup scripts. No public browser evidence was reused.
+
+Earlier development runs of three, fourteen and two cases passed separately. The first 31-case series also passed. Review then identified that clearing the observed document discarded the first sample. A separate control reproduced that reporting failure. The comparison still stopped without releasing the outstanding script. The table reports a fresh series after preserving the first sample separately and adding the document-loss control.
 
 ## Verification
 
-All 116 focused regression checks and 31 disconnected cases passed. Use Node 24, the existing Playwright installation and the [local container prerequisites](isolated-browser.md#reproduce). Run the two commands separately.
+All 116 focused regression checks and 32 disconnected cases passed. Use Node 24, the existing Playwright installation and the [local container prerequisites](isolated-browser.md#reproduce). Run the two commands separately.
 
 ```sh
 A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/{native-responses,pending-pair,pending-six,lean-inventory,bounded-inventory}.test.mjs references/evaluation/load-observation.test.mjs

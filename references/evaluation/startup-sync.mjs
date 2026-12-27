@@ -4,9 +4,10 @@ import { hash } from 'node:crypto';
 import { pairedTrial } from './first-visit.mjs';
 import { observeLoad, watchLoad } from './load-observation.mjs';
 
-export function synchronizedTrial(insert) {
+export function startupTrial(insert, bounded) {
   pairedTrial(insert);
   observeLoad(insert);
+  if (!bounded) return;
   insert('interactive', '  const measurement = {};', [
     "  requireScope(counts.boundBrowser === true, 'unverified', 'script');",
     "  const measurement = { stop: () => outside('unverified', 'script') };",
@@ -110,8 +111,12 @@ function synchronize(measurement, signal, evaluate) {
   const additional = () => end('newRequest');
   const failed = () => end('failed');
   return {
-    begin(snapshot, inventory, start) {
+    begin(snapshot, initial, start) {
       if (first) return additional();
+      // Preserve the screened sample even if the observer loses its
+      // document before shutdown. No native hold is inferred here.
+      report.initial = initial;
+      const { inventory } = initial;
       began = start;
       measurement.frozen = true;
       const { doc, page, observer, request, target, set } = snapshot;
@@ -147,6 +152,7 @@ function synchronize(measurement, signal, evaluate) {
         session.off('Network.responseReceived', check);
         report.us ??= Math.ceil((performance.now() - began) * 1000);
       }
+      report.bound = binding === true;
       report.outcome ??= 'cancelled';
       return report;
     },

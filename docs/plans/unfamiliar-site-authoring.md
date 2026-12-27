@@ -268,7 +268,7 @@ For [#303](https://github.com/coryj627/a11yquest/issues/303), the [single read-o
 
 For [#305](https://github.com/coryj627/a11yquest/issues/305), the [single observation](unfamiliar-site-sessions.md#startup-verification-during-page-load) found 34 of 35 startup receipts at the first dynamic request. The host had checked the outstanding parser response by the stop. The incomplete inventory prevented full verification. No dynamic reads occurred.
 
-For [#307](https://github.com/coryj627/a11yquest/issues/307), the [isolated comparison](specs/startup-sync.md#isolated-results) retained each incomplete first sample. All ten overlaps verified within 105 ms using previously admitted startup work. All ten refusal controls stopped. No dynamic reads or public visits occurred. The one-file live limit is unchanged.
+For [#307](https://github.com/coryj627/a11yquest/issues/307), the [isolated comparison](specs/startup-sync.md#isolated-results) retained each incomplete first sample. All ten overlaps verified within 96 ms using previously admitted startup work. All eleven refusal controls stopped. No dynamic reads or public visits occurred. The one-file live limit is unchanged.
 
 For [#124](https://github.com/coryj627/a11yquest/issues/124), authors can [name a journey](web-authoring.md#name-a-journey) on the initial form. Keyboard and Guidepup Virtual checks distinguished two similar names and the revised export at 320 CSS pixels. Local tests reopened prepared and discovered journeys and checked that names stayed out of simulated provider requests, reader evidence, replay and ZIPs. These checks used synthetic data. The independent author sessions under [#56](https://github.com/coryj627/a11yquest/issues/56) remain open.
 

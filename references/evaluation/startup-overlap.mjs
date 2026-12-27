@@ -19,21 +19,21 @@ export function overlapSite(large = false) {
   return site;
 }
 
-export function overlapWorker(t, net, earlier = 0) {
+export function overlapWorker(t, net, remainingPriorWorkers = 0) {
   const started = Promise.withResolvers(), held = Promise.withResolvers();
   // Order the fixture's last blocking script and the worker's completion.
   // The browser still produces the real request, denial and native hold.
   const ready = Promise.withResolvers();
-  if (!earlier) ready.resolve();
+  if (!remainingPriorWorkers) ready.resolve();
   net.schedule = (path, send) => {
     if (path === '/start.js') return started.promise.then(send);
     if (path === '/later.js') return ready.promise.then(send);
     send();
   };
   function overlap(worker) {
-    if (earlier > 0) {
-      earlier--;
-      if (!earlier) ready.resolve();
+    if (remainingPriorWorkers > 0) {
+      remainingPriorWorkers--;
+      if (!remainingPriorWorkers) ready.resolve();
       return;
     }
     process.off('worker', overlap);
