@@ -6,7 +6,7 @@
 
 **Late bindings occurred in isolation. Normal shutdown captured every remaining binding in 10 of 10 ordinary visits.** Deferring teardown helped only when the test deliberately delayed reports by 4 ms. Keep the original cutoff, one-file live limit and execution rules. There is no measured reason to extend the live guest’s wait.
 
-The five unconfirmed bindings in #299 remain unclassified. The original snapshot has no later events. A separate read-only observation could measure them during ordinary shutdown with every dynamic script withheld. A verified binding identifies a request. It says nothing about the file’s contents or whether an interaction would succeed.
+The five unconfirmed bindings in #299 remain unclassified. The original snapshot has no later events. A [subsequent read-only visit](hold-observation.md) measured its own bindings during ordinary shutdown with every dynamic script withheld. A verified binding identifies a request. It says nothing about the file’s contents or whether an interaction would succeed.
 
 ## What the experiment measured
 

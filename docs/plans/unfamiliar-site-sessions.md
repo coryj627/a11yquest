@@ -404,3 +404,11 @@ For [#299](https://github.com/coryj627/a11yquest/issues/299), the complete previ
 The [post-shutdown comparison](specs/lean-observation.md) parsed all seven larger files in 586 ms of worker time. The complete inventory accounted for 34 registrations and the separate loader. Each request matched one exact call position. Five route bindings remained unconfirmed.
 
 **Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Passive monitoring during shutdown
+
+For [#303](https://github.com/coryj627/a11yquest/issues/303), the preview preserved all five instructions. The first header action matched the separate one-line preview. During the single visit the one-file rule stopped setup on an additional dynamic request. Two of six bindings were verified at that point.
+
+[Passive monitoring](specs/hold-observation.md) verified the other four during normal shutdown, 1.344–1.697 ms after the stop. The original record stayed unchanged. The independent post-shutdown analysis found one exact call position per request. The earlier visit’s unconfirmed requests remain unclassified.
+
+**Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
