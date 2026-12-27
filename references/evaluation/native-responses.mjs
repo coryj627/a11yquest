@@ -63,6 +63,8 @@ export async function nativeResponses({ session, current, stylesheets, atCutoff 
     const match = identify(event, waiting, refuse);
     if (!match) return;
     const { token, entry, doc } = match;
+    // A cutoff can occur before hold() resumes or its timer runs.
+    if (performance.now() >= entry.until) return refuse('timeout');
     waiting.delete(token);
     pauses.add(event.requestId);
     seen.add(event.networkId);

@@ -1,3 +1,25 @@
+import assert from 'node:assert/strict';
+
+// Check the allowed report fields before recording anything from a visit.
+export function assertHoldReport(report) {
+  if (report.outcome === 'ineligible') {
+    assert.equal(Object.keys(report).length, 1);
+    return;
+  }
+  const { outcome, cutoff, lateUs } = report;
+  assert.deepEqual(Object.keys(report).sort(), ['cutoff', 'lateUs', 'outcome']);
+  assert(['complete', 'already', 'expired', 'closed', 'cancelled', 'conflict'].includes(outcome));
+  assert(Array.isArray(cutoff) && Array.isArray(lateUs) && cutoff.length === lateUs.length);
+  assert(cutoff.length >= 1 && cutoff.length <= 6);
+  for (const [index, held] of cutoff.entries()) {
+    assert.equal(typeof held, 'boolean');
+    const us = lateUs[index];
+    if (held) assert.equal(us, null);
+    else if (us !== null) assert(Number.isInteger(us) && us >= 0 && us <= 10000);
+    else assert(outcome !== 'complete' && outcome !== 'already');
+  }
+}
+
 // #301. Only after the original guest aborts. The cloned entries have no
 // resolvers. Matching a delayed marker can only finish a timing report.
 export async function observeHolds({ start, session, current, pending, held, identify }, targets, context, signal) {

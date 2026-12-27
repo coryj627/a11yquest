@@ -6,7 +6,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { transport } from '../playwright/document-transport.mjs';
 import { pairedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { observeHolds } from './hold-timing.mjs';
+import { assertHoldReport, observeHolds } from './hold-timing.mjs';
 import { boundLauncher } from './isolated-launch.mjs';
 import { brief, child, positionFixture, startup } from './module-fixture.mjs';
 import { stopBeforeDynamic, watchPositions } from './pending-pair.mjs';
@@ -93,9 +93,14 @@ async function visit(t, mode, fault) {
   assert.equal(browser.isConnected(), false);
   const report = await timing;
   const snapshot = await finish(browser, 'selective');
-  t.diagnostic(JSON.stringify({ mode, fault, outcome: report?.outcome, cutoff: report?.cutoff, lateUs: report?.lateUs,
-    boundary: result.boundary, rule: result.scriptRule, held: snapshot?.held, routes: snapshot?.routes,
-    native: snapshot?.native, ms: result.browserMs, reads: net.requests.length }));
+  assertHoldReport(report);
+  assert.equal(result.reason, 'boundary');
+  if (fault === 'ordinary' && result.boundary === 'unverified') {
+    assert.equal(result.additionalScript, 'other');
+  } else {
+    assert.equal(result.boundary, 'scriptChanged');
+    assert.equal(result.scriptRule, 'pending');
+  }
   assert.equal(result.status, 'interrupted');
   assert.equal(result.boundBrowser, true);
   assert.equal(result.approve, undefined);
@@ -109,20 +114,19 @@ async function visit(t, mode, fault) {
   assert.equal(snapshot.native, 6);
   assert.equal(snapshot.routes, 6);
   assert.deepEqual(report.cutoff, snapshot.checks.map(row => row.held));
-  if (fault !== 'ordinary') assert(report.cutoff.slice(1).every(value => !value));
+  if (fault !== 'ordinary') assert.deepEqual(report.cutoff, [true, false, false, false, false, false]);
   assert(snapshot.positions.complete);
   assert.deepEqual(snapshot.positions.checks.map(row => row.exact), [1, 1, 1, 1, 1, 1]);
-  assert.doesNotMatch(JSON.stringify(report), /https:|\.js|requestId|scriptId|[a-f0-9]{32}/);
   if (mode === 'bounded' && (fault === 'delayed' || fault === 'lag')) {
     assert(['complete', 'expired'].includes(report.outcome));
-  }
-  if (report.outcome === 'complete') {
-    assert(report.lateUs.every((us, i) => report.cutoff[i] ? us === null : Number.isInteger(us) && us >= 0 && us <= 10000));
   }
   if (fault === 'wrong' || fault === 'missing') {
     assert.notEqual(report.outcome, 'complete');
     if (mode === 'bounded') assert.equal(report.outcome, fault === 'wrong' ? 'conflict' : 'expired');
   }
+  t.diagnostic(JSON.stringify({ mode, fault, outcome: report.outcome, cutoff: report.cutoff, lateUs: report.lateUs,
+    boundary: result.boundary, rule: result.scriptRule, additional: result.additionalScript, held: snapshot.held, routes: snapshot.routes,
+    native: snapshot.native, ms: result.browserMs, reads: net.requests.length }));
 }
 
 // Alternate the first arm, retaining every attempt. A delayed control

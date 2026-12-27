@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { nativeResponses } from './native-responses.mjs';
-import { observeHolds } from './hold-timing.mjs';
+import { assertHoldReport, observeHolds } from './hold-timing.mjs';
 
 async function observer(stylesheets = false, atCutoff) {
   const session = new EventEmitter();
@@ -220,7 +220,7 @@ async function stopped(t, { held = 1, size = 3, before = 0, targets } = {}) {
     async finish(reason) {
       const report = await result;
       assert.equal(report.outcome, reason);
-      assert.doesNotMatch(JSON.stringify(report), /asset|marker|pause-|requestId|[a-f0-9]{32}/);
+      assertHoldReport(report);
       assert.equal(context.listenerCount('request'), 0);
       assert.equal(f.session.listenerCount('Fetch.requestPaused'), 1);
       assert.equal(f.counts.idPauses ?? 0, held);
@@ -230,6 +230,36 @@ async function stopped(t, { held = 1, size = 3, before = 0, targets } = {}) {
     },
   };
 }
+
+test('the timing report accepts only anonymous flags, times and fixed outcomes', () => {
+  const report = { outcome: 'complete', cutoff: [true, false], lateUs: [null, 30] };
+  assertHoldReport(report);
+  const marker = globalThis.crypto.randomUUID();
+  for (const unexpected of [
+    { marker }, { outcome: marker }, { cutoff: [marker, false] }, { lateUs: [null, marker] },
+    { lateUs: [null, 10001] }, { lateUs: [null, null] }, { lateUs: [null] },
+  ]) assert.throws(() => assertHoldReport({ ...report, ...unexpected }));
+});
+
+test('an expired marker cannot count as held before its promise resumes', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const cutoff = t.mock.fn();
+  const f = await observer(true, cutoff);
+  const first = f.intercept('first', 'a');
+  now = 245;
+  const second = f.intercept('second', 'b');
+  now = 251;
+  first.pause();
+  f.controller.abort();
+  now++;
+  second.pause();
+  await Promise.all([assert.rejects(first.submission), assert.rejects(second.submission)]);
+  assert.equal(f.counts.idPauses, undefined);
+  assert.equal(f.counts.idStop, 'timeout');
+  assert.equal(cutoff.mock.callCount(), 0);
+  assert.deepEqual(f.sent, []);
+});
 
 test('the observer is cancelled before the diagnostic can see another marker', async () => {
   let route;

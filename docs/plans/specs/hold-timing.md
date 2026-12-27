@@ -24,7 +24,7 @@ For this comparison the [guest](../../../references/evaluation/pending-pair.mjs)
 
 ## Results
 
-The [final series](../../../references/evaluation/hold-timing.trial.mjs) used 52 fresh browsers. The first variant alternated in each pair. All visits remained interrupted with the original five startup reads. All six positions matched independently after shutdown. Browser work totaled 23,504 ms, with 30.0 seconds elapsed for the suite. There were no public visits or model calls.
+The [final series](../../../references/evaluation/hold-timing.trial.mjs) used 52 fresh browsers. The first variant alternated in each pair. All visits remained interrupted with the original five startup reads. All six positions matched independently after shutdown. Browser work totaled 24,689 ms, with 31.5 seconds elapsed for the suite. There were no public visits or model calls.
 
 | Timing of genuine marker reports | Holds at cutoff per visit | Full set during normal shutdown | Full set with bounded teardown |
 | --- | ---: | ---: | ---: |
@@ -34,15 +34,15 @@ The [final series](../../../references/evaluation/hold-timing.trial.mjs) used 52
 | Omit one report | 1 of 6 | 0/4 | 0/4 |
 | Substitute a wrong network ID in one report | 1 of 6 | 0/4 | 0/4 |
 
-All ordinary visits stopped on the additional request under the one-file rule. Requests 1 and 2 had verified bindings at the cutoff. The other four verified 0.480–1.452 ms after the stop in normal shutdown and 0.454–0.849 ms afterward with bounded teardown. These are host verification times. They cannot locate the delay inside Chromium or its transport.
+All ordinary visits stopped on the additional request under the one-file rule. Requests 1 and 2 had verified bindings at the cutoff. The other four verified 0.519–1.405 ms after the stop in normal shutdown and 0.448–0.971 ms afterward with bounded teardown. These are host verification times. They cannot locate the delay inside Chromium or its transport.
 
-The controlled cases delayed the observer’s copy of reports for requests 2–6, preserving their genuine marker data except in the negative controls. This reproduced the one-hold pending-script stop. With the 4 ms delay normal teardown closed before any remaining report verified. Bounded teardown verified all five in 4.042–5.103 ms. Omitting one left five total verified bindings before closure or expiry. An incorrect ID ended each comparison in conflict.
+The controlled cases delayed the observer’s copy of reports for requests 2–6, preserving their genuine marker data except in the negative controls. This reproduced the one-hold pending-script stop. With the 4 ms delay normal teardown closed before any remaining report verified. Bounded teardown verified all five in 3.835–5.213 ms. Omitting one left five total verified bindings before closure or expiry. An incorrect ID ended each comparison in conflict.
 
-An eight-visit pilot reproduced the ordinary gap. The first 52-visit series produced the same completion totals as the table. A separate same-turn test then showed that an observer callback could change the cutoff count if invoked before cancellation. Moving cancellation ahead of the callback fixed that case. The table reports a fresh series after the fix. No earlier visit was retried or reclassified.
+An eight-visit pilot reproduced the ordinary gap. Two earlier 52-visit series produced the same completion totals as the table. A separate same-turn test then showed that an observer callback could change the cutoff count if invoked before cancellation. Moving cancellation ahead of the callback fixed that case. Review also reproduced a marker arriving after its 250 ms deadline but before the timeout callback ran. The observer now checks expiry before recording any hold and again after the waiting task resumes. Neither case released a script. The table reports a fresh series after both fixes, with explicit checks on the first stop and the allowed output fields. No earlier visit was retried or reclassified.
 
 ## Verification
 
-The [native tests](../../../references/evaluation/native-responses.test.mjs) cover reentrant reports, reversed order, the two deadline boundaries, duplicate markers, replaced documents, conflicting IDs, missing evidence, extra traffic and cancellation. The focused regression set passed 106 checks. Run the browser series separately with the [disconnected launcher prerequisites](isolated-browser.md#reproduce), Node 24 and the existing offline Playwright installation.
+The [native tests](../../../references/evaluation/native-responses.test.mjs) cover reentrant reports, reversed order, the two deadline boundaries, duplicate markers, replaced documents, conflicting IDs, missing evidence, extra traffic and cancellation. The focused regression set passed 108 checks. Run the browser series separately with the [disconnected launcher prerequisites](isolated-browser.md#reproduce), Node 24 and the existing offline Playwright installation.
 
 ```sh
 A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/{native-responses,pending-pair,pending-six,lean-inventory,bounded-inventory}.test.mjs
