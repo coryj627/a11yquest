@@ -432,3 +432,9 @@ For [#309](https://github.com/coryj627/a11yquest/issues/309), the complete local
 For [#313](https://github.com/coryj627/a11yquest/issues/313), the one-action preview matched the original first header instruction. The [limited public trial](specs/sync-live.md) had all 35 startup receipts at the first request. The guest matched the call and native hold in 77.540 ms. A second script request arrived during the first dynamic file's address check. Both files stayed withheld.
 
 **The header click remains unverified.** No public approval, ZIP, replay, retry, participant session or AI transfer occurred. A separate offline comparison reproduced the stop. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Startup expired before the header click
+
+For [#317](https://github.com/coryj627/a11yquest/issues/317), the first instruction matched the original full preview. The [single public attempt](specs/sync-group-live.md) allowed up to six independently verified scripts. At the first dynamic request, three of 35 startup receipts remained outstanding. Two arrived during the 250 ms check. The last startup script was still withheld at expiry.
+
+**The header click remains unverified.** No dynamic file was fetched. There was no public ZIP, replay, retry, participant session or AI transfer. The [isolated comparison](specs/sync-group-live.md#offline-comparison) recorded both successful verification and deadline stops with three outstanding inputs. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

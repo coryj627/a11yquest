@@ -6,7 +6,7 @@
 
 **One through six overlapping scripts worked in isolation.** In each case the guest verified the requested header link, clicked it and confirmed the destination URL and visible heading. Fresh ZIP replays repeated those checks with requests in reverse order. The single-file control still refused the second request during address lookup.
 
-The live limit remains one file. The change applies only to disconnected test guests using synthetic content. No public visit, provider call or production change occurred. A separate decision is needed before allowing multiple live dependencies. The earlier public stop remains the result for that visit.
+This isolated comparison left the live limit at one file. The change applies only to disconnected test guests using synthetic content. No public visit, provider call or production change occurred. A [subsequent public trial](sync-group-live.md) had separate permission for up to six files on one attempt. Startup verification expired before any dynamic read.
 
 ## Scope and acceptance criteria
 
