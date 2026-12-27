@@ -36,9 +36,9 @@ Only request 1 matched the live predictor. The complete inventory and later bind
 
 ## Offline checks
 
-Two disconnected rehearsals used simulated DNS and HTTPS. Each recorded two holds at the stop and zero dynamic reads. In the first, four more bindings verified during normal shutdown. In the second, the diagnostic omitted one marker deliberately. Three more verified and the omitted request remained unconfirmed at closure. The parser accepted exactly 1,310,720 bytes in the first rehearsal and discarded the partial inventory at one byte over the limit in the second.
+Two disconnected rehearsals used simulated DNS and HTTPS. Each recorded two holds at the stop and zero dynamic reads. In the first, four more bindings verified during normal shutdown. In the second, the test harness deliberately withheld one marker from the observer. Three more verified and the omitted request remained unconfirmed at closure. The parser accepted exactly 1,310,720 bytes in the first rehearsal and discarded the partial inventory at one byte over the limit in the second.
 
-All 108 focused checks passed. Reproduce those offline checks with Node 24, Chromium and the existing Playwright installation.
+All 108 focused checks passed. The command below reproduces those 108 checks with Node 24, Chromium and the existing Playwright installation. The two disconnected rehearsals and the public observation used a separate private harness.
 
 ```sh
 A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/{native-responses,pending-pair,pending-six,lean-inventory,bounded-inventory}.test.mjs
