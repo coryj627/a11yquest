@@ -110,7 +110,7 @@ export function boundedInventory(program, base, counts, mode) {
   }
   // A matching job and digest identify the input. Validate the result
   // separately before letting it influence any other file's prediction.
-  function validate(entry, length, at) {
+  function validate(entry, bytes, at) {
     const invalid = () => stop('worker', 'invalid', at);
     let limit;
     try { limit = inventoryLimit(entry); } catch { invalid(); }
@@ -118,6 +118,11 @@ export function boundedInventory(program, base, counts, mode) {
     const keys = new Set(entry.keys);
     if (Object.keys(entry).length !== 3 || keys.size !== entry.keys.length) invalid();
     for (const key of keys) if (!Number.isSafeInteger(key) || key < 0) invalid();
+    if (!entry.requests.length && !entry.rows.length) return;
+    // Babel positions index the decoded string in UTF-16 code units.
+    let length;
+    try { length = new TextDecoder('utf-8', { fatal: true }).decode(bytes).length; }
+    catch { invalid(); }
     const position = site => Number.isSafeInteger(site) && site >= 0 && site < length;
     const literal = id => Number.isSafeInteger(id) && id > 0;
     for (const call of entry.requests) {
@@ -176,7 +181,7 @@ export function boundedInventory(program, base, counts, mode) {
       stop('worker', 'invalid', at);
     }
     if (reuse) {
-      validate(entry, bytes.length, at);
+      validate(entry, bytes, at);
       const now = performance.now();
       if (now >= deadline) stop('time', 'series', at);
       if (now - began >= 1000) stop('time', 'file', at);

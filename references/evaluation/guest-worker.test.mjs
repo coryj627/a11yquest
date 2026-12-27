@@ -21,7 +21,7 @@ test('one worker per guest returns the same complete independent inventories as 
   const files = [
     input(denseRegistration(4000)), input(registration('52,' + row(path, 73))),
     input(), input(), input(registration('41,t=>{t.A(52);t.A(52);t.A(50+2)}')),
-    input(registration('52,' + row(path, 74))), input(' '.repeat(65536) + registration('1,t=>t.A(52)')),
+    input(registration('52,' + row(path, 74))), input('/*é🌿*/' + ' '.repeat(65536) + registration('1,t=>t.A(52)')),
   ];
   const control = boundedInventory(program, base, {}, 'budget');
   await Promise.all(files.map(bytes => control.prepare(bytes, new AbortController().signal)));
@@ -76,7 +76,9 @@ for (const [detail, code] of [
   ['keys', 'send(at, digest, {keys:Array.from({length:4097}, (_,i)=>i)})'],
   ['invalid', 'send(at, digest, {keys:[1,1]})'],
   ['invalid', 'send(at, digest, {requests:[{requester:1,key:2,site:99999}]})'],
-  ['invalid', 'send(at, digest, {rows:[{key:2,id:3,path:"bad",site:10}]})'],
+  ['invalid', 'send(at, digest, {requests:[{requester:1,key:2,site:65537}]})'],
+  ['invalid', 'send(at, digest, {rows:[{key:1,id:3,path:"bad",site:10}]})'],
+  ['invalid', 'send(at, digest, {rows:[{key:2,id:3,path:"/_next/static/chunks/a.js",site:10}]})'],
   ['exception', 'throw Error("private")'], ['exit', 'process.exit(0)'], ['file', ''],
 ]) test('refuse worker reply ' + (code || 'timeout'), async () => {
   const guest = fresh(data(`import { parentPort } from 'node:worker_threads';
@@ -87,8 +89,11 @@ for (const [detail, code] of [
         parentPort.postMessage({at,digest,entry:{keys:[1],requests:[],rows:[],...override}});
       ${code}
     });`));
-  const last = input();
-  await Promise.allSettled([guest.send(input()), guest.send(last)]);
+  // The site at 65537 falls inside the UTF-8 bytes but outside the source.
+  const source = registration('1,t=>{t.A(2);return "é"}');
+  const last = input(source);
+  assert.equal(last.length, 65538);
+  await Promise.allSettled([guest.send(input(source)), guest.send(last)]);
   await assert.rejects(guest.finish(), error);
   assert(!guest.entries.has(last));
   assert.equal(guest.counts.inventory.detail, detail);
