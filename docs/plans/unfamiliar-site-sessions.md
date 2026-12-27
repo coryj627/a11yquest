@@ -435,6 +435,6 @@ For [#313](https://github.com/coryj627/a11yquest/issues/313), the one-action pre
 
 ### Startup expired before the header click
 
-For [#317](https://github.com/coryj627/a11yquest/issues/317), the first instruction matched the original full preview. The [single public attempt](specs/sync-group-live.md) allowed up to six independently verified scripts. At the first dynamic request, three of 35 startup receipts remained outstanding. Two arrived during the 250 ms check. The last startup script was still withheld at expiry.
+For [#317](https://github.com/coryj627/a11yquest/issues/317), the first instruction matched the original full preview. The [single public attempt](specs/sync-group-live.md) allowed up to six independently verified scripts. At the first dynamic request, three of 35 startup receipts remained outstanding. The guest had received two more confirmations when the 250 ms check stopped. It was still withholding the last startup script.
 
 **The header click remains unverified.** No dynamic file was fetched. There was no public ZIP, replay, retry, participant session or AI transfer. The [isolated comparison](specs/sync-group-live.md#offline-comparison) recorded both successful verification and deadline stops with three outstanding inputs. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

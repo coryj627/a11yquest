@@ -4,7 +4,7 @@
 
 ## Decision
 
-**Startup verification expired before the guest clicked the header link.** Chromium requested one dynamic script while three startup scripts still needed confirmation. Two finished before the 250 ms deadline. The guest withheld the dynamic file without starting its address lookup. The trial never reached the six-file limit.
+**Startup verification expired before the guest clicked the header link.** Chromium requested one dynamic script while three startup scripts still needed confirmation. Two more receipts had arrived when the guest stopped at the 250 ms limit. The guest withheld the dynamic file without starting its address lookup. The trial never reached the six-file limit.
 
 The [previous public attempt](sync-live.md#first-public-attempt) had all 35 startup receipts at the first dynamic request. A second request then arrived during address lookup. This attempt stopped earlier. It provides no evidence that the earlier overlap would now succeed on the public application.
 
@@ -19,7 +19,7 @@ The six-file authorization applied only to this trial and its conditional replay
 
 ## First public attempt
 
-Both previews agreed. The host read the initial document, three stylesheets and 35 startup scripts. The preload matched its tag. All 35 script buffers had entered verification before the first dynamic request. The guest preserved the original sample, which had 31 registration scripts and a separate loader. It recorded 16 calls, 12 candidates and seven potential addresses. One candidate matched the requested address. The native hold and caller evidence were available, but the full inventory was still required.
+Both previews agreed. The host read the initial document, three stylesheets and 35 startup scripts. The preload matched its tag. All 35 script buffers had entered verification before the first dynamic request. The guest preserved the original sample, which had 31 registration scripts and a separate loader. It recorded 16 calls, 12 candidates and seven potential addresses. One candidate matched the requested address. By the time the guest stopped, it had the dynamic request's native hold and caller evidence. The full inventory was still required.
 
 | Observation | Startup receipts | All browser receipts | Native holds | Dynamic lookups / reads / handoffs |
 | --- | ---: | ---: | ---: | ---: |
