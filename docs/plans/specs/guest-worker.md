@@ -88,4 +88,4 @@ A11YQUEST_TEST_SECCOMP="$profile" A11YQUEST_VERIFY_INSTALL=1 \
 
 ## Follow-up
 
-The [separately authorized public trial](guest-worker-live.md) subsequently observed all 35 startup receipts at the first dynamic request. A second request interrupted verification before the first browser hold. No public replay followed.
+The [separately authorized public trial](guest-worker-live.md) subsequently observed all 35 startup receipts at the first dynamic request. A second request interrupted verification before the first observed dynamic hold. No public replay followed.
