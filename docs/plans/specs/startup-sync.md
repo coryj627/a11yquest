@@ -52,4 +52,4 @@ A11YQUEST_TEST_SECCOMP="$profile" A11YQUEST_VERIFY_INSTALL=1 \
   node --test references/evaluation/startup-sync.trial.mjs
 ```
 
-A separate read-only public observation would be needed to establish whether the same timing works there. A second dynamic request during the wait must still stop the comparison. No result here authorizes that observation or a download.
+A [separately authorized read-only observation](sync-observation.md) later completed the bounded check in one public guest. No additional request arrived during that wait. Any additional request still ends the comparison. Neither result authorizes a download.
