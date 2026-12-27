@@ -312,12 +312,16 @@ function installPositions(insert, mode) {
 
 function installInventory(insert, mode) {
   installGroup(insert, mode);
+  prepareStartup(insert);
+}
+
+export function prepareStartup(insert, observer = 'trial') {
   // Read only verified startup responses, after fingerprint checks and
   // before handoff. The loader, browser frames and children retain 64 KiB.
   insert('interactive', '/* scripts */      if (verifyScript) verifyScript(response);', [
     '/* scripts */      if (verifyScript) verifyScript(response);',
     "      if (kind === 'script' && response.body.length > 65536) {",
-    '        await trial.prepare(target.href, response.body, stopped);',
+    '        await ' + observer + '.prepare(target.href, response.body, stopped);',
     '        stopped.throwIfAborted();',
     "/* settle */        requireScope(!evaluation?.waiting, 'evaluationDelivery', kind);",
     '      }',

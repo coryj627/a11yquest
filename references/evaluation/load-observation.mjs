@@ -1,0 +1,116 @@
+// #305. Observe the paired guest without changing its single-file predictor.
+// The observer sees verified startup buffers and Chromium notifications.
+// It has no route, response callback, or way to populate a delivery proof.
+import { diagnoseScriptSource } from '../../skills/a11yquest-playwright/scripts/script-source-diagnostic.mjs';
+import { boundedInventory } from './bounded-inventory.mjs';
+import { positionGroups, prepareStartup } from './first-visit.mjs';
+import { startupWorker } from './mapped-delivery.mjs';
+import { requestMapping } from './module-mappings.mjs';
+import { stopBeforeDynamic } from './pending-pair.mjs';
+import { predictions } from './predict-mapping.mjs';
+
+export function observeLoad(insert) {
+  stopBeforeDynamic(insert);
+  prepareStartup(insert, 'measurement');
+  insert('interactive', "  await context.route('**/*', async route => {", [
+    '  const measurement = {};',
+    "  process.emit('trial-load', measurement, start, initiators, styles, counts, stopped);",
+    "  requireScope(!!measurement.prepare, 'unverified', 'script');",
+  ].join('\n'));
+}
+
+const original = request => ['parser', 'preload'].includes(request?.reason);
+
+function inventoryAtRequest({ doc, page, inputs, set, counts }) {
+  const tags = page?.scriptHints?.scripts.length;
+  const confirmed = inputs.filter(url => doc.requests.get(url)?.received).length;
+  const { accepted, skipped, calls, choices, ambiguous } = set;
+  const report = { tags, handed: inputs.length, confirmed, accepted, skipped, calls,
+    candidates: choices.length, addresses: new Set(choices.map(c => c.target)).size };
+  if (!tags || page.sealed || page.url !== doc.url || page.body !== doc.deliveries.get(doc.url) ||
+      !doc.requests.get(doc.url)?.received) report.stop = 'document';
+  else if (tags !== inputs.length || confirmed !== tags || !counts.preloadReceived ||
+      inputs.some(url => !original(doc.requests.get(url)))) report.stop = 'startup';
+  else if (ambiguous || skipped !== 1 || accepted !== tags - 1) report.stop = 'ownership';
+  else if (calls > 32 || !choices.length || choices.length > 12) report.stop = 'bounds';
+  else report.stop = positionGroups(choices).rule;
+  return report;
+}
+
+function compare({ doc, page, observer, target, request, set, loader }, inventory) {
+  if (inventory.stop) return { stage: inventory.stop };
+  if (!request.before || !request.stack || observer.explain(target) !== 'externalScript' ||
+      diagnoseScriptSource(page, page, target) !== 'missing') return { stage: 'source' };
+  // Only the independently checked loader may lack a module registration.
+  if (request.stack.frames[0]?.url !== loader) return { stage: 'loader' };
+  const choices = set.choices.filter(choice => choice.target === target);
+  const evidence = { url: doc.url, target, ...request.stack };
+  const stages = choices.map(choice => requestMapping(evidence, choice, true).stage);
+  const exact = stages.filter(stage => stage === 'mapped').length;
+  return { stage: exact === 1 ? 'mapped' : 'position', stages, exact };
+}
+
+export function watchLoad(t) {
+  let report;
+  function attach(measurement, start, observer, styles, counts, signal) {
+    const { session, current } = observer.native;
+    const stats = {};
+    const parser = boundedInventory(startupWorker({ selective: true }),
+      new URL('../ilts-04/package.json', import.meta.url), stats, 'budget');
+    const predictor = predictions(start, true, parser.entries);
+    const inputs = [], rows = [];
+    let doc, loader, before, observed = 0;
+    measurement.prepare = async (url, bytes, stopped) => {
+      if (!doc || doc !== current() || doc.url !== start || signal !== stopped || rows.length ||
+          !original(doc.requests.get(url))) throw Error('Unverified startup source');
+      await parser.prepare(bytes, signal);
+      if (doc !== current() || rows.length) throw Error('Startup changed');
+    };
+    function delivery(type, url) {
+      if (type === 'Document' && url === start) doc = current();
+      if (type !== 'Script' || signal.aborted || !doc || doc !== current()) return;
+      inputs.push(url);
+      if (!predictor.observe(doc.deliveries.get(url))) loader = url;
+      before = predictor.snapshot();
+    }
+    // Run synchronously at the native request. A later handoff, receipt
+    // or response pause cannot repair this comparison.
+    function inspect(event) {
+      if (event.type !== 'Script' || signal.aborted || !doc || current() !== doc) return;
+      const target = event.request.url;
+      const request = doc.requests.get(target);
+      if (!request || request.requestId !== event.requestId || original(request)) return;
+      if (++observed > 6) return;
+      const began = performance.now();
+      const snapshot = { doc, page: styles.trialDocument(), observer, inputs, counts,
+        target, request, set: before, loader };
+      const inventory = before ? inventoryAtRequest(snapshot) : { stop: 'startup' };
+      const result = compare(snapshot, inventory);
+      const us = Math.ceil((performance.now() - began) * 1000);
+      rows.push({ target, request, before, inventory, result, us });
+    }
+    session.on('trial-delivery', delivery);
+    session.on('Network.requestWillBeSent', inspect);
+    signal.addEventListener('abort', () => {
+      session.off('trial-delivery', delivery);
+      session.off('Network.requestWillBeSent', inspect);
+      report = { worker: { ...stats.inventory }, observed };
+      // Never report the checked prefix as the whole group.
+      if (observed > rows.length) report.stop = 'overflow';
+      else if (!doc || current() !== doc) report.stop = 'document';
+      if (report.stop || !rows.length) return;
+      report.common = !!before && rows.every(row => row.before === before);
+      report.checks = rows.map(({ target, request, inventory, result, us }) => ({
+        inventory, ...result, us, held: request.held === true && doc.requests.get(target) === request &&
+          !request.received && !doc.deliveries.has(target),
+      }));
+    }, { once: true });
+  }
+  process.once('trial-load', attach);
+  t.after(() => process.off('trial-load', attach));
+  return () => {
+    const value = report;
+    report = undefined;
+    return value;
+  };
+}
