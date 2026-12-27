@@ -68,6 +68,16 @@ The [worker checks](../../../references/evaluation/guest-worker.test.mjs) compar
 
 **Review correction.** After the initial series and a second successful group run, a review identified that the host trusted the parser to enforce the contents of three arrays. A deliberately substituted test worker supplied the right job and digest with an invalid key, excess keys, duplicate keys, a position outside the file or an invalid mapping. All five initially escaped the host checks. The regular parser already enforced its own bounds. With independent host validation inside the deadlines, all five substitutions now fail. A follow-up check reproduced an out-of-range call that still fit within the UTF-8 byte count when the source included an accented character. The host now checks positions against the decoded string in UTF-16 code units, matching Babel. Separate tests exercise a bad path and an unknown owner. The comparison also uses a shared refusal check and selects worker lifetime separately from the visit strategy.
 
+**Repeat measurements.** Each row below is another complete 35-guest series. All five per-file controls expired in each series. All five reuse guests passed in each. The three unchanged replays succeeded and all 18 altered replays stopped in every series. The timing ranges overlap other browser work. Differences across series do not isolate the cost of any individual change.
+
+| Series | Reuse range (ms) | Median (ms) | Unchanged ZIP startup decisions (ms) |
+| --- | ---: | ---: | --- |
+| Combined group suite before review | 70.912–81.752 | 78.640 | 78.114, 118.107, 109.403 |
+| Host validation before the Unicode correction | 91.673–104.125 | 98.076 | 100.823, 77.224, 93.844 |
+| Final worker | 72.452–77.156 | 74.410 | 78.215, 113.491, 81.452 |
+
+All 225 checks passed across the 14 guest comparisons and controls, 27 dedicated parser checks and 184 regressions. The regressions covered the earlier group and single-file deliveries, startup synchronization, native receipts, inventory and load observations.
+
 Use Node 24, the installed Playwright packages and the [local container prerequisites](isolated-browser.md#reproduce). Run the browser suites sequentially. Omitting the name filter includes the [earlier group tests](sync-group.md#verification).
 
 ```sh
