@@ -48,7 +48,7 @@ export function watchSynchronized(t) {
   return watchLoad(t, synchronize);
 }
 
-export function synchronize(measurement, signal, evaluate, verified) {
+export function synchronize(measurement, signal, evaluate, verified, enqueue) {
   const windowMs = 250;
   const sources = new Map();
   const report = {};
@@ -129,7 +129,16 @@ export function synchronize(measurement, signal, evaluate, verified) {
     Object.assign(report, { inventory, ...result });
     end(result.stage === 'mapped' ? 'verified' : result.stage);
   }
-  const additional = () => end('newRequest');
+  // #323. Only a fully mapped initial sample can accept predicted
+  // siblings. Extend the exact request count one checked event at a
+  // time. Never restart the clock or admit another startup buffer.
+  function additional(event) {
+    if (!report.queued || binding || first.doc.requests.size !== first.size + 1 ||
+        !enqueue(event)) return end('newRequest');
+    first.size++;
+    report.queued++;
+    current();
+  }
   const failed = () => end('failed');
   function finish() {
     clearTimeout(timer);
@@ -146,7 +155,7 @@ export function synchronize(measurement, signal, evaluate, verified) {
   }
   return {
     begin(snapshot, initial, start) {
-      if (first) return additional();
+      if (first) return end('newRequest');
       // Preserve the screened sample even if the observer loses its
       // document before shutdown. No native hold is inferred here.
       report.initial = initial;
@@ -169,8 +178,9 @@ export function synchronize(measurement, signal, evaluate, verified) {
       if (inventory.stop && inventory.stop !== 'startup') return end(inventory.stop);
       if (!request.stack || !request.before || !set?.choices.some(choice => choice.target === target) ||
           observer.explain(target) !== 'externalScript') return end('source');
-      // Only originally admitted scripts may finish. A new request,
-      // even for a previously declared address, invalidates the sample.
+      // No group can form later if startup was incomplete at the cutoff.
+      if (enqueue && report.outstanding === 0 && initial.stage === 'mapped' &&
+          initial.exact === 1 && inventory.confirmed === sources.size) report.queued = 1;
       const { session } = observer.native;
       session.on('Network.requestWillBeSent', additional);
       session.on('Network.loadingFailed', failed);

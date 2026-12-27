@@ -96,6 +96,15 @@ function threePending(t, net, shutdownDelay) {
     for (const path of batch) queued.get(path)();
     queued.clear();
   }
+  observeThreads(t, net, shutdownDelay, () => { receipts++; release(); });
+  return (path, send) => {
+    if (!batch.includes(path)) return send();
+    queued.set(path, send);
+    release();
+  };
+}
+
+function observeThreads(t, net, shutdownDelay, received) {
   const threads = { starts: 0, exits: 0 };
   function observe(worker) {
     threads.starts++;
@@ -111,36 +120,36 @@ function threePending(t, net, shutdownDelay) {
   }
   function attach(session, counts) {
     counts.threads = threads;
-    session.on('Network.responseReceived', event => {
-      if (event.type === 'Script') { receipts++; release(); }
+    if (received) session.on('Network.responseReceived', event => {
+      if (event.type === 'Script') received();
     });
     net.onLookup = () => {
-      if (counts.traffic.requests.length) counts.atLookup ??= { ...threads };
+      const flow = counts.traffic;
+      if (!flow.requests.length) return;
+      counts.atLookup ??= { ...threads };
+      flow.holdsAtLookup ??= flow.pauses.length;
+      if (counts.sync?.outcome !== 'verified') flow.premature = true;
     };
   }
   process.on('worker', observe);
   process.once('trial-assets', attach);
   t.after(() => process.off('worker', observe));
   t.after(() => process.off('trial-assets', attach));
-  return (path, send) => {
-    if (!batch.includes(path)) return send();
-    queued.set(path, send);
-    release();
-  };
 }
 
 function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold, missingReceipt,
-  immediate, settled, beforeHold, denseStartup, shutdownDelay }) {
+  immediate, settled, beforeHold, denseStartup, shutdownDelay, reuse, reverseHolds, natural }) {
   const first = width === widths.reverse ? n - 1 : 0;
   const count = width === widths.missing ? n - 1 : width === widths.late ? 1 : n;
   if (!settled && !denseStartup) overlapWorker(t, net, 6, delay, paths[first], beforeHold);
+  if (settled && reuse) observeThreads(t, net, shutdownDelay);
   const startup = denseStartup ? threePending(t, net, shutdownDelay) : net.schedule ?? ((_, send) => send());
   const lookup = dns.lookup.bind(dns);
   // Only the synthetic server waits for the other requests. The guard
   // has no target count, minimum delay or additional time allowance.
   const gate = Promise.withResolvers();
   let hold = false, waiting = false;
-  t.mock.method(dns, 'lookup', async (...args) => {
+  if (!natural) t.mock.method(dns, 'lookup', async (...args) => {
     const answer = await lookup(...args);
     if (hold) {
       hold = false;
@@ -163,7 +172,8 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
     });
     session.once('close', gate.resolve);
     let receipt = false, resume;
-    if (missingHold || missingReceipt || immediate || beforeHold) {
+    if (missingHold || missingReceipt || immediate || beforeHold || reverseHolds) {
+      const held = [];
       // Suppress one notification or defer its real contents until after
       // another handoff. Never synthesize a request, binding or receipt.
       const emit = session.emit.bind(session);
@@ -173,12 +183,21 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
           return true;
         }
         if (missingReceipt && name === 'Network.responseReceived' && index(args[0].response.url) === 1) return true;
+        if (name === 'Fetch.requestPaused' && index(args[0].request.url) === first && missingHold === 'first') return true;
         if (name === 'Fetch.requestPaused' && index(args[0].request.url) === 1) {
-          if (missingHold) return true;
+          if (missingHold === true) return true;
           if (immediate && !flow.sent.length) {
             session.once('trial-delivery', () => queueMicrotask(() => emit(name, ...args)));
             return true;
           }
+        }
+        if (reverseHolds && name === 'Fetch.requestPaused' && index(args[0].request.url) >= 0) {
+          held.push(args);
+          if (held.length === count) {
+            flow.originalPauses = held.map(([event]) => index(event.request.url));
+            for (const original of held.reverse()) emit(name, ...original);
+          }
+          return true;
         }
         return emit(name, ...args);
       });
@@ -196,7 +215,7 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
       flow.reads.push(i);
       if (counts.sync?.outcome !== 'verified') flow.premature = true;
       const reply = () => { flow.replies.push(i); send(); };
-      if (immediate) return reply();
+      if (immediate || natural) return reply();
       queued.push(reply);
       if (queued.length === count) {
         if (reverseReplies) queued.reverse();
@@ -230,11 +249,19 @@ function report(t, label, r) {
     threads: r.threads, atLookup: r.atLookup, worker: r.parserWorker, inventory: r.inventory,
     reason: r.reason ?? r.unassisted?.reason, boundary: r.boundary, stage: r.moduleStage,
     offlineInstall: r.unassisted ? process.env.A11YQUEST_VERIFY_INSTALL === '1' : undefined,
-    rule: r.scriptRule, mapping: r.mappingStage, received: r.idResponses, children: r.firstVisit?.children,
+    nativeStop: r.idStop, rule: r.scriptRule, mapping: r.mappingStage, received: r.idResponses, children: r.firstVisit?.children,
     resolved: r.firstVisit?.resolved, group: r.group, sync: r.sync, flow: r.traffic, ms: r.browserMs ?? r.elapsedMs }));
   assert.equal(r.boundBrowser, true);
   if (r.parserWorker) {
-    assert.deepEqual(r.threads, { starts: 1, exits: 1 });
+    // A changed startup fingerprint can stop the guest before the first
+    // large input starts. Every worker that did start must have exited.
+    const starts = r.threads.starts;
+    if (starts === 0) {
+      assert.equal(r.scriptRule, 'response');
+      assert.equal(r.inventory.parsed, 0);
+      assert.equal(r.atLookup, undefined);
+    } else assert.equal(starts, 1);
+    assert.equal(r.threads.exits, starts);
     assert.deepEqual(r.parserWorker, r.threads);
     if (r.atLookup) assert.deepEqual(r.atLookup, r.threads);
   }
@@ -247,7 +274,7 @@ async function explore(t, n, { early, change, single, ...options } = {}) {
   const { launch, bind, assertClosed } = singleGuest(t, chromium);
   const create = await trialGuest(t, insert => {
     if (single) syncDelivery(insert);
-    else syncGroup(insert, { reuse: options.reuse });
+    else syncGroup(insert, { reuse: options.reuse, queue: options.queue });
     bind(insert);
   });
   const app = create(t), { site, expected } = fixture(n, early, options);
@@ -264,7 +291,7 @@ async function explore(t, n, { early, change, single, ...options } = {}) {
   return { app, launch, result, site, expected, resources, net };
 }
 
-function complete(r, n, expected, replay, { settled, denseStartup, reuse }) {
+function complete(r, n, expected, replay, { settled, denseStartup, reuse, queue, early, natural }) {
   if (replay) assert.equal(r.unassisted.outcome, 'completed');
   else assert.equal(r.status, 'complete');
   assert.equal((r.unassisted ?? r).confirmed.length, 1);
@@ -279,12 +306,18 @@ function complete(r, n, expected, replay, { settled, denseStartup, reuse }) {
   const { traffic } = r;
   const indices = Array.from({ length: n }, (_, i) => i);
   assert.deepEqual(traffic.requests, replay ? indices.toReversed() : indices);
-  if (n > 1) assert.equal(traffic.pending, true);
+  const burst = queue && early;
+  if (burst) {
+    assert.equal(r.sync.queued, n);
+    assert.equal(traffic.holdsAtLookup, n);
+    assert.deepEqual(r.atLookup, { starts: 1, exits: 1 });
+    if (traffic.originalPauses) assert.deepEqual(traffic.pauses, traffic.originalPauses.toReversed());
+  } else if (n > 1) assert.equal(traffic.pending, true);
   for (const list of ['pauses', 'reads', 'sent', 'received', 'parsed']) {
     assert.deepEqual(traffic[list].toSorted(), indices, list);
   }
-  if (settled) assert.equal(traffic.laterHold, true);
-  assert.deepEqual(traffic.replies, replay || settled ? traffic.reads : traffic.reads.toReversed());
+  if (settled && !burst && n > 1) assert.equal(traffic.laterHold, true);
+  assert.deepEqual(traffic.replies, natural || replay || (settled && !burst) ? traffic.reads : traffic.reads.toReversed());
   checkStartup(r, settled, denseStartup ? 3 : undefined);
   if (denseStartup) {
     const starts = reuse ? 1 : 7;
@@ -295,8 +328,9 @@ function complete(r, n, expected, replay, { settled, denseStartup, reuse }) {
 }
 
 async function record(t, n, options = {}) {
-  const { settled = false, beforeHold = false, denseStartup } = options;
-  const { app, launch, result, site, expected, resources, net } = await explore(t, n, { ...options, immediate: settled });
+  const { settled = false, beforeHold = false, denseStartup, reuse } = options;
+  const immediate = settled && !options.early;
+  const { app, launch, result, site, expected, resources, net } = await explore(t, n, { ...options, immediate });
   complete(result, n, resources, false, options);
   assert.equal(result.traffic.receiptBeforeHold, settled || beforeHold);
   assert.deepEqual(net.requests.toSorted(), ['/', ...resources, ...paths.slice(0, n), '/article'].sort());
@@ -308,7 +342,8 @@ async function record(t, n, options = {}) {
   assert.equal(action.shows.name, 'Field guides');
   const saved = await app('approve', { token: result.approve });
   const extract = reviewedZip(t, app, saved);
-  return async (label, { change, width = widths.reverse, delay, reject = false, missingReceipt, shutdownDelay } = {}) => {
+  return async (label, { change, width = widths.reverse, delay, reject = false, missingReceipt,
+    shutdownDelay, reverseHolds, missingHold } = {}) => {
     const { cwd, plan } = await extract();
     assert.equal(Object.keys(plan.scripts[0]).length, 36 + n + (n - 1));
     for (const path of [...expected, ...paths.slice(0, n)]) {
@@ -321,8 +356,10 @@ async function record(t, n, options = {}) {
       'const widths = ' + JSON.stringify(widths) + ';',
       'const overlapWorker = ' + overlapWorker + ';',
       'const threePending = ' + threePending + ';',
+      'const observeThreads = ' + observeThreads + ';',
       '(' + schedule + ')(t, state, ' + JSON.stringify(paths) + ', ' + JSON.stringify({
-        n, width, delay, settled, immediate: settled, missingReceipt, beforeHold, denseStartup, shutdownDelay,
+        n, width, delay, settled, immediate, missingReceipt, beforeHold, denseStartup, shutdownDelay,
+        reuse, reverseHolds, missingHold, natural: options.natural,
       }) + ');',
     ]);
     const replay = await checkReplay(cwd, reject, r => report(t, label, r));
@@ -446,13 +483,16 @@ async function membership(replay, deadline) {
   assert.equal(missing.firstVisit.children, 5);
   const extra = await deny('seventh', widths.extra);
   assert.equal(extra.group.stop, 'limit');
-  assert(!extra.traffic.reads.includes(6));
+  if (extra.sync.queued) withheld(extra);
+  else assert(!extra.traffic.reads.includes(6));
   const changed = await deny('different position', widths.position);
   assert.equal(changed.scriptRule, 'position');
-  assert(!changed.traffic.reads.includes(1));
+  if (changed.sync.queued) withheld(changed);
+  else assert(!changed.traffic.reads.includes(1));
   const computed = await deny('unresolved call', widths.computed);
   assert.equal(computed.mappingStage, 'position');
-  assert(!computed.traffic.reads.includes(2));
+  if (computed.sync.queued) withheld(computed);
+  else assert(!computed.traffic.reads.includes(2));
   const late = await deny('after first handoff', widths.late);
   assert.equal(late.group.stop, 'late');
   assert.deepEqual(late.traffic.reads, [0]);
@@ -476,7 +516,13 @@ function refusedStartup(r, outcome) {
   assert.equal(r.sync.outcome, outcome);
   assert.equal(r.approve, undefined);
   assert.deepEqual(r.confirmed, []);
+  withheld(r);
+}
+
+function withheld(r) {
   assert.equal(r.atLookup, undefined);
+  assert.deepEqual(r.traffic.sent, []);
+  assert.deepEqual(r.traffic.parsed, []);
   assert.deepEqual(r.traffic.reads, []);
 }
 
@@ -516,5 +562,134 @@ for (const [label, options, outcome] of [
   test('guest worker refuses ' + label, async t => {
     const { result: r } = await explore(t, 6, { ...dense, ...options });
     refusedStartup(r, outcome);
+  });
+}
+
+// #323. Issue the predicted calls in the same task, with all startup
+// receipts present. The first run and replay use unmodified native holds.
+const burst = { queue: true, reuse: true, early: true, settled: true };
+for (let n = 1; n <= 6; n++) {
+  test('early group ' + n + ' files and reversed ZIP', async t => {
+    const replay = await record(t, n, burst);
+    await replay('early reversed ' + n);
+  });
+}
+
+test('early group checks each ZIP fingerprint and rejects wrong membership, call or outcome', async t => {
+  const replay = await record(t, 6, burst);
+  await replay('reversed holds', { reverseHolds: true });
+  await fingerprints(replay);
+  await membership(replay, { shutdownDelay: 300 });
+});
+
+test('early group blocks every lookup if a hold is missing and requires every receipt', async t => {
+  const replay = await record(t, 6, burst);
+  for (const missingHold of [true, 'first']) {
+    const missing = await replay('missing hold ' + missingHold, { reject: true, missingHold });
+    assert.equal(missing.sync.queued, 6);
+    // The individual browser hold and the group have independent clocks.
+    if (missing.sync.outcome === 'cancelled') assert.equal(missing.idStop, 'timeout');
+    else assert.equal(missing.sync.outcome, 'expired');
+    assert.equal(missing.traffic.pauses.length, 5);
+    withheld(missing);
+  }
+  const lost = await replay('missing receipt', { reject: true, missingReceipt: true });
+  assert.equal(lost.group.stop, 'incomplete');
+  assert.equal(lost.traffic.received.length, 5);
+  assert(!lost.handoffs.includes(key('/article')));
+});
+
+test('early group requires reviewed addresses even below the cap', async t => {
+  const replay = await record(t, 2, burst);
+  const extra = await replay('unreviewed third', { reject: true, width: widths.extra });
+  assert.equal(extra.scriptRule, 'address');
+  withheld(extra);
+});
+
+test('early group requires registration before each delivery', async t => {
+  const { result: r } = await explore(t, 2, { ...burst, change: site => {
+    site.scripts[paths[1]].body = registration('73,()=>{}');
+  } });
+  assert.equal(r.status, 'interrupted');
+  assert.equal(r.approve, undefined);
+  assert.deepEqual(r.confirmed, []);
+  assert.equal(r.moduleStage, 'registration');
+  assert(!r.traffic.sent.includes(1));
+  assert(!r.traffic.parsed.includes(1));
+});
+
+for (const [label, options, outstanding] of [
+  ['disabled', { ...burst, queue: false }, 0],
+  ['three missing startup receipts', { ...dense, early: true, queue: true }, 3],
+]) {
+  test('early group refuses second request with ' + label, async t => {
+    const { result: r } = await explore(t, 2, options);
+    refusedStartup(r, 'newRequest');
+    assert.equal(r.sync.outstanding, outstanding);
+    assert.equal(r.sync.queued, undefined);
+  });
+}
+
+test('early group with immediate server replies and unmodified browser notifications', async t => {
+  const replay = await record(t, 6, { ...burst, natural: true });
+  await replay('ungated reversed six');
+});
+
+// Reorder three genuine notifications so the browser holds the second
+// script while a third request is still unobserved. Do not invent a hold.
+test('early group closes at the first hold even when a sibling pauses first', async t => {
+  function deferThird(session) {
+    const emit = session.emit.bind(session);
+    let third;
+    const pauses = new Map();
+    t.mock.method(session, 'emit', (name, ...args) => {
+      if (!['Network.requestWillBeSent', 'Fetch.requestPaused'].includes(name)) return emit(name, ...args);
+      const i = paths.indexOf(new URL(args[0].request.url).pathname);
+      if (i < 0) return emit(name, ...args);
+      if (name === 'Network.requestWillBeSent') {
+        if (i !== 2) return emit(name, ...args);
+        third = args;
+      } else pauses.set(i, args);
+      if (third && pauses.size === 3) {
+        emit('Fetch.requestPaused', ...pauses.get(1));
+        emit('Network.requestWillBeSent', ...third);
+      }
+      return true;
+    });
+  }
+  process.once('trial-assets', deferThird);
+  t.after(() => process.off('trial-assets', deferThird));
+  const { result: r } = await explore(t, 3, burst);
+  refusedStartup(r, 'newRequest');
+  assert.equal(r.sync.queued, 2);
+  assert.deepEqual(r.traffic.pauses, [1]);
+  assert.deepEqual(r.traffic.requests, [0, 1, 2]);
+});
+
+for (const [label, notification, fault] of [
+  ['another frame', 'Network.requestWillBeSent', event => { event.frameId += '-changed'; }],
+  ['another document', 'Network.requestWillBeSent', event => { event.loaderId += '-changed'; }],
+  ['unrelated traffic', 'Network.requestWillBeSent', event => { event.type = 'Fetch'; }],
+  ['missing caller', 'Network.requestWillBeSent', event => { delete event.initiator.stack; }],
+  ['wrong native identity', 'Fetch.requestPaused', event => { event.networkId += '-changed'; }],
+]) {
+  test('early group refuses ' + label + ' before lookup', async t => {
+    function disturb(session) {
+      session.prependListener(notification, event => {
+        if (new URL(event.request.url).pathname === paths[1]) fault(event);
+      });
+    }
+    process.once('trial-assets', disturb);
+    t.after(() => process.off('trial-assets', disturb));
+    const { result: r } = await explore(t, 2, burst);
+    assert.equal(r.status, 'interrupted');
+    assert.equal(r.approve, undefined);
+    assert.deepEqual(r.confirmed, []);
+    assert.equal(r.sync.initial.inventory.confirmed, 35);
+    if (notification === 'Fetch.requestPaused') {
+      assert.equal(r.sync.queued, 2);
+      assert.equal(r.idStop, 'observer');
+    } else assert.equal(r.sync.queued, 1);
+    withheld(r);
   });
 }
