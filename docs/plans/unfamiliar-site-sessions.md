@@ -396,3 +396,11 @@ For [#295](https://github.com/coryj627/a11yquest/issues/295), the full preview r
 The [post-shutdown comparison](specs/budget-observation.md) had sufficient aggregate space for all seven larger files. Node reported a memory failure on the first input. The smaller sources explained the one observed call position. This visit cannot resolve the [earlier visit’s](#post-shutdown-position-checks) worker cause or recheck its five duplicate pairs.
 
 **Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Selective parsing after shutdown
+
+For [#299](https://github.com/coryj627/a11yquest/issues/299), the complete preview retained all five instructions and the single-action preview matched the first header action. The disconnected guest stopped during setup with six pending script requests. All 39 startup responses were confirmed. Only the first pending request had a verified browser hold at that cutoff.
+
+The [post-shutdown comparison](specs/lean-observation.md) parsed all seven larger files in 586 ms of worker time. The complete inventory accounted for 34 registrations and the separate loader. Each request matched one exact call position. Five route bindings remained unconfirmed.
+
+**Zero dynamic reads and zero verified actions.** No retry, further navigation, approval, save, ZIP, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.

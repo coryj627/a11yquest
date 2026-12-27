@@ -4,7 +4,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { start, transport } from '../playwright/document-transport.mjs';
 import { pairedTrial } from './first-visit.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { brief, child, file, path, preloadBuild, registration, row, second, startup } from './module-fixture.mjs';
+import { brief, child, denseRegistration, file, path, preloadBuild, registration, row, second, startup } from './module-fixture.mjs';
 import { describeRequest, requestMapping } from './module-mappings.mjs';
 import { stopBeforeDynamic, watchPositions, watchSix } from './pending-pair.mjs';
 
@@ -439,18 +439,20 @@ test('expanded observation keeps extra candidates even when the six positions ma
   assert(positions.checks.every(row => row.exact === 1));
 });
 
-test('expanded observation discards the larger results one byte over its budget', async t => {
-  const { site, declared } = largerInputs('42,t=>{t.A(58)}', 180000, 230721);
-  const { positions } = await observe(t, site, 'budget', declared);
-  assert.equal(positions.bytes, 1310721);
-  assert.equal(positions.inventory.stop, 'total');
-  assert.equal(positions.inventory.detail, 'bytes');
-  assert.equal(positions.inventory.at, 7);
-  assert.equal(positions.inventory.parsed, 6);
-  assert.equal(positions.basis, 'original');
-  assert.equal(positions.complete, false);
-  assert.equal(positions.candidates, 12);
-});
+for (const mode of ['budget', 'selective']) {
+  test(mode + ' observation discards the larger results one byte over its budget', async t => {
+    const { site, declared } = largerInputs('42,t=>{t.A(58)}', 180000, 230721);
+    const { positions } = await observe(t, site, mode, declared);
+    assert.equal(positions.bytes, 1310721);
+    assert.equal(positions.inventory.stop, 'total');
+    assert.equal(positions.inventory.detail, 'bytes');
+    assert.equal(positions.inventory.at, 7);
+    assert.equal(positions.inventory.parsed, 6);
+    assert.equal(positions.basis, 'original');
+    assert.equal(positions.complete, false);
+    assert.equal(positions.candidates, 12);
+  });
+}
 
 // Match the single-request cutoff deterministically with an unsupported
 // registration. Do not depend on a particular V8 allocation outcome.
@@ -470,4 +472,39 @@ test('expanded observation keeps a single pending call separate from a first-fil
   assert.equal(positions.complete, false);
   assert.equal(positions.basis, 'original');
   assert.deepEqual(positions.checks, [{ candidates: 1, stages: ['mapped'], exact: 1 }]);
+});
+
+// #299. Reuse the paired guest. Only the host reading the frozen snapshot
+// after shutdown can select the lean worker and the larger aggregate budget.
+test('selective observation keeps late calls at the exact budget without upgrading holds', async t => {
+  const { site, declared } = largerInputs('42,()=>{}', 180000, 230720);
+  const source = denseRegistration(4000).replace(']);', ',6000,t=>t.A(10+42)]);');
+  assert(source.indexOf('t.A(') > 65536);
+  site.scripts[declared.at(-1)] = file(source.padEnd(230720));
+  const { inventory, positions, held } = await observe(t, site, 'selective', declared);
+  assert.equal(held, 1);
+  assert.equal(inventory.complete, false);
+  assert.equal(inventory.calls, 12);
+  assert.equal(positions.bytes, 1310720);
+  assert.equal(positions.inventory.parsed, 7);
+  assert.equal(positions.basis, 'extended');
+  assert.equal(positions.complete, true);
+  assert.equal(positions.calls, 13);
+  assert.equal(positions.candidates, 12);
+  assert.equal(positions.rule, undefined);
+  assert.equal(positions.checks.length, 6);
+  assert(positions.checks.every(row => row.exact === 1));
+});
+
+test('selective observation rejects a late conflicting owner despite six matching positions', async t => {
+  const { site, declared } = largerInputs('42,()=>{}');
+  const source = denseRegistration(4000).replace('4999,t=>', '42,t=>');
+  assert(source.indexOf('42,t=>{const value=3999;') > 65536);
+  site.scripts[declared.at(-1)] = file(source);
+  const { positions } = await observe(t, site, 'selective', declared);
+  assert.equal(positions.inventory.parsed, 7);
+  assert.equal(positions.complete, false);
+  assert.equal(positions.rule, 'ownership');
+  assert.equal(positions.checks.length, 6);
+  assert(positions.checks.every(row => row.exact === 1));
 });

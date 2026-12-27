@@ -205,7 +205,11 @@ async function comparePositions(start, inputs, pending, report, original, mode) 
   const result = { bytes: large.reduce((sum, s) => sum + s.bytes.length, 0),
     largest: Math.max(0, ...large.map(s => s.bytes.length)),
     overLimit: large.filter(s => s.bytes.length > 256 * 1024).length };
-  const parser = boundedInventory(startupWorker(), new URL('../ilts-04/package.json', import.meta.url), result, mode);
+  // #299. Select the same worker and budget as the isolated trial only
+  // here, after shutdown. Earlier comparisons keep their original worker.
+  const selective = mode === 'selective';
+  const parser = boundedInventory(startupWorker({ selective }), new URL('../ilts-04/package.json', import.meta.url),
+    result, selective ? 'budget' : mode);
   const signal = AbortSignal.timeout(3000);
   let set = original;
   try {
