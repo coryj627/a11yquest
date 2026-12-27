@@ -6,14 +6,16 @@ import { comparisonSource } from './load-observation.mjs';
 import { synchronize } from './startup-sync.mjs';
 import { deliveryGuards, installMeasurement } from './sync-delivery.mjs';
 
-export function syncGroup(insert) {
-  selectiveTrial(insert);
+export function syncGroup(insert, { reuse = false } = {}) {
+  selectiveTrial(insert, reuse);
   deliveryGuards(insert);
   insert('interactive', 'export async function protectInteractive', [
     'function startupEvaluator(requestMapping) {', comparisonSource(), 'return evaluate;', '}',
     synchronize, overlappingScripts,
   ].join('\n'));
   installMeasurement(insert, overlappingScripts);
+  if (reuse) insert('interactive', "  await context.route('**/*', async route => {",
+    "  page.once('close', trial.cancelInventory);");
   // The original predictor consumes each startup buffer once. Compare
   // the initial and completed inventories without running a second worker.
   insert('interactive', '    request(url, observer) {', [
@@ -125,6 +127,10 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
     const entry = members.get(url);
     if (!entry || entry.bound) return refuse('binding');
     if (url === first.target) {
+      // Admission has frozen. Drain only the existing queue and await
+      // worker exit under the original running timer and traffic guard.
+      if (trial.finishInventory) await trial.finishInventory();
+      signal.throwIfAborted();
       measurement.held(url, selected);
       await ready.promise;
     }

@@ -48,6 +48,6 @@ For this comparison, use the [group fixture](../../../references/evaluation/sync
 
 A separate profiling check assumed every admitted input would start a worker. The third guest expired after six starts and exposed that incorrect assumption. Three further profiles counted actual starts separately from admissions. The final worker started 146.9–170.3 ms after the request. In two runs it returned a result after 236.2 and 243.2 ms, yet the guest still lacked a required receipt at expiry. In the third it never returned a result before cancellation. All six profiling visits stopped without a dynamic read. These timings are separate from the nine comparisons and the public visit.
 
-## Next decision
+## Follow-up
 
-Evaluate whether a single bounded parser worker per fresh guest can reduce repeated setup work while processing startup files serially. Keep each file's inventory independent, cancel and discard the worker on failure, retain all current limits and repeat the fresh ZIP and changed-input controls. The synthetic results show that workload can affect this deadline. They do not establish how much time worker reuse would save or whether it would resolve the public stop. Any new public attempt needs a separate decision.
+The [isolated worker comparison](guest-worker.md) subsequently verified startup in five of five dense cases using one worker per guest. Its three unchanged ZIP runs completed. That result does not establish whether worker reuse would resolve the public stop. Any new public attempt needs a separate decision.

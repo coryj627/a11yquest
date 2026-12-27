@@ -96,9 +96,9 @@ export function preloadBuild(target = '/start.js') {
 
 // #293. Synthetic allocations reproduce the aggregate counts only.
 export const workerSizes = [145000, 145000, 145000, 145000, 133136, 228714, 182968];
-export function denseRegistration(count) {
+export function denseRegistration(count, offset = 1000) {
   return registration(Array.from({ length: count }, (_, k) =>
-    (k + 1000) + ',t=>{const value=' + k + ';return [value,value+1]}').join(','));
+    (k + offset) + ',t=>{const value=' + k + ';return [value,value+1]}').join(','));
 }
 
 export function duplicateFixture(unusedId = 74) {

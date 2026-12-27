@@ -10,7 +10,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     if (!ok && rule && !counts.boundary) counts.preloadStop = rule;
     requireScope(ok, 'unverified', 'script');
   };
-  const positions = mode === 'positions' || mode === 'budget' || mode === 'selective';
+  const positions = mode === 'positions' || mode === 'budget' || mode === 'selective' || mode === 'guest';
   const bounded = mode === 'inventory' || positions;
   const shared = mode === 'shared' || bounded;
   const group = mode === 'concurrent' || shared;
@@ -75,6 +75,8 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
     return true;
   };
   return {
+    finishInventory: inventory?.finish,
+    cancelInventory: inventory?.cancel,
     async prepare(url, bytes, signal) {
       const doc = native.current();
       check(inventory && doc?.url === start && !proofs.size &&
@@ -292,8 +294,8 @@ export function budgetTrial(insert) {
 }
 
 // #297. Only change scope discovery in the isolated large-file worker.
-export function selectiveTrial(insert) {
-  installPositions(insert, 'selective');
+export function selectiveTrial(insert, reuse = false) {
+  installPositions(insert, reuse === true ? 'guest' : 'selective');
 }
 
 function installPositions(insert, mode) {
