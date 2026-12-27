@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { nativeResponses } from './native-responses.mjs';
+import { assertHoldReport, observeHolds } from './hold-timing.mjs';
 
-async function observer(stylesheets = false) {
+async function observer(stylesheets = false, atCutoff) {
   const session = new EventEmitter();
   const controller = new AbortController();
   const sent = [], counts = {};
@@ -17,7 +18,7 @@ async function observer(stylesheets = false) {
     assert.equal(method, 'Fetch.fulfillRequest');
     sent.push([params.requestId, Buffer.from(params.body, 'base64').toString()]);
   };
-  const ids = await nativeResponses({ session, current: () => doc, stylesheets }, counts,
+  const ids = await nativeResponses({ session, current: () => doc, stylesheets, atCutoff }, counts,
     controller.signal, () => controller.abort());
   function intercept(url, id, type = 'Script') {
     let fields;
@@ -191,4 +192,158 @@ test('missing final evidence or a visible marker prevents confirmation after del
     assert.equal(f.sent.length, 1);
     assert.equal(f.counts.idStop, leaked ? 'response' : 'incomplete');
   }
+});
+
+// #301. Use the actual inert route markers and identity checks. The
+// original observer must stay aborted even when every late marker matches.
+async function stopped(t, { held = 1, size = 3, before = 0, targets } = {}) {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const context = new EventEmitter(), signal = new AbortController();
+  const names = Array.from({ length: size }, (_, i) => 'asset' + i);
+  let result;
+  const f = await observer(true, state => {
+    result = observeHolds(state, targets ?? names, context, signal.signal);
+  });
+  const routes = names.map((name, i) => f.intercept(name, String(i)));
+  for (const r of routes.slice(0, held)) {
+    r.pause();
+    await r.submission;
+  }
+  const refused = routes.slice(held).map(r => assert.rejects(r.submission));
+  now = before;
+  f.controller.abort();
+  assert(result);
+  await Promise.all(refused);
+  return {
+    ...f, routes, context, signal, advance(ms) { now += ms; },
+    async finish(reason) {
+      const report = await result;
+      assert.equal(report.outcome, reason);
+      assertHoldReport(report);
+      assert.equal(context.listenerCount('request'), 0);
+      assert.equal(f.session.listenerCount('Fetch.requestPaused'), 1);
+      assert.equal(f.counts.idPauses ?? 0, held);
+      assert.throws(() => f.ids.confirm());
+      assert.deepEqual(f.sent, []);
+      return report;
+    },
+  };
+}
+
+test('the timing report accepts only anonymous flags, times and fixed outcomes', () => {
+  const report = { outcome: 'complete', cutoff: [true, false], lateUs: [null, 30] };
+  assertHoldReport(report);
+  const marker = globalThis.crypto.randomUUID();
+  for (const unexpected of [
+    { marker }, { outcome: marker }, { cutoff: [marker, false] }, { lateUs: [null, marker] },
+    { lateUs: [null, 10001] }, { lateUs: [null, null] }, { lateUs: [null] },
+  ]) assert.throws(() => assertHoldReport({ ...report, ...unexpected }));
+});
+
+test('an expired marker cannot count as held before its promise resumes', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const cutoff = t.mock.fn();
+  const f = await observer(true, cutoff);
+  const first = f.intercept('first', 'a');
+  now = 245;
+  const second = f.intercept('second', 'b');
+  now = 251;
+  first.pause();
+  f.controller.abort();
+  now++;
+  second.pause();
+  await Promise.all([assert.rejects(first.submission), assert.rejects(second.submission)]);
+  assert.equal(f.counts.idPauses, undefined);
+  assert.equal(f.counts.idStop, 'timeout');
+  assert.equal(cutoff.mock.callCount(), 0);
+  assert.deepEqual(f.sent, []);
+});
+
+test('the observer is cancelled before the diagnostic can see another marker', async () => {
+  let route;
+  const f = await observer(true, () => route.pause());
+  route = f.intercept('first', '1');
+  f.controller.abort();
+  await assert.rejects(route.submission);
+  assert.equal(f.counts.idPauses, undefined);
+  assert.deepEqual(f.sent, []);
+});
+
+test('late bindings can be measured out of order without resuming the guest', async t => {
+  const trial = await stopped(t);
+  trial.advance(2);
+  trial.routes[2].pause();
+  trial.advance(1);
+  trial.routes[1].pause();
+  const report = await trial.finish('complete');
+  assert.deepEqual(report.cutoff, [true, false, false]);
+  assert.deepEqual(report.lateUs, [null, 3000, 2000]);
+  const deliver = await trial.routes[0].submission;
+  trial.routes[0].authorize();
+  await assert.rejects(deliver(trial.routes[0].response));
+  assert.deepEqual(trial.sent, []);
+});
+
+test('one deadline covers all pending bindings and cannot renew an older hold', async t => {
+  for (const [name, before, elapsed] of [['window', 0, 10], ['original', 248, 2]]) {
+    await t.test(name, async t => {
+      const trial = await stopped(t, { before });
+      trial.advance(elapsed - 1);
+      trial.routes[1].pause();
+      trial.advance(1);
+      trial.routes[2].pause();
+      const report = await trial.finish('expired');
+      assert.equal(report.lateUs[2], null);
+    });
+  }
+  await t.test('deadline reached before reporting', async t => {
+    const trial = await stopped(t);
+    trial.routes[1].pause();
+    trial.routes[2].pause();
+    trial.advance(10);
+    await trial.finish('expired');
+  });
+  await t.test('missing', async t => {
+    const trial = await stopped(t);
+    const report = await trial.finish('expired');
+    trial.routes[1].pause();
+    assert.deepEqual(report.lateUs, [null, null, null]);
+  });
+});
+
+test('only the exact pending set qualifies for a timing comparison', async t => {
+  for (const [name, options, outcome] of [
+    ['already bound', { held: 3 }, 'already'],
+    ['too many', { size: 7 }, 'ineligible'],
+    ['partial', { targets: ['asset0', 'asset1'] }, 'ineligible'],
+    ['duplicate', { targets: ['asset0', 'asset1', 'asset1'] }, 'ineligible'],
+  ]) await t.test(name, async t => (await stopped(t, options)).finish(outcome));
+});
+
+test('late markers require the same unique native identities and an unchanged guest', async t => {
+  for (const [fault, mutate, reason = 'conflict'] of [
+    ['wrong ID', f => f.routes[1].pause({ networkId: 'other' })],
+    ['wrong frame', f => f.routes[1].pause({ frameId: 'other' })],
+    ['missing marker', f => f.routes[1].pause({ responseHeaders: [] })],
+    ['unrelated delivery', f => f.session.emit('Network.responseReceived', { requestId: '2' })],
+    ['wrong marker', f => f.routes[1].pause({ responseHeaders: f.routes[2].event.responseHeaders })],
+    ['duplicate header', f => f.routes[1].pause({ responseHeaders: f.routes[1].event.responseHeaders.concat(f.routes[1].event.responseHeaders) })],
+    ['different status', f => f.routes[1].pause({ responseStatusCode: 200 })],
+    ['reused pause', f => f.routes[1].pause({ requestId: f.routes[0].event.requestId })],
+    ['repeated late pause', f => { f.routes[1].pause(); f.routes[2].pause({ requestId: f.routes[1].event.requestId }); }],
+    ['repeat after last', f => { f.routes[1].pause(); f.routes[2].pause(); f.routes[2].pause(); }],
+    ['replacement', f => { f.replace(); f.routes[1].pause(); }],
+    ['lost document', f => { f.routes[1].pause(); f.routes[2].pause(); f.clear(); }],
+    ['another route', f => f.context.emit('request')],
+    ['new native request', f => f.session.emit('Network.requestWillBeSent')],
+    ['loading failure', f => f.session.emit('Network.loadingFailed', { requestId: '2' })],
+    ['session closed', f => f.session.emit('close'), 'closed'],
+    ['cancelled', f => f.signal.abort(), 'cancelled'],
+  ]) await t.test(fault, async t => {
+    const trial = await stopped(t);
+    mutate(trial);
+    await trial.finish(reason);
+  });
 });

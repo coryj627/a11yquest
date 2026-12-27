@@ -8,7 +8,7 @@
 
 Keep the live one-file limit and the original cutoff. A position match explains which code requested a file. A [native hold](../../../references/evaluation/native-responses.mjs) ties a particular intercepted route to Chromium’s network ID and frame using a unique marker. Five such bindings were unconfirmed. The snapshot cannot tell whether their markers would have arrived later. The earlier [receipt timing study](receipt-timing.md) concerned responses after delivery. These requests were withheld before any host read.
 
-The next useful experiment would measure hold timing in isolation, keeping every dynamic request blocked and the first cutoff intact. This observation provides no evidence about the contents of a dynamic response, whether it is needed, or whether the journey or its ZIP could run.
+The [subsequent isolated timing comparison](hold-timing.md) observed delayed bindings with every dynamic request blocked and the first cutoff intact. It cannot classify this earlier visit. This observation provides no evidence about the contents of a dynamic response, whether it is needed, or whether the journey or its ZIP could run.
 
 ## Scope and acceptance criteria
 
