@@ -20,6 +20,13 @@ export function syncGroup(insert) {
     '    startup() { return { set: before, loader: unclassified[0] }; },',
     '    async request(url, observer, measurement) {',
   ].join('\n'), '');
+  // An admitted worker can finish between request observation and hold.
+  // Only the first request may present its original snapshot here. The
+  // timed comparison must still match it to the entire final prediction.
+  insert('interactive', "        check(preload.doc === doc && preload.request.received && set === before && origin === 'externalScript');", [
+    "        check(preload.doc === doc && preload.request.received && origin === 'externalScript' &&",
+    '          (set === before || measurement.original(url, request, set)));',
+  ].join('\n'), '');
   // Wait after matching the original call, before sealing ownership or
   // populating any response proof. Each sibling takes this same path.
   insert('interactive', '      const [selected] = matches;', [
@@ -44,7 +51,7 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
   const ready = Promise.withResolvers();
   const members = new Map();
   const stats = counts.group = { observed: 0, bound: 0, released: 0 };
-  let first, complete, confirmed = false;
+  let first, verifiedPredictions, confirmed = false;
   const sync = synchronize(measurement, signal, sample, verified);
 
   function refuse(reason) {
@@ -56,18 +63,18 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
     const inputs = [...snapshot.doc.deliveries.keys()].filter(url =>
       snapshot.doc.requests.get(url)?.type === 'Script');
     const { set, loader } = trial.startup();
-    const sample = evaluate({ ...snapshot, set, loader, inputs });
+    const comparison = evaluate({ ...snapshot, set, loader, inputs });
     // Include comparison of the entire prediction set in the 250 ms
     // decision. The last admitted worker cannot add a new eligible call.
     if (set.calls !== snapshot.set.calls || !isDeepStrictEqual(set.choices, snapshot.set.choices)) {
-      return { inventory: sample.inventory, result: { stage: 'inventory' } };
+      return { inventory: comparison.inventory, result: { stage: 'inventory' } };
     }
-    return sample;
+    return comparison;
   }
   function verified(report, held) {
     counts.sync = report;
     if (!held(first.target)) return refuse('identity');
-    complete = trial.startup().set;
+    verifiedPredictions = trial.startup().set;
     ready.resolve();
   }
   function samePage() {
@@ -78,7 +85,7 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
     if (signal.aborted || confirmed) return;
     // While the startup check is outstanding, synchronize rejects ALL
     // additional traffic, including requests for predicted addresses.
-    if (first && !complete) return;
+    if (first && !verifiedPredictions) return;
     const doc = current(), target = event.request.url;
     const request = doc?.requests.get(target);
     if (!first && (event.type !== 'Script' || ['parser', 'preload'].includes(request?.reason))) return;
@@ -86,8 +93,8 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
     if (members.size >= 6) return refuse('limit');
     if (event.type !== 'Script' || !request || request.reason || request.requestId !== event.requestId ||
         !request.before || !request.stack || members.has(target) || doc.url !== start) return refuse('request');
-    if (first && (!samePage() || request.before !== complete ||
-        !complete.choices.some(choice => choice.target === target))) return refuse('prediction');
+    if (first && (!samePage() || request.before !== verifiedPredictions ||
+        !verifiedPredictions.choices.some(choice => choice.target === target))) return refuse('prediction');
     members.set(target, { request, id: request.requestId, stack: request.stack, set: request.before });
     stats.observed++;
     if (first) return;
@@ -106,12 +113,14 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
 
   function matched(url) {
     const entry = members.get(url);
-    if (!entry || entry.sent || !complete || !samePage()) return false;
+    if (!entry || entry.sent || !verifiedPredictions || !samePage()) return false;
     const { doc } = first, { request } = entry;
     return doc.requests.size === first.prior + members.size && doc.requests.get(url) === request &&
       request.requestId === entry.id && request.held && !request.received && !doc.deliveries.has(url) &&
-      request.stack === entry.stack && request.before === entry.set && trial.startup().set === complete;
+      request.stack === entry.stack && request.before === entry.set && trial.startup().set === verifiedPredictions;
   }
+  measurement.original = (url, request, set) => !verifiedPredictions && first?.target === url &&
+    first.request === request && first.set === set && samePage();
   measurement.bind = async (url, selected) => {
     const entry = members.get(url);
     if (!entry || entry.bound) return refuse('binding');
@@ -120,7 +129,7 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
       await ready.promise;
     }
     signal.throwIfAborted();
-    if (!matched(url) || !complete.choices.some(c => isDeepStrictEqual(c, selected))) return refuse('binding');
+    if (!matched(url) || !verifiedPredictions.choices.some(c => isDeepStrictEqual(c, selected))) return refuse('binding');
     entry.bound = true;
     stats.bound++;
   };
@@ -128,13 +137,13 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
   measurement.allowed = (kind, url) => !measurement.frozen ||
     (kind === 'script' ? eligible(url) : confirmed && kind === 'document');
   const { admit, handoff, active } = measurement;
-  measurement.active = () => complete ? !signal.aborted : active();
+  measurement.active = () => verifiedPredictions ? !signal.aborted : active();
   measurement.admit = (url, bytes, doc) => {
-    if (!complete) return admit(url, bytes, doc);
+    if (!verifiedPredictions) return admit(url, bytes, doc);
     if (!eligible(url)) refuse('identity');
   };
   measurement.handoff = (kind, url, bytes) => {
-    if (!complete) return handoff(kind, url, bytes);
+    if (!verifiedPredictions) return handoff(kind, url, bytes);
     if (kind === 'document') return confirmed;
     if (kind !== 'script' || !eligible(url)) return refuse('identity');
     members.get(url).sent = true;
@@ -143,7 +152,7 @@ function overlappingScripts(start, observer, styles, counts, signal, stop, trial
   };
   measurement.confirm = () => {
     if (confirmed) return;
-    if (!complete || members.size !== stats.released ||
+    if (!verifiedPredictions || members.size !== stats.released ||
         [...members.values()].some(entry => !entry.sent || !entry.request.received)) {
       return refuse('incomplete');
     }

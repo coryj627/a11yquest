@@ -2,20 +2,27 @@
 // The server can hold lookups and replies. Only the guest admits requests.
 import assert from 'node:assert/strict';
 import dns from 'node:dns/promises';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { start, transport } from '../playwright/document-transport.mjs';
-import { extract, replayExtraction, replayResult } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
 import { trialGuest } from './guest-trial.mjs';
 import { singleGuest } from './isolated-launch.mjs';
 import { brief, child, file, registration, row, second } from './module-fixture.mjs';
-import { configureReplay, declared, fullInventory, overlapSite, overlapWorker } from './startup-overlap.mjs';
+import {
+  checkReplay, checkStartup, configureReplay, declared, fullInventory, overlapSite, overlapWorker, reviewedZip,
+} from './startup-overlap.mjs';
 import { syncDelivery } from './sync-delivery.mjs';
 import { syncGroup } from './sync-group.mjs';
 
+assert.equal(process.env.A11YQUEST_VERIFY_INSTALL, '1', 'This trial requires offline installation in every extraction.');
+
+// Change only the viewport between replays. All branches remain in the
+// same fingerprinted source during exploration and replay.
+const widths = {
+  reverse: 900, missing: 905, position: 910, computed: 920,
+  redirect: 930, hidden: 940, extra: 950, late: 960,
+};
 const key = path => digest(new URL(path, start).href);
 const paths = [child, ...Array.from({ length: 5 }, (_, i) => '/_next/static/release/chunks/group-' + i + '.js'), second];
 
@@ -34,18 +41,18 @@ function fixture(n, early, settled) {
   }
   const local = paths.slice(1, 6).map((path, i) => (53 + i) + ',' + row(path.slice(7), 74 + i));
   const calls = ['()=>t.A(52)', ...local.map((_, i) =>
-    '()=>innerWidth===910?t.A(' + (53 + i) + '):t.A(' + (53 + i) + ')')];
+    '()=>innerWidth===' + widths.position + '?t.A(' + (53 + i) + '):t.A(' + (53 + i) + ')')];
   // Keep the same twelve static choices across all sizes. The actual
   // executing position must distinguish both branches for each pair.
   site.scripts['/caller.js'] = file(registration([`41,t=>{
     const calls = [${calls}].slice(0,${n});
-    if (innerWidth === 900) calls.reverse();
-    if (innerWidth === 905) calls.pop();
-    if (innerWidth === 920) calls[2] = () => t.A(50 + 4);
-    if (innerWidth === 950) calls.push(() => t.A(58));
+    if (innerWidth === ${widths.reverse}) calls.reverse();
+    if (innerWidth === ${widths.missing}) calls.pop();
+    if (innerWidth === ${widths.computed}) calls[2] = () => t.A(50 + 4);
+    if (innerWidth === ${widths.extra}) calls.push(() => t.A(58));
     if (innerWidth < 100) { t.A(50+2); t.A(50+3); t.A(50+5) }
     const first = calls.shift()();
-    if (innerWidth === 960) { first.then(calls[0]); return }
+    if (innerWidth === ${widths.late}) { first.then(calls[0]); return }
     const next = () => { for (const call of calls) call() };
     ${early ? 'next()' : 'setTimeout(next,350)'}
   }`, ...local].join(',')));
@@ -57,21 +64,21 @@ function fixture(n, early, settled) {
       const a = document.createElement("a");
       a.href = "/article";
       a.textContent = "Field guides";
-      if (innerWidth === 930) a.onclick = e => { e.preventDefault(); location.assign("/other") };
+      if (innerWidth === ${widths.redirect}) a.onclick = e => { e.preventDefault(); location.assign("/other") };
       document.querySelector("nav").appendChild(a);
     }
   `;
   for (const [i, path] of paths.entries()) {
     site.scripts[path] = file(registration((73 + i) + ',()=>reveal(' + (73 + i) + ')'));
   }
-  site.article = '<style>@media(width:940px){h1{display:none}}</style><h1>Field guides</h1>';
+  site.article = '<style>@media(width:' + widths.hidden + 'px){h1{display:none}}</style><h1>Field guides</h1>';
   return { site, expected };
 }
 
-function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold, missingReceipt, immediate, settled }) {
-  const first = width === 900 ? n - 1 : 0;
-  const count = width === 905 ? n - 1 : width === 960 ? 1 : n;
-  if (!settled) overlapWorker(t, net, 6, delay, paths[first]);
+function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold, missingReceipt, immediate, settled, beforeHold }) {
+  const first = width === widths.reverse ? n - 1 : 0;
+  const count = width === widths.missing ? n - 1 : width === widths.late ? 1 : n;
+  if (!settled) overlapWorker(t, net, 6, delay, paths[first], beforeHold);
   const startup = net.schedule ?? ((_, send) => send());
   const lookup = dns.lookup.bind(dns);
   // Only the synthetic server waits for the other requests. The guard
@@ -100,11 +107,16 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
       if (flow.requests.length === count) gate.resolve();
     });
     session.once('close', gate.resolve);
-    if (missingHold || missingReceipt || immediate) {
+    let receipt = false, resume;
+    if (missingHold || missingReceipt || immediate || beforeHold) {
       // Suppress one notification or defer its real contents until after
       // another handoff. Never synthesize a request, binding or receipt.
       const emit = session.emit.bind(session);
       t.mock.method(session, 'emit', (name, ...args) => {
+        if (beforeHold && name === 'Fetch.requestPaused' && index(args[0].request.url) === first && !receipt) {
+          resume = () => emit(name, ...args);
+          return true;
+        }
         if (missingReceipt && name === 'Network.responseReceived' && index(args[0].response.url) === 1) return true;
         if (name === 'Fetch.requestPaused' && index(args[0].request.url) === 1) {
           if (missingHold) return true;
@@ -119,6 +131,7 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
     session.on('Fetch.requestPaused', ({ request }) => {
       const i = index(request.url);
       if (i >= 0) flow.pauses.push(i);
+      if (i === first) flow.receiptBeforeHold = receipt;
       if (i === 1 && flow.sent.length) flow.laterHold = true;
     });
     const queued = [];
@@ -142,6 +155,10 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
       if (counts.moduleStage !== 'registered') flow.unchecked = true;
     });
     session.on('Network.responseReceived', ({ response }) => {
+      if (response.url.endsWith('/later.js')) {
+        receipt = true;
+        if (resume) queueMicrotask(resume);
+      }
       const i = index(response.url);
       if (i >= 0) flow.received.push(i);
     });
@@ -156,6 +173,7 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
 function report(t, label, r) {
   t.diagnostic(JSON.stringify({ label, status: r.status ?? r.unassisted?.outcome,
     reason: r.reason ?? r.unassisted?.reason, boundary: r.boundary, stage: r.moduleStage,
+    offlineInstall: r.unassisted ? process.env.A11YQUEST_VERIFY_INSTALL === '1' : undefined,
     rule: r.scriptRule, mapping: r.mappingStage, received: r.idResponses, children: r.firstVisit?.children,
     resolved: r.firstVisit?.resolved, group: r.group, sync: r.sync, flow: r.traffic, ms: r.browserMs ?? r.elapsedMs }));
   assert.equal(r.boundBrowser, true);
@@ -195,7 +213,7 @@ function complete(r, n, expected, replay, settled) {
   assert.equal(r.firstVisit.resolved ?? 0, n - 1);
   assert.deepEqual(r.group, { observed: n, bound: n, released: n });
   assert.deepEqual(r.handoffs.toSorted(), ['/', ...expected, ...paths.slice(0, n), '/article'].map(key).sort());
-  const { sync, traffic } = r;
+  const { traffic } = r;
   const indices = Array.from({ length: n }, (_, i) => i);
   assert.deepEqual(traffic.requests, replay ? indices.toReversed() : indices);
   if (n > 1) assert.equal(traffic.pending, true);
@@ -204,26 +222,14 @@ function complete(r, n, expected, replay, settled) {
   }
   if (settled) assert.equal(traffic.laterHold, true);
   assert.deepEqual(traffic.replies, replay || settled ? traffic.reads : traffic.reads.toReversed());
-  assert.equal(sync.initial.stage, settled ? 'mapped' : 'startup');
-  assert.equal(sync.initial.inventory.confirmed, settled ? 35 : 34);
-  assert.equal(sync.admitted, 35);
-  assert.equal(sync.outstanding, settled ? 0 : 1);
-  assert.equal(sync.bound, true);
-  assert.equal(sync.inventory.confirmed, 35);
-  assert.equal(sync.inventory.accepted, 34);
-  assert.equal(sync.inventory.candidates, 12);
-  assert.equal(sync.inventory.calls, 16);
-  assert.equal(sync.exact, 1);
-  assert.equal(sync.outcome, 'verified');
-  assert.ok(sync.us > 0 && sync.us <= 250000);
-  assert.equal(r.inventory.parsed, 7);
-  assert.equal(r.inventory.bytes, 1124818);
+  checkStartup(r, settled);
 }
 
-async function record(t, n, settled = false) {
-  const { app, launch, result, site, expected, net } = await explore(t, n, { settled, immediate: settled });
+async function record(t, n, { settled = false, beforeHold = false } = {}) {
+  const { app, launch, result, site, expected, net } = await explore(t, n, { settled, immediate: settled, beforeHold });
   const resources = [...expected, ...Object.keys(site.scripts).filter(path => path.endsWith('.css'))];
   complete(result, n, resources, false, settled);
+  assert.equal(result.traffic.receiptBeforeHold, settled || beforeHold);
   assert.deepEqual(net.requests.toSorted(), ['/', ...resources, ...paths.slice(0, n), '/article'].sort());
   assert.equal(net.lookups.length, 1 + net.requests.length);
   const [action] = result.confirmed;
@@ -232,16 +238,9 @@ async function record(t, n, settled = false) {
   assert.equal(action.url, start + 'article');
   assert.equal(action.shows.name, 'Field guides');
   const saved = await app('approve', { token: result.approve });
-  let archive;
-  return async (label, { change, width = 900, delay, reject = false, missingReceipt } = {}) => {
-    const preview = await app('export', saved);
-    archive ??= preview.sha256;
-    assert.equal(preview.sha256, archive);
-    const { cwd, contents } = await extract(t, app, preview);
-    assert.doesNotMatch(contents.toString(), /part-\d+\.js|group-\d+\.js|A11YQUEST_TEST_SECCOMP/);
-    const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
-    assert.equal(plan.scripts.length, 2);
-    assert.equal(Object.keys(plan.scripts[1]).length, 1);
+  const extract = reviewedZip(t, app, saved);
+  return async (label, { change, width = widths.reverse, delay, reject = false, missingReceipt } = {}) => {
+    const { cwd, plan } = await extract();
     assert.equal(Object.keys(plan.scripts[0]).length, 36 + n + (n - 1));
     for (const path of [...expected, ...paths.slice(0, n)]) {
       assert.match(plan.scripts[0][key(path)], /^inline:[a-f0-9]{64}$/);
@@ -250,25 +249,16 @@ async function record(t, n, settled = false) {
     change?.(copy);
     configureReplay(cwd, copy, launch, width, [
       "import dns from 'node:dns/promises';",
+      'const widths = ' + JSON.stringify(widths) + ';',
       'const overlapWorker = ' + overlapWorker + ';',
       '(' + schedule + ')(t, state, ' + JSON.stringify(paths) + ', ' + JSON.stringify({
-        n, width, delay, settled, immediate: settled, missingReceipt,
+        n, width, delay, settled, immediate: settled, missingReceipt, beforeHold,
       }) + ');',
     ]);
-    const run = replayExtraction(cwd);
-    if (reject) {
-      await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
-      const replay = replayResult(cwd);
-      report(t, label, replay);
-      assert.deepEqual(replay.unassisted.confirmed, []);
-      return replay;
-    }
-    const replay = await run.catch(error => {
-      report(t, label, replayResult(cwd));
-      throw error;
-    });
-    report(t, label, replay);
+    const replay = await checkReplay(cwd, reject, r => report(t, label, r));
+    if (reject) return replay;
     complete(replay, n, resources, true, settled);
+    assert.equal(replay.traffic.receiptBeforeHold, settled || beforeHold);
   };
 }
 
@@ -280,7 +270,7 @@ for (let n = 1; n <= 6; n++) {
 }
 
 test('six overlapping scripts after all startup receipts', async t => {
-  const replay = await record(t, 6, true);
+  const replay = await record(t, 6, { settled: true });
   await replay('reverse after all receipts');
   const lost = await replay('one missing receipt', { reject: true, missingReceipt: true });
   assert.equal(lost.group.stop, 'incomplete');
@@ -289,9 +279,14 @@ test('six overlapping scripts after all startup receipts', async t => {
   assert(!lost.handoffs.includes(key('/article')));
 });
 
+test('last startup receipt between request and first hold', async t => {
+  const replay = await record(t, 6, { beforeHold: true });
+  await replay('reverse after intervening receipt');
+});
+
 test('ZIP rejects a new mapped address below the group cap', async t => {
   const replay = await record(t, 2);
-  const extra = await replay('third address', { reject: true, width: 950 });
+  const extra = await replay('third address', { reject: true, width: widths.extra });
   assert.equal(extra.scriptRule, 'address');
   assert(!extra.traffic.reads.includes(6));
 });
@@ -299,10 +294,14 @@ test('ZIP rejects a new mapped address below the group cap', async t => {
 for (const [label, options, outcome] of [
   ['during the wait', { early: true }, 'newRequest'],
   ['late startup', { delay: 300 }, 'expired'],
-  ['new prediction from last input', { change: s => {
-    s.scripts['/caller.js'].body = s.scripts['/caller.js'].body.replace('t.A(58)', 'undefined');
-    s.scripts['/later.js'].body = registration('60,t=>{t.A(58)}').padEnd(65537);
-  } }, 'inventory'],
+  ...[false, true].map(beforeHold => ['new prediction ' + (beforeHold ? 'before' : 'after') + ' first hold',
+    { beforeHold, change: s => {
+      // Move a mapping to the final startup input. Call count and
+      // original target stay identical. Only the eligible choices change.
+      const table = s.scripts['/table.js'];
+      table.body = table.body.replace(',58,' + row(second.slice(7), 79), '');
+      s.scripts['/later.js'].body = registration('58,' + row(second.slice(7), 79)).padEnd(65537);
+    } }, 'inventory']),
   ['single-file control', { single: true }, 'verified'],
   ['missing sibling hold', { missingHold: true }, 'verified'],
   ['wrong sibling registration', { change: s => {
@@ -318,6 +317,8 @@ for (const [label, options, outcome] of [
     assert(!r.handoffs.includes(key('/article')));
     if (outcome === 'verified') assert.equal(r.traffic.pending, true);
     if (outcome === 'inventory') {
+      assert.equal(r.traffic.receiptBeforeHold, options.beforeHold);
+      assert.equal(r.sync.initial.inventory.calls, r.sync.inventory.calls);
       assert.equal(r.sync.initial.inventory.candidates, 11);
       assert.equal(r.sync.inventory.candidates, 12);
       assert.equal(r.sync.inventory.stop, undefined);
@@ -362,29 +363,29 @@ test('independent fingerprints in six-file ZIP', async t => {
 test('fresh membership, positions, interaction and destination in six-file ZIP', async t => {
   const replay = await record(t, 6);
   const deny = (label, width) => replay(label, { reject: true, width });
-  const missing = await deny('missing', 905);
+  const missing = await deny('missing', widths.missing);
   assert.equal(missing.scriptRule, 'missing');
   assert.equal(missing.firstVisit.children, 5);
-  const extra = await deny('seventh', 950);
+  const extra = await deny('seventh', widths.extra);
   assert.equal(extra.group.stop, 'limit');
   assert(!extra.traffic.reads.includes(6));
-  const changed = await deny('different position', 910);
+  const changed = await deny('different position', widths.position);
   assert.equal(changed.scriptRule, 'position');
   assert(!changed.traffic.reads.includes(1));
-  const computed = await deny('unresolved call', 920);
+  const computed = await deny('unresolved call', widths.computed);
   assert.equal(computed.mappingStage, 'position');
   assert(!computed.traffic.reads.includes(2));
-  const late = await deny('after first handoff', 960);
+  const late = await deny('after first handoff', widths.late);
   assert.equal(late.group.stop, 'late');
   assert.deepEqual(late.traffic.reads, [0]);
   const expired = await replay('late startup', { reject: true, delay: 300 });
   assert.equal(expired.sync.outcome, 'expired');
   assert.deepEqual(expired.traffic.reads, []);
-  const other = await deny('changed click', 930);
+  const other = await deny('changed click', widths.redirect);
   assert.equal(other.boundary, 'navigation');
   assert.equal(other.firstVisit.children, 6);
   assert(!other.handoffs.includes(key('/other')));
-  const hidden = await deny('hidden result', 940);
+  const hidden = await deny('hidden result', widths.hidden);
   assert.equal(hidden.unassisted.reason, 'outcome');
   assert.equal(hidden.firstVisit.children, 6);
   assert(hidden.handoffs.includes(key('/article')));

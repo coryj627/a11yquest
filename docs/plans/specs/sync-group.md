@@ -21,25 +21,26 @@ The guest records membership at the browser request event. It rechecks identity 
 
 ## Results
 
-The [fixture](../../../references/evaluation/startup-overlap.mjs) delayed completion of the last worker until Chromium held the first dynamic request. The first sample retained 34 of 35 startup receipts. All 35 were present at verification. Seven large inputs totaled 1,124,818 bytes. The complete inventory contained 34 registration scripts and one loader, 16 calls, 12 candidates and seven possible addresses. Five addresses each had two possible call positions.
+For the first six rows, the [fixture](../../../references/evaluation/startup-overlap.mjs) delayed completion of the last worker until Chromium held the first dynamic request. The first sample retained 34 of 35 startup receipts. All 35 were present at verification. Seven large inputs totaled 1,124,818 bytes. The complete inventory contained 34 registration scripts and one loader, 16 calls, 12 candidates and seven possible addresses. Five addresses each had two possible call positions.
 
 The synthetic page scheduled the remaining requests after 350 ms. The simulated server kept the first lookup pending until the last request appeared. This reproduced overlap after the startup decision. Only the fixture knew the count or delay. The server reversed the replies in exploration. In replay the browser reversed the requests and the server replied in read order. Only execution of every required module created the header link.
 
-| Files | Startup decision, exploration / ZIP (ms) | Browser time, exploration / ZIP (ms) | Browser receipts, exploration / ZIP |
+| Files | Startup decision, exploration / ZIP (ms) | Browser time, exploration / ZIP (ms) | Receipts, exploration / ZIP |
 | --- | ---: | ---: | ---: |
-| 1 | 89.365 / 88.055 | 1136 / 936 | 38 / 38 |
-| 2 | 90.220 / 92.501 | 1346 / 1249 | 39 / 39 |
-| 3 | 89.169 / 90.885 | 1360 / 1200 | 40 / 40 |
-| 4 | 92.465 / 96.803 | 1344 / 1241 | 41 / 41 |
-| 5 | 88.915 / 88.298 | 1388 / 1199 | 42 / 42 |
-| 6 | 87.577 / 86.727 | 1395 / 1248 | 43 / 43 |
-| 6, startup complete | 7.378 / 16.440 | 1455 / 1326 | 46 / 46 |
+| 1 | 92.712 / 93.334 | 1178 / 973 | 38 / 38 |
+| 2 | 88.920 / 109.988 | 1404 / 1226 | 39 / 39 |
+| 3 | 93.131 / 94.109 | 1414 / 1202 | 40 / 40 |
+| 4 | 91.554 / 91.595 | 1466 / 1253 | 41 / 41 |
+| 5 | 87.433 / 91.975 | 1386 / 1266 | 42 / 42 |
+| 6 | 96.515 / 93.353 | 1401 / 1238 | 43 / 43 |
+| 6, startup complete | 13.800 / 14.820 | 1495 / 1359 | 46 / 46 |
+| 6, receipt before hold | 96.451 / 95.681 | 1385 / 1250 | 43 / 43 |
 
-Each time to decision includes the initial sample and falls within browser time. The first six rows include two documents, 35 startup scripts and the indicated dynamic files. In the final row all 35 startup receipts were already present at the first request, as in the earlier public observation. That fixture added three stylesheets, returned replies immediately and verified that one hold completed after another file's handoff. Each successful six-file run resolved the five pairs independently.
+Each time to decision includes the initial sample and falls within browser time. The first six rows include two documents, 35 startup scripts and the indicated dynamic files. In the seventh row all 35 startup receipts were already present at the first request, as in the earlier public observation. That fixture added three stylesheets, returned replies immediately and verified that one hold completed after another file's handoff. In the final row the 35th receipt arrived between the first request and its hold. Each successful six-file run resolved the five pairs independently.
 
 | Refusal controls | Count | Observed result |
 | --- | ---: | --- |
-| Exploration with additional traffic during startup, expired wait or newly predicted call | 3 | No dynamic read. The last input raised the choice count from 11 to 12, still inside the size limit. |
+| Exploration with additional traffic during startup, expired wait or a new prediction before or after the first hold | 4 | No dynamic read. The final startup input raised the choice count from 11 to 12 with the same 16 calls. |
 | Single-file control during lookup | 1 | Second request stopped the visit before either dynamic read. |
 | Missing native hold or wrong registration on the second file | 2 | No read without a hold. The file claiming the first module's ID was read and withheld. |
 | ZIP with a missing receipt | 1 | Chromium parsed all six files. Five receipts could not confirm setup. No navigation. |
@@ -49,15 +50,19 @@ Each time to decision includes the initial sample and falls within browser time.
 | ZIP with a changed startup input or expired wait | 2 | No dynamic read. |
 | ZIP with a redirected click or hidden heading | 2 | Unexpected destination blocked. The hidden heading left the result unconfirmed. |
 
-All 25 controls left zero confirmed actions. Two unchanged ZIPs succeeded again after their refusal tests.
+All 26 controls left zero confirmed actions. Two unchanged ZIPs succeeded again after their refusal tests.
 
 **Delivery is per file.** When a later response failed its fingerprint, as many as five independently verified scripts had already been handed to Chromium. The changed file stayed withheld and the guest stopped. Earlier execution cannot be undone. Registration and provenance checks do not establish whether arbitrary code is harmless. The experiment measures a browser click. Keyboard and screen reader access, other request schedules and the live application remain unverified.
 
 ## Verification
 
-All 16 [trial tests](../../../references/evaluation/sync-group.trial.mjs) passed. In the combined series 16 explorations and 28 independent extractions used 44 fresh guests. Ten explorations and nine ZIP runs confirmed the action. The series used 54,782 ms of browser work in 89.8 seconds elapsed.
+All 18 [trial tests](../../../references/evaluation/sync-group.trial.mjs) passed. In the combined series 18 explorations and 29 independent extractions used 47 fresh guests. Eleven explorations and ten ZIP runs confirmed the action. The series used 58,594 ms of browser work in 95.0 seconds elapsed.
 
-The two-file pilot, first full range and initial refusal series passed. Two extra checks needed fixture corrections. The first already-complete fixture supplied plain stylesheet headers and stopped on response policy before any dynamic request. Supplying the same inline stylesheet fields as the earlier comparison allowed that case to run. The first changed-inventory control correctly stopped before lookup, but its test also expected a registration failure. The corrected test isolates a new prediction within the existing size bounds and expects no registration attempt. Both targeted checks passed before the combined series. Earlier runs are excluded from the table.
+The two-file pilot, first full range and initial refusal series passed. The first already-complete fixture supplied plain stylesheet headers and stopped on response policy before any dynamic request. Supplying the same inline stylesheet fields as the earlier comparison allowed that case to run. The first changed-inventory control correctly stopped before lookup, but its test also expected a registration failure. Correcting that assertion let the first 44-guest series pass.
+
+Review identified a missing ordering. A separate test reproduced a false refusal when the last worker finished between the first request and its hold. The original group check compared snapshot identities before the timed comparison could verify their contents. Only the first request can now present its original snapshot during that interval. The guest must still match the full set of predictions and verify the same held request within the original deadline. Exploration and fresh replay then passed. Moving one mapping into the last input while holding the call count constant still caused refusal on either side of the hold.
+
+The measurements above exclude those earlier attempts. The trial now refuses to start without the offline install flag. A separate invocation without the flag stopped before launching a guest.
 
 Use Node 24, the installed Playwright packages and the [local container prerequisites](isolated-browser.md#reproduce). Run the [one-file and timing regressions](sync-delivery.md#verification) separately.
 
