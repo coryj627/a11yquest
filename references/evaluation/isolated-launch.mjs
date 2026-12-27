@@ -54,6 +54,19 @@ exec docker --host "$daemon" run --rm --pull=never --init -i --network none --ip
   return { executablePath, chromiumSandbox: true, timeout: 15000, env: { PATH: process.env.PATH, HOME: process.env.HOME } };
 }
 
+// A synchronized comparison must use exactly one fresh browser per visit.
+export function singleGuest(t, chromium) {
+  const { launch, bind } = boundLauncher(t);
+  const original = chromium.launch.bind(chromium);
+  let browser;
+  t.mock.method(chromium, 'launch', async options => {
+    assert.equal(browser, undefined);
+    browser = await original({ ...options, ...launch });
+    return browser;
+  });
+  return { launch, bind, assertClosed: () => assert.equal(browser.isConnected(), false) };
+}
+
 // Tie both guests to the harness before any site access. The marker catches
 // a missing or substituted launch configuration. The launcher's OS checks
 // enforce isolation. No path or usable marker goes into the ZIP.

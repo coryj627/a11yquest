@@ -1,4 +1,4 @@
-import { child, file, positionFixture, registration, startup } from './module-fixture.mjs';
+import { child, denseRegistration, file, positionFixture, registration, startup, workerSizes } from './module-fixture.mjs';
 
 export const declared = [...startup, '/later.js'];
 
@@ -19,7 +19,22 @@ export function overlapSite(large = false) {
   return site;
 }
 
-export function overlapWorker(t, net, remainingPriorWorkers = 0) {
+// Match the earlier tag count and input sizes with generated modules only.
+export function fullInventory(site, expected) {
+  const sizes = [...workerSizes].sort((a, b) => a - b);
+  site.scripts['/later.js'].body = denseRegistration(4000).padEnd(sizes.pop());
+  let tags = '';
+  for (let i = 0; i < 30; i++) {
+    const name = '/part-' + i + '.js';
+    expected.push(name);
+    const body = registration((100 + i) + ',()=>{}');
+    site.scripts[name] = file(body.padEnd(sizes[i] ?? body.length));
+    tags += '<script src="' + name + '"></script>';
+  }
+  site.body = site.body.replace('<script src="/start.js">', tags + '<script src="/start.js">');
+}
+
+export function overlapWorker(t, net, remainingPriorWorkers = 0, delay = 0) {
   const started = Promise.withResolvers(), held = Promise.withResolvers();
   // Order the fixture's last blocking script and the worker's completion.
   // The browser still produces the real request, denial and native hold.
@@ -41,6 +56,7 @@ export function overlapWorker(t, net, remainingPriorWorkers = 0) {
     t.mock.method(worker, 'terminate', async () => {
       const code = await terminate();
       await held.promise;
+      if (delay) await process.getBuiltinModule('node:timers/promises').setTimeout(delay);
       return code;
     });
     started.resolve();

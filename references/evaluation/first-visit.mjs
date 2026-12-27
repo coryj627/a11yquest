@@ -14,7 +14,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
   const bounded = mode === 'inventory' || positions;
   const shared = mode === 'shared' || bounded;
   const group = mode === 'concurrent' || shared;
-  const paired = mode === 'paired' || group;
+  const paired = mode === 'paired' || mode === 'synchronized' || group;
   const observedOnly = mode === 'observed' || paired;
   check((mode === null || observedOnly) && dns.lookup.mock && https.request.mock && native &&
     start === 'https://field-station.example.org/');
@@ -154,6 +154,7 @@ async function firstVisit(mode, start, native, counts, requireScope, styles, too
       proofs.set(url, { doc, request, evidence, selected });
       counts.moduleStage = 'mapped';
       trace.candidates = set.choices.length;
+      if (mode === 'synchronized') return selected;
       if (positions && choices.length === 2) {
         trace.resolved = (trace.resolved ?? 0) + 1;
         return selected;
@@ -235,6 +236,11 @@ export function observedTrial(insert) {
 // #273. Only generated copies in the synthetic lab can opt into this case.
 export function pairedTrial(insert) {
   installPaired(insert, 'paired');
+}
+
+// #311. Preserve the single-file proof with literal media fingerprints.
+export function synchronizedTrial(insert) {
+  installGroup(insert, 'synchronized');
 }
 
 // #279. This mode exists only inside the simulated first-visit comparison.

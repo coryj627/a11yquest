@@ -47,21 +47,33 @@ function compare({ doc, page, observer, target, request, set, loader }, inventor
   const evidence = { url: doc.url, target, ...request.stack };
   const stages = choices.map(choice => requestMapping(evidence, choice, true).stage);
   const exact = stages.filter(stage => stage === 'mapped').length;
-  return { stage: exact === 1 ? 'mapped' : 'position', stages, exact };
+  const selected = exact === 1 ? choices[stages.indexOf('mapped')] : undefined;
+  return { stage: selected ? 'mapped' : 'position', stages, exact, selected };
 }
 
 function evaluate(snapshot) {
   const inventory = snapshot.set ? inventoryAtRequest(snapshot) : { stop: 'startup' };
-  return { inventory, result: compare(snapshot, inventory) };
+  // Only the private comparison needs the choice. Keep it out of reports.
+  const { selected, ...result } = compare(snapshot, inventory);
+  return { inventory, result, selected };
 }
 
-export function watchLoad(t, synchronize) {
-  let report;
+// Keep the same request-time observer in the disposable ZIP. It can
+// inspect the existing hold, but cannot deliver a response.
+export function monitorSource() {
+  return [
+    'function monitorStartup(tools, stats, synchronize, publish) {',
+    'const { predictions, requestMapping } = tools;',
+    'const original = ' + original.toString() + ';',
+    positionGroups, inventoryAtRequest, compare, evaluate, loadObserver,
+    'return loadObserver(tools.inventory(stats), stats, synchronize, publish);',
+    '}',
+  ].join('\n');
+}
+
+function loadObserver(parser, stats, synchronize, publish) {
   function attach(measurement, start, observer, styles, counts, signal) {
     const { session, current } = observer.native;
-    const stats = {};
-    const parser = boundedInventory(startupWorker({ selective: true }),
-      new URL('../ilts-04/package.json', import.meta.url), stats, 'budget');
     const predictor = predictions(start, true, parser.entries);
     const inputs = [], rows = [];
     let doc, loader, before, observed = 0;
@@ -100,11 +112,16 @@ export function watchLoad(t, synchronize) {
     }
     session.on('trial-delivery', delivery);
     session.on('Network.requestWillBeSent', inspect);
-    signal.addEventListener('abort', () => {
+    function detach() {
       session.off('trial-delivery', delivery);
       session.off('Network.requestWillBeSent', inspect);
-      report = { worker: { ...stats.inventory }, observed };
+    }
+    signal.addEventListener('abort', () => {
+      detach();
+      const report = { worker: { ...stats.inventory }, observed };
       if (sync) report.sync = sync.finish();
+      if (!publish) return;
+      publish(report);
       // Never report the checked prefix as the whole group.
       if (observed > rows.length) report.stop = 'overflow';
       else if (!doc || current() !== doc) report.stop = 'document';
@@ -115,7 +132,17 @@ export function watchLoad(t, synchronize) {
           !request.received && !doc.deliveries.has(target),
       }));
     }, { once: true });
+    return detach;
   }
+  return attach;
+}
+
+export function watchLoad(t, synchronize) {
+  let report;
+  const stats = {};
+  const parser = boundedInventory(startupWorker({ selective: true }),
+    new URL('../ilts-04/package.json', import.meta.url), stats, 'budget');
+  const attach = loadObserver(parser, stats, synchronize, value => { report = value; });
   process.once('trial-load', attach);
   t.after(() => process.off('trial-load', attach));
   return () => {

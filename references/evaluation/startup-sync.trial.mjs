@@ -5,27 +5,12 @@ import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { transport } from '../playwright/document-transport.mjs';
 import { trialGuest } from './guest-trial.mjs';
-import { boundLauncher } from './isolated-launch.mjs';
+import { singleGuest } from './isolated-launch.mjs';
 import { watchLoad } from './load-observation.mjs';
-import { brief, child, denseRegistration, file, registration, workerSizes } from './module-fixture.mjs';
+import { brief, child, registration } from './module-fixture.mjs';
 import { watchSix } from './pending-pair.mjs';
-import { declared, overlapSite, overlapWorker } from './startup-overlap.mjs';
+import { declared, fullInventory, overlapSite, overlapWorker } from './startup-overlap.mjs';
 import { startupTrial, watchSynchronized } from './startup-sync.mjs';
-
-// Match the earlier tag count and input sizes with generated modules only.
-function fullInventory(site, expected) {
-  const sizes = [...workerSizes].sort((a, b) => a - b);
-  site.scripts['/later.js'].body = denseRegistration(4000).padEnd(sizes.pop());
-  let tags = '';
-  for (let i = 0; i < 30; i++) {
-    const name = '/part-' + i + '.js';
-    expected.push(name);
-    const body = registration((100 + i) + ',()=>{}');
-    site.scripts[name] = file(body.padEnd(sizes[i] ?? body.length));
-    tags += '<script src="' + name + '"></script>';
-  }
-  site.body = site.body.replace('<script src="/start.js">', tags + '<script src="/start.js">');
-}
 
 function control(t, net, scenario) {
   const later = net.scripts['/later.js'];
@@ -87,14 +72,7 @@ function control(t, net, scenario) {
 }
 
 async function visit(t, mode, scenario, outcome) {
-  const { launch, bind } = boundLauncher(t);
-  const original = chromium.launch.bind(chromium);
-  let browser;
-  t.mock.method(chromium, 'launch', async options => {
-    assert.equal(browser, undefined);
-    browser = await original({ ...options, ...launch });
-    return browser;
-  });
+  const { bind, assertClosed } = singleGuest(t, chromium);
   const bounded = mode === 'bounded';
   const create = await trialGuest(t, insert => {
     startupTrial(insert, bounded);
@@ -110,7 +88,7 @@ async function visit(t, mode, scenario, outcome) {
   const frozen = watchSix(t);
   control(t, net, scenario);
   const result = await app('exploreallow', { token });
-  assert.equal(browser.isConnected(), false);
+  assertClosed();
   const load = finish(), pending = frozen();
   const { sync } = load;
   t.diagnostic(JSON.stringify({ mode, scenario, ms: result.browserMs, reads: net.requests.length,
