@@ -14,7 +14,7 @@ If a sibling function contains no possible matching call, the worker leaves its 
 
 The [worker](../../../references/evaluation/bounded-inventory.mjs) still handles one input at a time. The experiment allows up to eight larger inputs, each at most 256 KiB, with a combined ceiling of 1.25 MiB. The 1 MiB control remains available. Each input gets at most one second within three seconds for the series. V8 limits remain 64 MiB old generation, 8 MiB young generation and 4 MiB stack. Each result is limited to 4,096 keys, 32 requests and 64 KiB serialized. Larger files cannot supply browser frames. The 64 KiB bounds on loader, caller, table and child evidence remain in force.
 
-Only the isolated experiment selects this worker. No public visit, live delivery change, author data or model call was involved. The live limit remains one dynamic dependency.
+In #297 only the isolated experiment selected this worker. No public visit, live delivery change, author data or model call was involved. The [subsequent observation](lean-observation.md) used it after browser shutdown. The live limit remains one dynamic dependency.
 
 ## Worker comparison
 

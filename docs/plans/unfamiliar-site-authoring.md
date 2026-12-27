@@ -254,7 +254,7 @@ For [#293](https://github.com/coryj627/a11yquest/issues/293), the [isolated comp
 
 For [#295](https://github.com/coryj627/a11yquest/issues/295), the [expanded post-shutdown comparison](specs/budget-observation.md) found all seven larger inputs within the combined budget. The first worker reached its memory limit. One pending request had a verified hold and an exact position match in the smaller sources. The inventory is incomplete. No live limit changed.
 
-For [#297](https://github.com/coryj627/a11yquest/issues/297), the [isolated parser comparison](specs/lean-inventory.md) completed 40 of 40 selective runs and 25 of 40 original runs under identical limits. Every registration remained visible and fresh ZIP replay enforced exact bytes and call positions. Files with possible calls in every function showed little benefit. The public case remains unmeasured with this approach.
+For [#297](https://github.com/coryj627/a11yquest/issues/297), the [isolated parser comparison](specs/lean-inventory.md) completed 40 of 40 selective runs and 25 of 40 original runs under identical limits. Every registration remained visible and fresh ZIP replay enforced exact bytes and call positions. Files with possible calls in every function showed little benefit. The [later public observation](specs/lean-observation.md) tried the same worker after shutdown.
 
 For [#299](https://github.com/coryj627/a11yquest/issues/299), the [single observation](unfamiliar-site-sessions.md#selective-parsing-after-shutdown) accounted for all 35 startup scripts after shutdown. All six pending requests matched one exact call each. Only one had a verified native hold at the first interruption. Keep every dynamic script withheld and the live one-file limit unchanged.
 
