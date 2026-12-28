@@ -453,4 +453,16 @@ This follow-up tested recovery on the [author's earlier task](#author-selected-c
 
 **Separate automated check.** On [the merged build](https://github.com/coryj627/a11yquest/commit/a242960d4ecdf8b2546183112d1304d59e340654), the local interface reached the saved version with three button activations after entering the brief. Reviewing the request made zero site requests. Allowing one guest journey produced 47 simulated requests. Saving produced no additional request. A separate fresh ZIP replay confirmed all five actions in the test harness. The participant did not have to replay a ZIP.
 
-Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open for the original site. This check establishes the author's understanding of the offline save. The public site, independent wording on a new task, keyboard-only authoring, revision and receipt of the selected ZIP remain separate checks under [#56](https://github.com/coryj627/a11yquest/issues/56).
+Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open for the original site. This check establishes the author's understanding of the offline save. The [later revision and download](#offline-voiceover-revision-and-zip) used a separate workspace.
+
+### Offline VoiceOver revision and ZIP
+
+**The returning author reported saving the revision and receiving the revised ZIP using VoiceOver and the keyboard alone.** They said their original wording worked and the process was clear. This was a retry on the same simulated task.
+
+On the [first attempt](specs/guided-discovery.md#two-replacement-lines), the editor rejected two lines before a visit and gave unrelated advice. The author wanted a different choice and a different final dialog button. After [the fix](https://github.com/coryj627/a11yquest/pull/331), the facilitator reconstructed revision 1 in a fresh Chrome exercise and provided the author's earlier wording for reference. The exercise used simulated pages and disabled separate runs and provider access. The facilitator removed the temporary workspace after the check and left the download under the author's control.
+
+The author confirmed receipt. No study log or separate confirmation of the file released in this session was available. The facilitator did not inspect the downloaded file. Exact wording entered, decision counts, timings and use of in-app help were unmeasured.
+
+**Separate automated check on [the merged build](https://github.com/coryj627/a11yquest/commit/9eefebb8971aba3e4bba8913557f98511c5f966f).** The local review made no site request. One approved exploration made 47 simulated requests. Saving, previewing and downloading the revision added none. The browser received a revision 2 ZIP matching its preview, and both versions remained in the library. In a separate run, each version and each fresh ZIP verified five actions in a disconnected guest.
+
+This establishes recovery on the simulated task. [#56](https://github.com/coryj627/a11yquest/issues/56) still needs independent authoring on unfamiliar tasks, including a keyboard-only session. [#118](https://github.com/coryj627/a11yquest/issues/118) still needs confirmation counts and understanding of what ran on the original public site.
