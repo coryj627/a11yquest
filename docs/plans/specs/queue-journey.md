@@ -65,3 +65,5 @@ node --test --test-name-pattern='queued journey' references/evaluation/sync-grou
 ```
 
 All 74 checks passed across the eight journey tests, 19 early queue cases, 14 guest worker checks, 18 other group tests and 15 single-file delivery and clock checks. The eight journey tests passed again with exact path assertions. Replaying an unchanged ZIP verified all five paths, while each interrupted replay retained exactly its confirmed steps, stopping point and unreached steps.
+
+A [later VoiceOver follow-up](../unfamiliar-site-sessions.md#offline-voiceover-save-with-the-original-wording) covered local review and saving. Its result is separate from these automated trials.
