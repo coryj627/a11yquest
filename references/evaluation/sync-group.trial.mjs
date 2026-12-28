@@ -369,7 +369,7 @@ async function record(t, n, options = {}) {
     assert.deepEqual(handoff.steps.at(-1).transition.hides, result.confirmed[3].shows);
   }
   const extract = reviewedZip(t, app, saved, 1 + documents(options.guided).length);
-  return async (label, { change, width = widths.reverse, reject = false, confirmed = 0, ...faults } = {}) => {
+  return async (label, { change, width = widths.reverse, reject = false, confirmed = 0, setup = false, ...faults } = {}) => {
     const { cwd, plan } = await extract();
     assert.equal(Object.keys(plan.scripts[0]).length, 36 + n + (n - 1));
     for (const path of [...expected, ...paths.slice(0, n)]) {
@@ -387,7 +387,21 @@ async function record(t, n, options = {}) {
         ...faults, n, width, settled, immediate, beforeHold, denseStartup, reuse, natural: options.natural,
       }) + ');',
     ]);
-    const replay = await checkReplay(cwd, reject, r => report(t, label, r), confirmed);
+    const steps = plan.steps.map(step => step.path);
+    const replay = await checkReplay(cwd, reject, r => report(t, label, r), steps.slice(0, confirmed));
+    if (options.guided) {
+      const { unassisted } = replay;
+      assert.equal(replay.reviewKey, plan.reviewKey);
+      assert.equal(replay.modelCalls, 0);
+      assert.equal(replay.attempt, 1);
+      if (reject) {
+        assert.equal(unassisted.stoppedAt, setup ? 'setup' : steps[confirmed]);
+        assert.deepEqual(unassisted.unreached, steps.slice(setup ? 0 : confirmed + 1));
+      } else {
+        assert.deepEqual(unassisted.confirmed, steps);
+        assert.equal(unassisted.stoppedAt, undefined);
+      }
+    }
     if (reject) return replay;
     complete(replay, n, resources, true, options);
     assert.equal(replay.traffic.receiptBeforeHold, settled || beforeHold);
@@ -748,6 +762,12 @@ function pages(site) {
     '<button type="button" class="next" commandfor="help" command="close">Proceed</button></dialog></main>' };
 }
 
+function changeFinal(site, original, replacement) {
+  const page = site.scripts[destination];
+  assert.equal(page.body.split(original).length, 2);
+  page.body = page.body.replace(original, replacement);
+}
+
 const guided = { ...burst, natural: true, input: journey, guided: true, change: pages };
 test('queued journey through a native dialog and fresh ZIP', async t => {
   const replay = await record(t, 6, guided);
@@ -771,12 +791,10 @@ test('queued journey refuses changed fingerprints on all three documents and the
     ['new initial markup', '/', s => { s.body += ' '; }, 0],
     ['changed child', child, s => { s.scripts[child].body += ' '; }, 0],
     ['changed side link', '/article', s => { s.article = s.article.replace('/calendar', '/other'); }, 0],
-    ['changed dialog command', destination, s => {
-      const target = s.scripts[destination];
-      target.body = target.body.replace('command="close">Proceed', 'command="request-close">Proceed');
-    }, 1],
+    ['changed dialog command', destination, s =>
+      changeFinal(s, 'command="close">Proceed', 'command="request-close">Proceed'), 1],
   ]) {
-    const r = await replay(label, { reject: true, change, confirmed });
+    const r = await replay(label, { reject: true, change, confirmed, setup: path === '/' || path === child });
     assert.equal(r.scriptRule, 'response');
     assert(!r.handoffs.includes(key(path)));
     assert(!r.handoffs.includes(key('/other')));
@@ -786,15 +804,9 @@ test('queued journey refuses changed fingerprints on all three documents and the
 
 for (const [label, enabled, alter, count, reason] of [
   ['one-link control', false, () => {}, 1, 'boundary'],
-  ['unnamed section', true, site => {
-    const page = site.scripts[destination];
-    page.body = page.body.replace(' aria-labelledby="view"', '');
-  }, 2, 'choiceScope'],
+  ['unnamed section', true, site => changeFinal(site, ' aria-labelledby="view"', ''), 2, 'choiceScope'],
   ['wrong navigation section', true, site => { site.article = site.article.replace('Widgets', 'Other'); }, 1, 'missing'],
-  ['dialog with a form', true, site => {
-    const page = site.scripts[destination];
-    page.body = page.body.replace('</dialog>', '<form></form></dialog>');
-  }, 3, 'dismiss'],
+  ['dialog with a form', true, site => changeFinal(site, '</dialog>', '<form></form></dialog>'), 3, 'dismiss'],
 ]) {
   test('queued journey stops at ' + label, async t => {
     const { result: r } = await explore(t, 6, {

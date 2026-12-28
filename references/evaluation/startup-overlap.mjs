@@ -125,14 +125,13 @@ export function reviewedZip(t, app, saved, documents = 2) {
   };
 }
 
-export async function checkReplay(cwd, reject, report, confirmed = 0) {
+export async function checkReplay(cwd, reject, report, confirmed = []) {
   const run = replayExtraction(cwd);
   if (reject) {
     await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
     const replay = replayResult(cwd);
     report(replay);
-    assert.ok(Array.isArray(replay.unassisted.confirmed));
-    assert.equal(replay.unassisted.confirmed.length, confirmed);
+    assert.deepEqual(replay.unassisted.confirmed, confirmed);
     return replay;
   }
   const replay = await run.catch(error => {
