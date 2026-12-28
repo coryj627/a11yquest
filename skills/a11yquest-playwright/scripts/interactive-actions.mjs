@@ -1,3 +1,4 @@
+import { preparePanel, verifyPanel } from './sealed-panel.mjs';
 import { choiceRoles, locateChoice, prepareChoice, verifyChoice } from './heading-choice.mjs';
 import { dismissalTarget, prepareNativeDialog, verifyDismissal } from './dialog-action.mjs';
 import { prepareLauncher, verifyModal } from './dialog-launcher.mjs';
@@ -49,6 +50,7 @@ export async function interactiveTarget(page, step, byRole, containers) {
   const target = byRole(scope, step.control).filter({ visible: true });
   if (await target.count() !== 1) throw new Error();
   const paths = [];
+/* panel */  let panelMatches = 0;
 /* modal */  let launchers = 0;
 /* choice */  const headings = [], controls = [];
 /* navigation */  let candidates = 0;
@@ -61,11 +63,13 @@ export async function interactiveTarget(page, step, byRole, containers) {
 /* choice */      if (step.choice && choiceRoles.has(role)) controls.push({ role, name, within });
 /* modal */      if (step.check === 'dialog' && choiceRoles.has(role) &&
 /* modal */          [step.control.name.toLowerCase(), navigationBase(step.control.name).toLowerCase()].includes(name.toLowerCase())) launchers++;
+/* panel */      if (step.sealedPanel && choiceRoles.has(role) && name.toLowerCase() === step.control.name.toLowerCase()) panelMatches++;
       if (role === step.control.role && name === step.control.name) paths.push(within);
       if (node.children) collect(node.children, containers.includes(role) ? [...within, { role, name }] : within);
     }
   }
   collect(await page.ariaSnapshotJSON({ timeout: 3000 }), []);
+/* panel */  if (step.sealedPanel && panelMatches !== 1) throw new Error();
 /* navigation */  if (step.navigation && candidates !== 1) throw new Error();
 /* choice */  if (step.choice) {
 /* choice */    const found = locateChoice({ name: step.control.name, choiceHeading: step.choice.heading }, headings, controls);
@@ -85,6 +89,7 @@ export async function prepareInteractive(page, target, step) {
     if (!await element.isVisible() || !await element.isEnabled()) throw new Error();
     const { input, control } = step;
     const checked = input === 'check';
+/* panel */    if (step.sealedPanel) return await preparePanel(page, target, element, step);
 /* dismiss */    if (step.nativeFrom !== undefined || step.check === 'dismiss') return await prepareNativeDialog(page, target, element, step);
 /* modal */    if (step.check === 'dialog') return await prepareLauncher(page, target, element);
 /* choice */    if (step.choice) return await prepareChoice(page, target, step, element);
@@ -145,6 +150,7 @@ export async function verifyInteractive(page, step, byRole, containers) {
   if (!await target.isVisible() || !await target.isEnabled()) throw new Error();
 /* choice */  if (step.choice) return verifyChoice(page, target, step, true);
   if (step.check === 'disclosure') {
+/* panel */    if (step.sealedPanel) return verifyPanel(page, target);
     await target.and(page.locator('[aria-expanded=true]')).waitFor({ state: 'visible', timeout });
   }
   if (step.check === 'checked') {

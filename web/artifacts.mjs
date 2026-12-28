@@ -142,6 +142,7 @@ export async function bundle(revision, attempts, exportLabel) {
         : plan.inlineScripts && 'The site marked a script for use within the page. Replay checks its declaration and the addresses, types and contents of all external scripts on that page. Changed file handling instructions stop the run.',
       (plan.usesLegacyScripts ?? plan.scripts?.some(Boolean)) && 'Some pages used an older JavaScript media type. Replay checks the addresses, types and contents of the external scripts on those pages. Changes stop the run.',
       plan.fetchDigests?.length && 'The browser blocked background traffic while the first page opened. Content may differ. Replay must block exactly the same background requests and verify every step again.',
+      plan.steps.at(-1)?.sealedPanel && 'Block all new requests before the last expansion. Verify the same button and labelled panel, then stop. Do not enter data or submit anything.',
       plan.steps.some(s => s.protectedAnchor) && 'Focus or hover only on the marked link. Its address is included to check its identity. Never follow it.',
       plan.withheldBag && 'The blocked request matched a shopping bag address. Each run must block it again. The bag may be missing or out of date.',
       plan.menuWait && 'Replay waits up to three seconds for the requested menu section and link. It checks the same control and never repeats the opening action.',

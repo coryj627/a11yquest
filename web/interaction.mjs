@@ -134,8 +134,9 @@ export async function verifyTransition({ page, guard, menu }, step, options, pin
         : null;
       if (baseline?.cardFilter) after.cardFilter = baseline.cardFilter;
     }
-    const modal = await verifyInteractive(page, step, byRole, observedContainers);
-    if (step.check === 'dialog') after.modal = modal;
+    const proof = await verifyInteractive(page, step, byRole, observedContainers);
+    if (step.check === 'dialog') after.modal = proof;
+    if (step.sealedPanel) after.panelDigest = proof;
     after.verified = step.input;
   }
   if (soleHeading && after.status === 'observed' && !heading(after.browserState.value).length) {
@@ -223,8 +224,13 @@ export function confirmedStep(before, after, step, intent, parent, soleHeading) 
         }
         return { ...step, filterList };
       }
-    } else if (step.check === 'disclosure') requireEvidence(item.expanded === true);
-    else requireEvidence(step.check === 'hover');
+    } else if (step.check === 'disclosure') {
+      requireEvidence(item.expanded === true);
+      if (step.sealedPanel) {
+        requireEvidence(intent.sealedPanel && /^[0-9a-f]{64}$/.test(after.panelDigest));
+        return { ...step, sealedPanel: after.panelDigest };
+      }
+    } else requireEvidence(step.check === 'hover');
   } else if (step.check === 'dialog') {
     requireEvidence(start.scope.role === 'page' && isDeepStrictEqual(state.scope, step.shows));
   } else if (step.check === 'closure') {

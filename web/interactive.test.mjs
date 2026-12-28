@@ -3482,3 +3482,88 @@ test('a named page link requires unique evidence through a fresh ZIP and changed
     assert.deepEqual(net.requests, ['/']);
   }
 });
+
+const panelRequest = 'Expand Billing history';
+const panelExample = '<h1>Archive</h1><h2><button type="button" id="toggle" aria-expanded="false" aria-controls="panel" ' +
+  'onclick="this.ariaExpanded=\'true\';panel.hidden=false">Billing history</button></h2>' +
+  '<div role="region" aria-labelledby="toggle" id="panel" hidden>Past statements</div>';
+
+test('terminal disclosure requires a final explicit expansion and keeps other protections', async t => {
+  const { net, preview, allow } = setup(t);
+  const review = await preview('Go to Exhibits, activate Arctic, open the Polar Guide, then expand Billing history.');
+  assert.equal(review.problem, undefined);
+  assert.deepEqual(review.remaining.map(s => s.kind), ['link', 'open', 'open', 'expand']);
+  assert.equal(review.remaining.at(-1).sealedPanel, true);
+  for (const text of ['Activate Billing history', 'Open Billing history', 'Follow Billing history',
+    'Expand payment', 'Expand Billing', 'Expand Billing subscription', 'Expand Billing update',
+    'Expand Billing details and submit', 'Expand Billing history under Orders', 'Expand Account',
+    panelRequest + '. Open News', panelRequest + '. Never open Billing history', 'Open Billing history menu',
+    'Activate Billing history button', 'Expand Submit billing history', 'Activate payment then ' + panelRequest]) {
+    const refused = await preview(text);
+    assert.ok(refused.problem, text);
+    assert.equal((await allow(refused)).status, 'interrupted');
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('terminal disclosure pins the collapsed button and its labelled panel through ZIP replay', async t => {
+  const { net, app, explore, root } = setup(t);
+  net.body = '<a href="/article">Archive</a>';
+  net.article = panelExample;
+  const result = await explore('Go to Archive, then expand Billing history.');
+  assert.equal(result.status, 'complete', result.reason);
+  const last = result.confirmed.at(-1);
+  assert.equal(last.check, 'disclosure');
+  assert.match(last.sealedPanel, /^[0-9a-f]{64}$/);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  const saved = await app('approve', { token: result.approve });
+  const {plan} = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  const wrong = structuredClone(plan);
+  delete wrong.steps.at(-1).sealedPanel;
+  assert.throws(() => render(wrong));
+  const earlier = structuredClone(plan);
+  earlier.steps.reverse();
+  assert.throws(() => render(earlier));
+  for (const doc of [panelExample, panelExample.replaceAll('toggle', 'other'),
+    panelExample.replace('role="region"', ''), panelExample.replace('panel.hidden=false', ''),
+    panelExample.replace('type="button"', 'type="submit"'),
+    panelExample.replace('panel.hidden=false', 'panel.hidden=false;location.href=\'/other\'')]) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, net.body, doc);
+    if (doc === panelExample) {
+      const replay = await replayExtraction(cwd);
+      assert.equal(replay.unassisted.outcome, 'completed');
+      assert.equal(replay.requests, 2);
+      assert.equal(replay.modelCalls, 0);
+    } else {
+      await assert.rejects(replayExtraction(cwd));
+      const stopped = replayResult(cwd);
+      assert.equal(stopped.unassisted.confirmed.length, 1);
+      assert.equal(stopped.requests, 2);
+    }
+  }
+});
+
+test('terminal disclosure stops on missing proof, competing controls, form actions and unexpected requests', async t => {
+  const { net, explore } = setup(t);
+  const change = code => panelExample.replace('panel.hidden=false', 'panel.hidden=false;' + code);
+  for (const body of [panelExample.replace('aria-expanded="false"', 'aria-expanded="true"'),
+    panelExample.replace('type="button"', 'type="submit"'), panelExample.replace(' hidden', ''),
+    panelExample.replace('id="panel"', 'id="wrong"'), panelExample.replace('aria-labelledby="toggle"', ''),
+    panelExample.replace('aria-controls="panel"', 'aria-controls="panel other"'),
+    panelExample.replace('Past statements', ''), panelExample.replace('panel.hidden=false', ''),
+    panelExample.replace('Billing history', '<span aria-hidden="true">Pay</span>Billing history'),
+    panelExample + '<a href="/article">Billing history</a>', panelExample + '<div id="panel"></div>',
+    '<a href="/checkout">Billing history</a>', '<form>' + change('this.form.requestSubmit()') + '</form>',
+    change("location.href='/checkout'"), change("fetch('/more')"),
+    change("document.head.appendChild(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/more.css'}))"),
+    change('panel.replaceWith(panel.cloneNode(true))'), change('this.replaceWith(this.cloneNode(true))')]) {
+    net.requests.length = 0;
+    net.body = body;
+    const result = await explore(panelRequest);
+    assert.equal(result.status, 'interrupted', body);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests, ['/'], body);
+  }
+});

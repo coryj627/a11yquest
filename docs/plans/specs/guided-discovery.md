@@ -229,3 +229,19 @@ For [#336](https://github.com/coryj627/a11yquest/issues/336), evaluate whether t
 **Verification.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='named page link' web/browser.test.mjs web/interactive.test.mjs`. Check review and refusal with the keyboard and Guidepup Virtual, later clauses and restrictions, a competing button, duplicates, changed path, destination and heading. On the isolated site the saved link replayed successfully. Five changed ZIP cases stopped before confirming the link. Five earlier runner samples retained identical bytes.
 
 **Separate local retest.** The original private brief now resolves to four ordered actions. Local review then stops on the final request under [#336](https://github.com/coryj627/a11yquest/issues/336). This result comes from automated checks. The original author session remains blocked.
+
+## Final expansion with requests blocked
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [#336](https://github.com/coryj627/a11yquest/issues/336) · [Guest controls](guest-permissions.md#interactive-guest-journeys)
+
+**Question.** Can a guest distinguish expanding a section about a protected subject from a transaction? The original [local review](#local-review-of-a-multistep-request) rejected the label alone. The experiment uses synthetic documents, fresh guests, no public access and no AI.
+
+**Scope.** Evaluate only a final, explicit “Expand” instruction in interactive mode. The narrow subject list is billing followed by one of five nouns (address, details, history, information or summary). The subject alone cannot authorize a click. The normal visit decision explains the conditions. Keep protected addresses, generic activations, earlier steps, other protected terms, ambiguous methods, conflicting instructions and form actions blocked. Do not request data from the author.
+
+**Before the click.** Require one matching control across the page, an enabled native non-submit button with matching visible and accessible names, a collapsed state and one hidden region labelled by that button. Verify the relationship in both directions. Keep both DOM nodes pinned. A role locator alone can silently resolve a replacement. Store only a digest of the two identifiers for independent verification. Seal the guest against further requests, including requests waiting for address resolution. The lock lasts until disposal.
+
+**After the click.** Require that same button to be expanded and the same named panel to be visible with content. Reject navigation, submissions, missing relationships, replacements and competing controls. End there. Verify the outcome again against the final observation and reconstruct the approved action from receipts. Replay must independently verify the pair against the digest before pressing the button and repeat the outcome checks. The ZIP carries no visit permission.
+
+**Verification.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-concurrency=1 --test-name-pattern='terminal disclosure' web/interactive.test.mjs web/browser.test.mjs`. Include changed associations, misleading text, empty content, form actions, unexpected network operations and changed controls in fresh guests. Inspect the review and saved plan with the keyboard and Guidepup Virtual. Retain earlier runner bytes.
+
+**Initial results.** The unchanged private brief reached the local visit decision without a lookup. An unrelated four-action keyboard test reached plan save on four simulated documents. A separate two-action ZIP completed on the original fixture and stopped after the first action on five changes. The virtual reader test initially stopped at its 110-phrase test limit before the last outcome. A longer read confirmed the outcome. The original author session remains blocked. Live behavior and human recovery are unverified.
