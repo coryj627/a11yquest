@@ -1677,3 +1677,28 @@ test('keyboard and Virtual review a paired edit before the visit, save and ZIP p
   assert.match(await read('Download journey ZIP'), /revision-2-[a-f0-9]{10}\.zip[\s\S]*Large[\s\S]*Cancel/);
   assert.deepEqual(net.requests, ['/', '/']);
 });
+
+test('keyboard and Virtual review sidebar focus and hover without allowing a click', async t => {
+  const { net, page, input, brief, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page);
+  net.body = '<aside aria-label="Subjects"><button type="button">Poetry</button><a href="/article">History</a></aside>' +
+    '<main><button type="button">Poetry in the sidebar</button><a href="/other">History</a></main>';
+  await input.fill(start);
+  const request = 'Focus on Poetry in the sidebar\nHover over History in the sidebar';
+  await brief.fill(request.replace('Focus on', 'Activate'));
+  await press('Review new site');
+  await heading('Check your instructions');
+  assert.match(await read('Edit brief'), /For a sidebar[\s\S]*No page was requested/);
+  await press('Edit brief');
+  await brief.fill(request);
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Move focus to “Poetry” in the sidebar without activating it[\s\S]*Hover over “History” in the sidebar/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /Move focus to “Poetry” in the sidebar[\s\S]*Hover over “History” in the sidebar/);
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  assert.deepEqual(net.requests, ['/']);
+});

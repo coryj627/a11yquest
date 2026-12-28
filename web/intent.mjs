@@ -206,6 +206,21 @@ export function dialogAction(source) {
   if (/^(?:close|dismiss|done|cancel|ok|continue|proceed)$/i.test(name)) return { kind: 'dialogAction', name };
 }
 
+// A location outside the quoted label constrains the action. Do not
+// treat an unrecognized method or a second location as part of the name.
+const sidebarLocation = /\s+(?:in|within|inside) (?:the )?side[ -]?bar\b(?!["”])/i;
+
+function sidebarRequest(part) {
+  const location = sidebarLocation.exec(part);
+  if (!location || location.index + location[0].length !== part.length) return;
+  const source = part.slice(0, location.index);
+  const [intent] = interactiveClause(source);
+  if (!['focus', 'hover'].includes(intent?.kind) || intent.section || intent.top ||
+      !intent.name || /^(?:on|over|the)$/i.test(intent.name) ||
+      /\b(?:under|in|within|inside|using|via|instead|then|also|or|and|not|without|unless|stop|focus|hover|click|activate)\b/i.test(intent.name)) return;
+  return { ...intent, navigation: { area: 'sidebar' } };
+}
+
 function interactiveClause(part) {
   const launcher = dialogLauncher(part);
   if (launcher) return [launcher];
@@ -264,6 +279,9 @@ export function requirements(brief, interactiveStart) {
       const never = /(?:^|,\s*(?:(?:and|but) )?|\s+(?:and|then|but)\s+)(?:never|do not|don['’]t)\s+(.+)$/i.exec(phrase);
       const positive = never ? phrase.slice(0, never.index) : phrase;
       for (const part of interactiveStart ? positive.split(reviewSeparator) : clauses(positive)) {
+        const located = interactiveStart && sidebarLocation.test(part);
+        const sidebar = located && sidebarRequest(part);
+        if (located && !sidebar) issue ??= { problem: 'sidebar', problemLine: line + 1 };
         const link = interactiveStart && navigationRequest(part);
         if (interactiveStart && !link && /^(?:please )?go to /i.test(part)) {
           const address = startingAddress(part.replace(/^(?:please )?go to /i, ''));
@@ -283,7 +301,8 @@ export function requirements(brief, interactiveStart) {
         }
         if (arrivalLine) issue ??= { problem: 'arrival', problemLine: line + 1 };
         if (stop) issue ??= { problem: 'stop', problemLine: line + 1 };
-        for (const intent of link ? [link] : interactiveStart ? interactiveClause(part) : clause(part)) {
+        const scoped = sidebar || link;
+        for (const intent of scoped ? [scoped] : interactiveStart ? interactiveClause(part) : clause(part)) {
           actions.push({ ...intent, path: 'step-' + (actions.length + 1), line: line + 1, wording: part });
         }
       }
@@ -442,7 +461,9 @@ export function resolve(intent, observation, route, environment, previous, conte
   const candidates = selection ? [selection.item] : intent.navigation
     ? controls.filter(item => item.name && navigationCandidate(item, intent.navigation, name))
     : controls;
-  if (intent.navigation && candidates.some(item => item.role !== 'link' || lower(item.name) !== lower(name))) {
+  if (intent.navigation?.area === 'sidebar') {
+    if (candidates.length > 1 || candidates.some(item => !roles[kind].includes(item.role))) return { reason: 'competingControl' };
+  } else if (intent.navigation && candidates.some(item => item.role !== 'link' || lower(item.name) !== lower(name))) {
     return { reason: 'competingControl' };
   }
   const matches = candidates.filter(item => item.name && roles[kind].includes(item.role) &&
