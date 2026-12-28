@@ -7,8 +7,8 @@ export function panelSubject(name) {
 }
 
 // A guest can be sealed only between completed reads. The host increments
-// pending before DNS and decrements it only after the whole response. An
-// incomplete read cannot free the guest for a protected expansion.
+// pending before DNS and releases it only after the whole response or
+// disposal of the permitted start redirect. Failed reads stay locked.
 export const panelGuards = new WeakMap();
 
 // Playwright runs this function on the matched button. Verify both ends
@@ -17,17 +17,31 @@ function panelPair(button, { element, name, prior, expanded }) {
   const unique = id => id && id.length <= 128 && !/\s/.test(id) &&
     document.querySelectorAll('#' + CSS.escape(id)).length === 1;
   const visible = { visibilityProperty: true, opacityProperty: true };
+  // innerText alone includes transparent descendants. Require the whole
+  // button label to render and at least one visible text run in the panel.
+  const renderedText = (root, all) => {
+    const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+      if (!node.data.trim()) continue;
+      range.selectNodeContents(node);
+      const shown = node.parentElement.checkVisibility(visible) &&
+        Array.from(range.getClientRects()).some(rect => rect.width && rect.height);
+      if (shown !== all) return shown;
+    }
+    return all;
+  };
   const id = button.getAttribute('aria-controls');
   if (button !== (prior?.button ?? element) || !button.matches('button[type="button" i]') || button.type !== 'button' ||
       button.ariaExpanded !== String(expanded) || button.innerText.trim() !== name ||
       !button.checkVisibility(visible) || button.closest('a,[inert],[aria-disabled="true" i]') ||
       button.matches(':disabled,[form],[formaction],[formmethod],[command],[commandfor],[popovertarget],[aria-haspopup],[aria-pressed]') ||
       button.querySelector('a,button,input,select,textarea,[role=button],[role=link]') ||
-      !unique(button.id) || !unique(id)) return;
+      !unique(button.id) || !unique(id) || !renderedText(button, true)) return;
   const panel = document.getElementById(id);
   if (!panel.matches('[role=region]') || panel.getAttribute('aria-labelledby') !== button.id ||
       panel.contains(button) || button.contains(panel) || panel.hidden !== !expanded ||
-      panel.checkVisibility(visible) !== expanded || (expanded && !panel.innerText.trim()) ||
+      panel.checkVisibility(visible) !== expanded || (expanded && !renderedText(panel, false)) ||
       document.querySelectorAll('[aria-controls~="' + CSS.escape(id) + '"]').length !== 1) return;
   if (prior) return panel === prior.panel && button.id === prior.ids[0] && id === prior.ids[1];
   return { button, panel, ids: [button.id, id] };

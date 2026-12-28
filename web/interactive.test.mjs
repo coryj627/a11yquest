@@ -3546,6 +3546,38 @@ test('terminal disclosure pins the collapsed button and its labelled panel throu
   }
 });
 
+test('terminal disclosure accepts an allowed starting redirect through fresh ZIP replay', async t => {
+  const { net, app, explore } = setup(t);
+  function redirect(state) {
+    state.onRequest = () => {
+      const first = state.requests.length === 1;
+      state.status = first ? 302 : 200;
+      state.headers = first ? { location: 'https://www.field-station.example.org/' } : {};
+    };
+  }
+  redirect(net);
+  net.body = panelExample.replace('Billing history', '<span>Billing history</span>');
+  const result = await explore(panelRequest);
+  assert.equal(result.status, 'complete', result.reason);
+  const saved = await app('approve', { token: result.approve });
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, net.body, '');
+  writeFileSync(join(cwd, 'playwright.config.mjs'), '\n(' + redirect.toString() + ')(state);\n', { flag: 'a' });
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.requests, 2);
+});
+
+test('terminal disclosure requires visible nested label and result text', async t => {
+  const { net, explore } = setup(t);
+  const results = [];
+  for (const text of ['Billing history', 'Past statements']) {
+    net.body = panelExample.replace(text, '<span style="opacity:0">' + text + '</span>');
+    results.push((await explore(panelRequest)).status);
+  }
+  assert.deepEqual(results, ['interrupted', 'interrupted']);
+});
+
 test('terminal disclosure stops on missing proof, competing controls, form actions and unexpected requests', async t => {
   const { net, explore } = setup(t);
   const change = code => panelExample.replace('panel.hidden=false', 'panel.hidden=false;' + code);

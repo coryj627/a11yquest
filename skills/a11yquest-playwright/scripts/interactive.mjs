@@ -404,6 +404,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       first = await read(address, 'document', true);
       const target = first.redirect ?? address;
       checkOperation('landing', !landing || landing === target.href);
+/* panel */      // documentBytes has disposed of this redirect without reading its body.
+/* panel */      if (first.redirect) panelGuard.pending--;
       if (first.redirect) first = await read(target, 'document');
       origin = target.origin;
       pending = expected = target.href;
