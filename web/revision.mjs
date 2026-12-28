@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { briefSteps, Problem } from './author.mjs';
-import { dialogAction, headingChoice, requirements, unquote } from './intent.mjs';
+import { blockedGuestAction, dialogAction, headingChoice, requirements, unquote } from './intent.mjs';
 import { choiceType } from './guided.js';
 
 const unclear = 'Name the link, value or section to change. For a section, include what should appear. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
@@ -19,8 +19,9 @@ function replacementLines(lines) {
     throw new Problem('Use one line for the choice and one for the last dialog button. Remove any other instructions.', 'change', 3);
   }
   const [first, last] = lines.map(line => line.replace(/[.!]$/, ''));
-  const selection = /^(?:please )?(?:pick|choose|select) (?:(?:the )?(radio button|checkbox|tab) )?(.+?) instead of (.+)$/i.exec(first);
-  if (!selection) throw new Problem(choiceHelp, 'change', 1);
+  const selection = /^(?:please )?(?:pick|choose|select) (?:(?:the )?(radio button|checkbox|tab) )?(.+?) instead of(?: (.+))?$/i.exec(first);
+  if (!selection && lines.length === 1) return;
+  if (!selection?.[3]) throw new Problem(choiceHelp, 'change', 1);
   const [, type, next, prior] = selection;
   const change = { prior: unquote(prior), next: unquote(next), type };
   if (lines.length === 1) return change;
@@ -48,8 +49,7 @@ export function revise(parent, request) {
   let lines;
   try { lines = briefSteps(request); }
   catch (error) { throw new Problem(error.message, 'change'); }
-  const choiceEdit = plan.steps.some(s => s.choice) &&
-    (lines.length > 1 || /^(?:please )?(?:pick|choose|select) .+ instead of /i.test(lines[0]));
+  const choiceEdit = plan.steps.some(s => s.choice) ? replacementLines(lines) : undefined;
   if (!choiceEdit) valid(lines.length === 1);
   const words = lines[0].replace(/[.!]$/, '');
   const reminder = /(?:\. | and )(still cancel|keep (?:the )?same (.+))$/i.exec(words);
@@ -60,7 +60,7 @@ export function revise(parent, request) {
   const expected = structuredClone(original.actions);
   const changes = new Map();
 
-  const pair = choiceEdit ? replacementLines(lines) : replacements(phrase);
+  const pair = choiceEdit ?? replacements(phrase);
   function only(matches) {
     const steps = plan.steps.filter(matches);
     if (steps.length !== 1) {
@@ -132,7 +132,7 @@ export function revise(parent, request) {
       throw new Problem('The control type differs from the saved choice. Keep the same type or use just the option names.', 'change', 1);
     }
     if (choice.endpoint === 'selected') {
-      throw new Problem('Your stopping rule names the original choice. Start a new journey to change that rule.', 'change');
+      throw new Problem('Your stopping rule names the original choice. Start a new journey to change that rule.', 'change', 1);
     }
     const wording = 'Pick ' + pair.next + ' under the ' + choice.choiceHeading + ' heading';
     const next = headingChoice(wording);
@@ -140,6 +140,9 @@ export function revise(parent, request) {
         same(next.name, choice.name) || next.choiceHeading !== choice.choiceHeading) {
       if (choiceEdit) throw new Problem(choiceHelp, 'change', 1);
       throw new Problem(unclearPair, 'change');
+    }
+    if (choiceEdit && blockedGuestAction(next, original.forbid)) {
+      throw new Problem('The new choice is outside the visit rules or your original restrictions. No visit started.', 'change', 1);
     }
     replace(choice, wording);
     choice.name = next.name;
@@ -152,6 +155,9 @@ export function revise(parent, request) {
           !same(end.control.name, pair.button) || !same(last.name, pair.button) || same(last.name, action.name)) {
         if (choiceEdit) throw new Problem(buttonHelp, 'change', 2);
         throw new Problem(unclearPair, 'change');
+      }
+      if (choiceEdit && blockedGuestAction(action, original.forbid)) {
+        throw new Problem('The new button is outside the visit rules or your original restrictions. No visit started.', 'change', 2);
       }
       replace(last, 'Activate ' + action.name);
       last.name = action.name;

@@ -1640,6 +1640,14 @@ test('keyboard and Virtual review a paired edit before the visit, save and ZIP p
   await press('Return without visiting');
   await expect(field).toHaveValue(request);
   const lines = 'Select the radio button "Large" instead of "Small"\nStop by activating Cancel instead of Done';
+  const blocked = lines.replace('Large', 'Submit');
+  await field.fill(blocked);
+  await press('Review change');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(page.locator('#error')).toContainText('outside the visit rules');
+  await page.getByRole('link', { name: 'Go to line 1 in What should change?' }).press('Enter');
+  await expect(field).toBeFocused();
+  assert.equal(await field.evaluate(f => f.value.slice(f.selectionStart, f.selectionEnd)), blocked.split('\n')[0]);
   const typo = lines.replace('Done', 'Other');
   await field.fill(typo);
   await press('Review change');

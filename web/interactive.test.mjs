@@ -3268,7 +3268,9 @@ test('paired edit keeps a stopping rule that names the original choice', async t
   const first = await explore(choose + '\n' + selectionStop);
   const { key } = await app('approve', { token: first.approve });
   net.lookups.length = 0;
-  await assert.rejects(app('revise', { key, request: 'Instead of picking Compact pick Wide' }), /stopping rule names/);
+  for (const request of ['Instead of picking Compact pick Wide', 'Select Wide instead of Compact']) {
+    await assert.rejects(app('revise', { key, request }), { message: /stopping rule names/, field: 'change', step: 1 });
+  }
   assert.deepEqual(net.lookups, []);
 });
 
@@ -3305,6 +3307,7 @@ test('two-line edit refuses unrelated targets and extra instructions before any 
   const choice = 'Choose “Wide” instead of “Compact”.';
   const end = 'Activate “Close” instead of “Proceed”.';
   for (const [request, step] of [
+    ['Select Wide instead of', 1], [choice.replace('Wide', 'Submit') + '\n' + end, 1],
     [choice.replace('Choose', 'Select the tab') + '\n' + end, 1],
     [choice.replace('Compact', 'Tall') + '\n' + end, 1],
     [choice.replace('Wide', 'Wide or Tall') + '\n' + end, 1],

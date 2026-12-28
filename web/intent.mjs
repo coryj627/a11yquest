@@ -365,6 +365,11 @@ export function permitsSoleHeading(route, environment) {
     action.kind === 'link' && action.endpoint === 'page';
 }
 
+// Shared by the local edit review and the complete interactive route check.
+export function blockedGuestAction(item, rules) {
+  return unsafeGuestAction(item.name) || (item.choiceHeading && unsafeGuestAction(item.choiceHeading)) || forbidden(item, rules);
+}
+
 // Only an operator supplies the isolated host and its separate cart opt-in.
 export function capability(route, environment, simulateCart, interactive) {
   if (interactive) {
@@ -377,7 +382,7 @@ export function capability(route, environment, simulateCart, interactive) {
       }
       if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand', 'choice', 'launcher', 'dialogAction'].includes(item.kind) ||
           item.results || !item.name) return { problem: 'wording', problemLine: item.line };
-      if (unsafeGuestAction(item.name) || (item.choiceHeading && unsafeGuestAction(item.choiceHeading)) || forbidden(item, route.forbid)) {
+      if (blockedGuestAction(item, route.forbid)) {
         return { problem: 'permission', problemLine: item.line };
       }
     }
