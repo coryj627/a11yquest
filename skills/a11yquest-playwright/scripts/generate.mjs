@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
-import { panelSubject } from './sealed-panel.mjs';
+import { panelAllowed, panelSubject } from './sealed-panel.mjs';
 import { choiceRoles } from './heading-choice.mjs';
 import { navigationBase, navigationCandidate, interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
 import { menuTarget } from './menu-links.mjs';
@@ -185,8 +185,7 @@ function validateGuest(plan) {
       const { input, control, check, url, anchor, scopePath } = step;
       assert(!step.effect && (!step.hides || check === 'dismiss') && step.value === undefined);
       if (Object.hasOwn(step, 'sealedPanel')) {
-        assert(step === plan.steps.at(-1) && (panelSubject(control.name) ||
-          (plan.journey.revision > 1 && !unsafeGuestAction(control.name))) && control.role === 'button' &&
+        assert(step === plan.steps.at(-1) && panelAllowed(control.name, plan.journey.revision > 1) && control.role === 'button' &&
           check === 'disclosure' && input === 'click' && typeof step.sealedPanel === 'string' &&
           /^[0-9a-f]{64}$/.test(step.sealedPanel) && !step.menu && !step.navigation && !step.choice &&
           !scopePath.some(s => unsafeGuestAction(s.name)));
@@ -529,8 +528,10 @@ export function render(plan) {
         const proof = embed('sealed-panel.mjs');
         // Only a later revision can retain a seal for an ordinary label.
         // Keep the exact guard bytes of previously approved subjects.
+        const policy = 'panelAllowed(name, true)';
+        assert(proof.includes(policy), 'Preserve the original final section policy.');
         network += panelSubject(plan.steps.at(-1).control.name)
-          ? proof.replace('(!panelSubject(name) && unsafeGuestAction(name))', '!panelSubject(name)') : proof;
+          ? proof.replace(policy, 'panelSubject(name)') : panelAllowed + '\n' + proof;
       }
       if (modal) network += embed('dialog-launcher.mjs');
       if (dismiss) network += embed('dialog-action.mjs');

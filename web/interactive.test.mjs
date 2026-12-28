@@ -3768,3 +3768,27 @@ test('section edit support preserves earlier choice edits and the unchanged pane
   const updated = await app('approve', { token: result.approve });
   assert.equal(updated.revision, 2);
 });
+
+test('section edit preserves quoted labels including a leading article', async t => {
+  const { net, allow, edit } = await savedPanel(t);
+  net.article = panelExample + nextPanel.replace('Public records', 'The Archive');
+  const review = await edit('Instead of expanding Billing history, expand “The Archive”');
+  assert.equal(review.remaining.at(-1).name, 'The Archive');
+  const result = await allow(review);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.confirmed.at(-1).control.name, 'The Archive');
+});
+
+test('section edit stops before an earlier choice with changed heading evidence', async t => {
+  const { net, app, explore, allow } = setup(t);
+  net.body = density(radio + wide) + panelExample + nextPanel;
+  const first = await explore(choose + '\n' + panelRequest);
+  assert.equal(first.status, 'complete', first.reason);
+  const saved = await app('approve', { token: first.approve });
+  net.body = net.body.replaceAll('h2', 'h3');
+  const result = await allow(await app('revise', { key: saved.key, request: 'Expand Public records instead' }));
+  assert.equal(result.status, 'interrupted');
+  assert.equal(result.reason, 'unrelated');
+  assert.equal(result.uncertain, false);
+  assert.deepEqual(result.confirmed, []);
+});

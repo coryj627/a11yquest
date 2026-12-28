@@ -140,12 +140,13 @@ export function revise(parent, request) {
     const expand = /^(?:please )?expand (.+?) instead(?: of (.+))?$/i.exec(phrase);
     const instead = /^instead of expanding (.+?),? expand (.+)$/i.exec(phrase);
     const prior = expand?.[2] ?? instead?.[1] ?? field?.[1];
-    const name = unquote(expand?.[1] ?? instead?.[2] ?? field?.[2] ?? '');
+    const label = expand?.[1] ?? instead?.[2] ?? field?.[2] ?? '';
+    const name = unquote(label);
     checkPanel(start && target?.kind === 'expand' && target.sealedPanel && !reminder &&
       (!prior || same(unquote(prior), lastStep.control.name)) && !same(name, lastStep.control.name) &&
       /^[\p{L}\p{N}][\p{L}\p{N} '-]*$/u.test(name) &&
       !/\b(?:or|then|also|never|instead|stop|not|and|activate|expand|open|click|follow|unless|except|under|using|press|focus|hover|select|check|visit|go|change)\b/i.test(name));
-    replace(target, 'Expand ' + name);
+    replace(target, 'Expand ' + label);
     target.name = name;
     changes.set(lastStep.path, 'panel');
   } else if (pair) {
@@ -265,7 +266,7 @@ export function revise(parent, request) {
           (step.sealedPanel !== prior.sealedPanel) !== replacePanel)) return false;
     }
     if (renamed && !same(step.control.name, intentFor(prior).name)) return false;
-    if (pair && (!isDeepStrictEqual(step.choice, prior.choice) || step.nativeFrom !== prior.nativeFrom ||
+    if ((pair || replacePanel) && (!isDeepStrictEqual(step.choice, prior.choice) || step.nativeFrom !== prior.nativeFrom ||
         !isDeepStrictEqual(step.navigation, prior.navigation))) return false;
     if (change === 'value' && step.value !== intentFor(prior).value) return false;
     if (observed && prior.check === 'value' && prior.initial !== observed.value) return false;
