@@ -277,7 +277,7 @@ export function openingMenu(request, policy, requireClosed, initial, opener) {
   if (!exposed) return request;
 }
 
-export function requirements(brief, interactiveStart) {
+export function requirements(brief, interactiveStart, retainPanel = false) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];
   let stop, stopLine, arrivalLine, issue;
@@ -381,7 +381,8 @@ export function requirements(brief, interactiveStart) {
       issue ??= { problem: 'stop', problemLine: stopLine };
     }
   }
-  if (interactiveStart && last === actions.at(-1) && last?.kind === 'expand' && panelSubject(last.name) &&
+  if (interactiveStart && last === actions.at(-1) && last?.kind === 'expand' &&
+      (panelSubject(last.name) || (retainPanel && !unsafeGuestAction(last.name))) &&
       !last.top && !last.section && !stop && !arrivalLine && !issue) {
     const request = /^(?:please )?expand (?:the )?(.+)$/i.exec(last.wording);
     if (request && unquote(request[1]) === last.name) last.sealedPanel = true;
@@ -502,7 +503,7 @@ export function resolve(intent, observation, route, environment, previous, conte
     if (options.length !== 1) return { reason: 'indistinguishable' };
     const [item] = options;
     if (intent.sealedPanel) {
-      if (intent !== route.actions.at(-1) || kind !== 'expand' || !panelSubject(item.name) ||
+      if (intent !== route.actions.at(-1) || kind !== 'expand' || (unsafeGuestAction(item.name) && !panelSubject(item.name)) ||
           item.role !== 'button' || item.within.some(s => unsafeGuestAction(s.name)) ||
           controls.filter(c => c.name && lower(c.name) === lower(name)).length !== 1) return { reason: 'permission' };
     } else if (unsafeGuestAction(item.name)) return { reason: 'permission' };

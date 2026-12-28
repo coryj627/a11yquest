@@ -249,3 +249,17 @@ For [#336](https://github.com/coryj627/a11yquest/issues/336), evaluate whether t
 **Review findings.** The first prototype could arm the click during a pending connection, accepted a transparent button and missed a second owner added after expansion. Controlled checks reproduced all three. The guard now refuses arming while a lookup, connection or response is outstanding. A shared check verifies the visible button, both original identifiers, unique ownership and the panel state at preparation, dispatch and confirmation. Separate tests with a held lookup and a held connection stopped before the click. Both misleading pages stopped as well.
 
 A follow-up reproduced two more problems. A permitted starting redirect left the guest counting an outstanding response. A transparent descendant could hide the label or all the panel text. Count the redirect as finished only after the host disposes of the response. Check rendered text inside the control and the expanded panel. The redirect now completes in exploration and fresh ZIP replay. Both transparent text cases stop. A separate four-action ZIP completed on simulated documents and stopped after three verified steps when the last control started expanded.
+
+## Changing the final section
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [#341](https://github.com/coryj627/a11yquest/issues/341) · [Keyboard review](../unfamiliar-site-sessions.md#keyboard-retry-through-visit-review)
+
+**Automated pilot.** After the keyboard review, an unrelated technical check on disconnected pages tested a change to the final expansion. Four requests stopped locally. The existing section edit expected a separate result and the editor offered a link example. The original stayed saved. There was no author edit in this pilot.
+
+**Decision.** For a [final expansion with requests blocked](#final-expansion-with-requests-blocked), let the author ask for another section by name. Check any supplied original name. Show the saved and proposed sections. Reparse the whole brief and compare the ordered actions, restrictions and stop. An ordinary replacement label must retain the stronger request and evidence checks. A protected subject must still qualify independently. A caller cannot supply the old binding or opt into this flow by sending a flag.
+
+**Before dispatch.** Require fresh authorization. Preserve every earlier action, the page, control type and container path. Stop before pressing a renamed copy of the old pair. An edit to an earlier choice must instead keep the original pair. Do not compare a button name alone. Browser verification, receipt reconstruction, handoff and ZIP replay must agree on the approved action. Bind a new pair only after verification. Keep the earlier version separately usable.
+
+**Offline verification.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-concurrency=1 --test-name-pattern='section edit' web/interactive.test.mjs web/browser.test.mjs`. Check refusal, a mismatch, focus and recovery using the keyboard and Guidepup Virtual. Reopen both versions, replay both ZIPs independently, and change the identifiers in each replay. Compare previously generated runner bytes separately. No public visits or AI transfers.
+
+**Observed limits.** The first implementation caught reused identifiers only after pressing. A regression check now requires a stop before dispatch. The changed pairs stopped before the last action on fresh replay. These results concern simulated pages. They do not establish author recovery or support for a public site's markup.

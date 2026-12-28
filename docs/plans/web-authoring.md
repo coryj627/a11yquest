@@ -30,6 +30,8 @@ Use a public site you have permission to visit. The default browser can follow a
 
 For a [final expansion](specs/guided-discovery.md#final-expansion-with-requests-blocked) such as “Expand Billing history”, review what the browser can do. It must find one button that opens its own hidden section. The browser blocks further requests before pressing it and stops after checking the section. It cannot fill in or submit billing information.
 
+To [change that final section](specs/guided-discovery.md#changing-the-final-section), open **Revise journey** and name the new section. For example, “Expand Public records instead of Billing history.” Check both section names before allowing the visit. The browser must find the new section on the same page and block further requests before opening it. The original stays saved.
+
 If you know the link name, you can say “Go to Exhibits”. Review will show that the guest will look for one link with that name on the current page. If another control could match, the guest stops. Keep any location you care about in the instructions.
 
 For a link in the [header navigation](specs/guided-discovery.md#header-navigation), try “Go to Exhibits using the header navigation”. Check the name and location before allowing the visit. If the page does not identify that area or has several matching links there, the browser stops. Put the starting address in the address field. You can also repeat it at the start of your instructions.

@@ -648,6 +648,10 @@ function explore(draft, interpretation) {
       work.append(el('p', 'Allow these steps once in a fresh, signed-out browser. You can stop at any time.'),
         el('h2', 'Steps to try'), list(state.remaining.map(requirement), true));
       boundaries(state);
+      const priorSection = previous?.steps.at(-1)?.finalSection;
+      if (priorSection && priorSection.toLowerCase() !== state.remaining.at(-1).name.toLowerCase()) {
+        work.append(el('p', 'The saved journey expands “' + priorSection + '”. This visit must find a different section.'));
+      }
       if (state.previousItem) work.append(el('p', 'A replacement must be in the same list as “' + state.previousItem + '”.'));
       work.append(el('h2', 'Visit limits'), list([
         state.redirect ? 'The starting address may redirect once to ' + state.redirect : 'No redirects are allowed.',
@@ -1215,6 +1219,7 @@ function revisionEditor(previous, change) {
   show(1, 'Revise your journey', { journey: previous, stages: guestStages });
   const options = previous.steps.filter(s => s.selectedOption);
   const close = previous.steps.at(-1)?.closeButton;
+  const section = previous.steps.at(-1)?.finalSection;
   const lead = options.length && close
     ? 'You can change a choice and the last dialog button together. You can put each change on its own line.'
     : 'Describe one change.';
@@ -1223,9 +1228,12 @@ function revisionEditor(previous, change) {
     work.append(el('h2', 'Current choices'), list(options.map(step => step.instruction)));
     if (close) work.append(el('p', 'The last dialog button is “' + close + '”.'));
   }
+  if (section) work.append(el('p', 'The last step expands “' + section + '”. The journey stops when the section opens.'));
   const label = el('label', 'What should change?');
   label.htmlFor = 'change';
-  const example = options.length
+  const example = section
+    ? 'To expand a different section, try “Expand News instead.” The earlier steps stay the same.'
+    : options.length
     ? 'Name both the new and current choices. For example, “Select Wide instead of Compact.”' +
       (close ? ' On the next line you can add “Activate Close instead of Proceed.”' : '')
     : previous.steps.some(s => s.role === 'searchbox')

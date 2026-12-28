@@ -125,6 +125,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
     return { instruction, outcome, role: control.role, within: within?.name, url,
       ...(checks?.[i]?.choice && { selectedOption: control.name }),
       ...(checks?.[i]?.check === 'dismiss' && { closeButton: control.name }),
+      ...(checks?.[i]?.sealedPanel && { finalSection: control.name }),
       ...(guestMode && { input: plan.steps[i].input }) };
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),

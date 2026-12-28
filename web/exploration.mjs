@@ -29,7 +29,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       const url = address(data.url);
       const interactive = enabled && (!revision || revision.parent.plan.guestPolicy === 2);
       if (revision?.parent.plan.guestPolicy === 2 && !interactive) throw new Problem('This revision needs interactive guest mode.');
-      const route = requirements(data.brief, interactive ? url : undefined);
+      const route = requirements(data.brief, interactive ? url : undefined, revision?.retainPanel);
       if (!route.problem) Object.assign(route, capability(route, environment, simulateCart, interactive));
       // A lost preview response must not strand the draft for five minutes.
       // Only a local, unused preview may be replaced without an explicit stop.
@@ -337,7 +337,12 @@ export function exploration(root, { address, open, environment, simulateCart, in
             if (menu && !steps.length && openingMenu(menu, mode.menuWait, counts.withheldXHR || menuData, context.initial, step)) {
               browser.menu = menuEvidence(browser.page, byRole, observedContainers, menu);
             }
-            const baseline = await dispatch(browser, step, steps.at(-1), signal, mark, before, intent, mapping);
+            // Compare the live pair before clicking. Keep the old digest
+            // local to this dispatch, outside the new plan and its ZIP.
+            const previousPanel = step.sealedPanel && revision?.parent.plan.steps.at(-1).sealedPanel;
+            const action = previousPanel
+              ? { ...step, [revision.replacePanel ? 'replacesPanel' : 'sealedPanel']: previousPanel } : step;
+            const baseline = await dispatch(browser, action, steps.at(-1), signal, mark, before, intent, mapping);
             after = await verifyTransition(browser, step, options, pin, transition, soleHeading, baseline);
             if (browser.menu) {
               Object.assign(after, await browser.menu.after(step));

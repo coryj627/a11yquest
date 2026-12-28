@@ -1741,3 +1741,40 @@ test('keyboard and Virtual review a terminal disclosure and hear its boundary be
   await heading('Revision 1 saved');
   assert.deepEqual(net.requests, ['/', '/article', '/arctic', '/polar']);
 });
+
+test('keyboard and Virtual review a section edit with the same request block and separate visit', async t => {
+  const { net, page, input, brief, press, heading } = await guestEditor(t, 2, {});
+  const read = await reader(page, 160);
+  const panel = (id, title) => '<button type="button" id="toggle' + id + '" aria-expanded="false" aria-controls="' + id +
+    '" onclick="this.ariaExpanded=\'true\';' + id + '.hidden=false">' + title + '</button>' +
+    '<div role="region" hidden id="' + id + '" aria-labelledby="toggle' + id + '">Information</div>';
+  net.body = '<h1>Library</h1>' + panel('archive', 'Billing summary') + panel('library', 'Public records');
+  await input.fill(start);
+  await brief.fill('Expand Billing summary');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Revise journey');
+  await heading('Revise your journey');
+  assert.match(await read('Review change'), /Billing summary[\s\S]*Expand News instead/);
+  const change = page.getByLabel('What should change?');
+  await change.fill('Expand Public records instead of Other');
+  await press('Review change');
+  await expect(page.locator('#change')).toHaveValue('Expand Public records instead of Other');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(page.locator('#error')).toContainText('Name the new section to expand');
+  await change.fill('Expand Public records instead');
+  await press('Review change');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Public records[\s\S]*Block further requests[\s\S]*Billing summary/);
+  assert.deepEqual(net.requests, ['/']);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /Billing summary[\s\S]*Public records/);
+  await press('Approve and save plan');
+  await heading('Revision 2 saved');
+  assert.deepEqual(net.requests, ['/', '/']);
+});

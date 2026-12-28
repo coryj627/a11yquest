@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { unsafeGuestAction } from './interactive.mjs';
 
 // These are subjects, never verbs. Only an explicit final expansion can
 // propose one. This does not change the address or transaction policies.
@@ -51,12 +52,13 @@ export async function preparePanel(page, target, element, step) {
   const timeout = 3000;
   const state = panelGuards.get(page);
   const name = step.control.name;
-  if (!state || state.pin || state.pending || !panelSubject(name)) throw new Error();
+  if (!state || state.pin || state.pending || (!panelSubject(name) && unsafeGuestAction(name))) throw new Error();
   const pin = await target.evaluateHandle(panelPair, { element, name, expanded: false }, { timeout });
   const ids = await pin.evaluate(value => value?.ids);
   if (!ids) throw new Error();
   const digest = hash('sha256', JSON.stringify(ids));
   if (step.sealedPanel !== true && step.sealedPanel !== digest) throw new Error();
+/* author */  if (step.replacesPanel === digest) throw new Error();
   const region = page.getByRole('region', { name, exact: true });
   if (await region.count()) throw new Error();
   // No await between checking outstanding work and locking the guest.
