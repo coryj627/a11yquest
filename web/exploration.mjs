@@ -59,7 +59,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     }
     const mode = interactive ? { interactive: true, fetchPolicy: 1, storagePolicy: 1, scriptPolicy: 2, stylePolicy: styles?.size ? 2 : 1 } : {};
     if (interactive) {
-      if (route.actions.some(a => a.kind === 'choice' || a.kind === 'launcher')) options.choices = true;
+      if (route.actions.some(a => a.kind === 'choice' || a.kind === 'launcher' || a.navigation?.area === 'page')) options.choices = true;
       options.requested = route.actions.map(a => a.name).filter(Boolean);
       for (const action of route.actions) {
         if (!action.navigation?.section && action.kind !== 'launcher') continue;
@@ -90,7 +90,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       options.listEdit = { prior: revision.listSource, start: landing ?? start, name: only.name };
       if (interactive) options.requested.push(revision.listSource.control.name);
     }
-    if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link' && !only.navigation?.section) {
+    if (environment === 'Public' && route.actions.length === 1 && only.kind === 'link' && !only.navigation?.section && only.navigation?.area !== 'page') {
       options.linkName = only.name;
     }
     const counts = { requests: 0, blockedRequests: 0 };

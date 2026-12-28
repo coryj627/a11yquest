@@ -154,14 +154,19 @@ export const unquote = name => name.replace(/^(?:"([^"]+)"|“([^”]+)”)$/, (
 
 // A navigation label never supplies a URL. Keep uncertain wording out of
 // the ordinary open/button grammar until the author can clarify it.
-export function navigationRequest(part) {
+export function navigationRequest(part, allowPage = false) {
   const match = /^(?:please )?(?:go to|open|follow|activate|click) (.+?) (?:using|in|via) (?:the )?(header|side) nav(?:igation)?$/i.exec(part);
-  if (!match) return;
-  const area = lower(match[2]);
-  const [label, group, extra] = match[1].split(/ under /i);
+  // A plain destination is only a proposed link on this page. Never use
+  // it as an address or guess a landmark that the author did not name.
+  const plain = !match && allowPage && /^(?:please )?go to (.+)$/i.exec(part);
+  if (!match && !plain) return;
+  const area = match ? lower(match[2]) : 'page';
+  const [label, group, extra] = (match || plain)[1].split(/ under /i);
   const name = unquote(label);
   const section = group && unquote(group);
   if (extra !== undefined || (area === 'side' && !section)) return;
+  if (plain && (group !== undefined || !/^\p{L}/u.test(name) ||
+      /\b(?:localhost|www|https?|on|at|outside|inside|within|through|with|via|nav|navigation|sidebar|go|expand|check|uncheck|use|tap|pick|choose|type|enter|submit)\b/i.test(name))) return;
   // A control word can be part of a destination's name. Only a fully
   // scoped request can offer this reading without an explicit link cue.
   const base = section ? navigationBase(name) : name;
@@ -289,7 +294,7 @@ export function requirements(brief, interactiveStart) {
         const located = interactiveStart && sidebarLocation(part);
         const sidebar = located && sidebarRequest(part, located);
         if (located && !sidebar) issue ??= { problem: 'sidebar', problemLine: line + 1 };
-        const link = interactiveStart && navigationRequest(part);
+        const link = interactiveStart && navigationRequest(part, true);
         if (interactiveStart && !link && /^(?:please )?go to /i.test(part)) {
           const address = startingAddress(part.replace(/^(?:please )?go to /i, ''));
           if (!actions.length && (address === interactiveStart || address + '/' === interactiveStart)) continue;

@@ -14,6 +14,7 @@ export function startingAddress(input) {
 // Keep page-supplied names and values separate from the host's instructions.
 // The editor renders all of these strings as text, including addresses.
 function navigationArea({ area, section }) {
+  if (area === 'page') return ' on the current page';
   return (section ? ' under “' + section + '”' : '') + ' in the ' + area + ' navigation';
 }
 
@@ -121,7 +122,7 @@ export function requirement(intent) {
       if (intent.menu) text = 'Follow “' + intent.name + '” in “' + intent.menu + '”';
       if (intent.navigation) {
         text = 'Follow the link “' + intent.name + '”' + navigationArea(intent.navigation);
-        if (intent.navigation.section) text += '. Use only a link with this full name. Stop if another control could match.';
+        if (intent.navigation.section || intent.navigation.area === 'page') text += '. Use only a link with this full name. Stop if another control could match.';
       }
       break;
   }
@@ -168,7 +169,7 @@ export const explanation = {
   controlType: 'Is this a link name or do you want to open a dialog? For a link, include the full name and location, such as “Activate Calendar Dialog under Widgets in the side navigation”. To open a dialog, name the button you want to activate, such as “Activate Preview Dialog”. Keep any required dialog name in your instructions.',
   competingControl: 'The browser found another control that could match in the requested area. It stopped before choosing one.',
   sidebar: 'For a sidebar, name one control to focus on or hover over. Keep the location. Other sidebar actions or additional locations cannot be verified here.',
-  navigation: 'Is this the starting address or a link name? Use the same address as above, or name the link and its location, such as “Go to News using the header navigation”. Keep any other steps and checks.',
+  navigation: 'Is this the starting address or a link name? Repeat the starting address exactly or name one link, such as “Go to News”. Keep any location, other steps and checks.',
   destination: 'The destination is outside this visit or would leave you on the same page.',
   value: 'The field does not have the starting value needed for this change.',
   scope: 'The requested page or dialog is missing.',

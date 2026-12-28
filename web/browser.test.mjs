@@ -1139,7 +1139,7 @@ test('keyboard and Virtual distinguish an unclear destination from a header link
   net.body = '<header><nav><a href="/article">Exhibits</a></nav></header>';
   net.article = '<h1>Exhibits</h1>';
   await input.fill(start);
-  await brief.fill('Go to Exhibits');
+  await brief.fill('Go to Exhibits in navigation');
   await press('Review new site');
   await heading('Check your instructions');
   assert.match(await read('Edit brief'), /Line 1[\s\S]*link name[\s\S]*No page was requested[\s\S]*Go to Exhibits/);
@@ -1701,4 +1701,18 @@ test('keyboard and Virtual review sidebar focus and hover without allowing a cli
   await press('Approve and save plan');
   await heading('Revision 1 saved');
   assert.deepEqual(net.requests, ['/']);
+});
+
+test('keyboard and Virtual review a named page link before an independent visit decision', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page);
+  await input.fill(start);
+  const request = 'Go to Exhibits, activate Arctic, open the Polar Guide, then expand Habitat.';
+  await brief.fill(request);
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Follow the link “Exhibits” on the current page[\s\S]*Arctic[\s\S]*Polar Guide[\s\S]*Expand “Habitat”/);
+  await press('Return without visiting');
+  assert.equal(await brief.inputValue(), request);
+  assert.deepEqual(net.lookups, []);
 });

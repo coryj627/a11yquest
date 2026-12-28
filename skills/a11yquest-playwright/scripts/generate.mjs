@@ -206,7 +206,8 @@ function validateGuest(plan) {
         assert(['focus', 'hover'].includes(input) && input === check && ['button', 'link'].includes(control.role) &&
           navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
       } else if (step.navigation) {
-        assert(['side', 'header'].includes(step.navigation.area));
+        if (step.navigation.area === 'page') assert.deepEqual(step.navigation, { area: 'page' });
+        else assert(['side', 'header'].includes(step.navigation.area));
         if (Object.hasOwn(step.navigation, 'section')) assert(typeof step.navigation.section === 'string' && step.navigation.section.trim());
         assert(control.role === 'link' && input === 'click' &&
           navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
@@ -385,9 +386,11 @@ export function render(plan) {
   const dismiss = interactive && plan.steps.at(-1)?.check === 'dismiss';
   const withDismiss = source => source.replace(/^\/\* dismiss \*\/([^\n]*\n)/gm, (_, line) => dismiss ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
+  const pageLink = interactive && plan.steps.some(step => step.navigation?.area === 'page');
+  const withPageLink = source => source.replace(/^\/\* page link \*\/([^\n]*\n)/gm, (_, line) => pageLink ? line : '');
   const sections = interactive && plan.steps.some(step => step.navigation?.section);
-  const withSections = source => source.replace(/^\/\* section \*\/\n([\s\S]*?)^\/\* end section \*\/\n/gm,
-    (_, block) => sections ? block : '');
+  const withSections = (source, include = sections) => source.replace(/^\/\* section \*\/\n([\s\S]*?)^\/\* end section \*\/\n/gm,
+    (_, block) => include ? block : '');
   const withPassive = source => source.replace(/^\/\* passive \*\/([^\n]*\n)/gm, (_, line) => passive ? line : '');
   const withXHR = source => source.replace(/^\/\* bag \*\/([^\n]*\n)/gm, (_, line) => bag ? line : '')
     .replace(/^\/\* xhr \*\/([^\n]*\n)/gm, (_, line) => {
@@ -511,14 +514,14 @@ export function render(plan) {
       if (choices) network += embed('heading-choice.mjs');
       const modal = plan.steps.some(step => step.check === 'dialog');
       const sidebar = plan.steps.some(step => step.navigation?.area === 'sidebar');
-      if (!choices && (modal || sidebar)) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
+      if (!choices && (modal || sidebar || pageLink)) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
       if (modal) network += embed('dialog-launcher.mjs');
       if (dismiss) network += embed('dialog-action.mjs');
       const actions = withDismiss(withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n')))
         .replace(/^\/\* modal \*\/([^\n]*\n)/gm, (_, line) => modal ? line : '')
         .replace(/^\/\* choice \*\/([^\n]*\n)/gm, (_, line) => choices ? line : '');
       if (sections || modal) network += navigationBase + '\n';
-      const candidate = withSections(navigationCandidate.toString())
+      const candidate = withPageLink(withSections(navigationCandidate.toString()))
         .replace(/^\/\* sidebar \*\/([^\n]*\n)/gm, (_, line) => sidebar ? line : '');
       network += plan.steps.some(step => step.navigation)
         ? candidate + '\n' + actions.replace(/^\/\* navigation \*\//gm, '')
@@ -577,7 +580,10 @@ export function render(plan) {
         last.url && last.shows?.role === 'heading' && last.shows.name, 'Verify the final link and stop on arrival.');
     }
     assert(mode === 'public' || (plan.environment === 'Local' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(plan.start)));
-    network += '\n' + withSections([discoveredTarget, prepareAction, verifyDiscovered].join('\n'));
+    const shared = withSections([discoveredTarget, prepareAction, verifyDiscovered].join('\n'), sections || pageLink);
+    // Preserve the previously approved section-only guard byte for byte.
+    network += '\n' + (pageLink ? shared : shared.replace(
+      "(action.navigation?.section || action.navigation?.area === 'page')", 'action.navigation?.section'));
   }
   // A callback preserves literal $ replacement tokens in serialized page data.
   return withPassive(withFetch(withScripts(withStyles(withStorage(withWait(withData(withDismiss(withInline(withRecovery(template)))))))))).replace(/^\/\* (interactive|classic) \*\/([^\n]*\n)/gm, (_, scope, line) =>
