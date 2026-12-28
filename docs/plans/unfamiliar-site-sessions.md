@@ -444,3 +444,13 @@ For [#317](https://github.com/coryj627/a11yquest/issues/317), the first instruct
 For [#321](https://github.com/coryj627/a11yquest/issues/321), the original five instructions and single header action matched their previews. In the [one-worker public trial](specs/guest-worker-live.md), all 35 startup receipts were present. A second dynamic request arrived before the first observed dynamic hold. The guest stopped at 30.844 ms without looking up either address. The offline fixture reproduced this ordering with either worker strategy.
 
 **The header click remains unverified.** No public ZIP, replay, retry, participant session or model transfer occurred. Keep [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) open.
+
+### Offline VoiceOver save with the original wording
+
+One returning author reported saving a journey with VoiceOver and the keyboard alone in the local Chrome exercise. The author said it was clear what had run and the saved journey made sense. The previous workspace had expired before this check. The facilitator opened a fresh one and provided the same address and five lines for reference. The workspace was removed after the exercise.
+
+This follow-up tested recovery on the [author's earlier task](#author-selected-check) with the original wording available and a [three-page simulation](specs/queue-journey.md). It preserves the first interruption. The disconnected guest had a single visit decision for exploration and a separate save decision. The exercise disabled provider calls, separate test runs and exports. No study log was collected. Exact input, button counts, time, initial interruptions in the new session and use of built-in help were unmeasured.
+
+**Separate automated check.** On [the merged build](https://github.com/coryj627/a11yquest/commit/a242960d4ecdf8b2546183112d1304d59e340654), the local interface reached the saved version with three button activations after entering the brief. Reviewing the request made zero site requests. Allowing one guest journey produced 47 simulated requests. Saving produced no additional request. A separate fresh ZIP replay confirmed all five actions in the test harness. The participant did not have to replay a ZIP.
+
+Keep [#118](https://github.com/coryj627/a11yquest/issues/118) open for the original site. This check establishes the author's understanding of the offline save. The public site, independent wording on a new task, keyboard-only authoring, revision and receipt of the selected ZIP remain separate checks under [#56](https://github.com/coryj627/a11yquest/issues/56).
