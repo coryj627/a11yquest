@@ -4,6 +4,8 @@
 
 **The author could save journeys and receive ZIPs with both access methods. Independent authoring from a self-chosen site and goal remains unverified.** The author reported having to adapt a request to the app’s expected wording and work through too many confirmations. These sessions used small, purpose-built sites and directed tasks. Both limited what we could learn.
 
+**Current scope.** The [two new independent sessions](unfamiliar-site-authoring.md#two-independent-author-sessions) cover #56 and #118 together. The original live case remains open under [#345](https://github.com/coryj627/a11yquest/issues/345). Earlier instructions to wait for that site are part of the historical record.
+
 ## Observed outcomes
 
 One returning participant used Chrome in two sessions on [build `402080f`](https://github.com/coryj627/a11yquest/tree/402080f5d04dac36fcafbaa42bbec826a16515e5). The participant agreed separately to participation, local observation and anonymous reporting. Access methods are self-reported. No facilitator operated the study tabs during the tasks.
@@ -492,3 +494,7 @@ The revision took one local preview, one permission to explore, one save, one ex
 About 94 seconds elapsed from submitting the revision request to the host releasing the ZIP. That interval includes decisions and excludes drafting. Host operations took about 1.2 seconds, including 1.1 seconds of exploration. Active time, perceived waits and use of in-app help remain unknown.
 
 Each of the three disposable guests made four simulated document requests. Review, saving and export made none. No public visit, separate run or provider request occurred. The guests closed and the facilitator removed the temporary workspace. The downloaded file stayed with the author. [#56](https://github.com/coryj627/a11yquest/issues/56#issuecomment-8160432268) and [#118](https://github.com/coryj627/a11yquest/issues/118#issuecomment-8160432995) remain open for independent checks.
+
+### Keyboard retry after the visit labels changed
+
+After [PR #344](https://github.com/coryj627/a11yquest/pull/344), the returning author [reported](https://github.com/coryj627/a11yquest/issues/56#issuecomment-8165639480) declining the first visit, changing the final section and reaching plan review with the keyboard alone on familiar simulated pages. The session log was unavailable. The reply did not separately establish assistance, active time or understanding of what had run. The [automated check](https://github.com/coryj627/a11yquest/issues/343#issuecomment-8160509647) verified refusal before lookup and one corrected exploration. Its counts apply only to that check.

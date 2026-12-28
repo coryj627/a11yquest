@@ -64,7 +64,9 @@ Classify each stage as independently completed, assisted, stopped, unobserved or
 
 [Milestone 6 plan](../unfamiliar-site-authoring.md) · [Acceptance criteria](unfamiliar-site-authoring.md#author-trial) · [Issue #56](https://github.com/coryj627/a11yquest/issues/56)
 
-Use the consent, timing and first-attempt rules above. The earlier prepared tasks keep their visit-disabled host. An unfamiliar site session needs real exploration on a disposable local site. Block separate test runs, public visits, provider calls and any other network destination. A downloaded journey references this short-lived site. Do not ask the participant to execute or share it.
+Use the consent, timing and first-attempt rules above. The earlier prepared tasks keep their visit-disabled host. The setup and task sequence below apply to the original directed exercises. For the new author-selected tasks, use the [follow-up protocol](#follow-up-after-the-directed-exercises).
+
+The original directed exercise needs real exploration on a disposable local site. Block separate test runs, public visits, provider calls and any other network destination. A downloaded journey references this short-lived site. Do not ask the participant to execute or share it.
 
 ### Setup for the facilitator
 
@@ -85,3 +87,12 @@ Explain the sequence in the task card, or give the revision separately after the
 ### Follow-up after the directed exercises
 
 The [first sessions](../unfamiliar-site-sessions.md) were directed checks. For the next assessment, replace the article task card with the author’s own site and goal. Separately establish allowed scope before visiting or sharing information. Let the author describe the task and a change naturally. Keep the first interruption and any adaptation by the author or facilitator visible. A test on a revised tool can establish recovery on that task. Use another unfamiliar case for claims about broader transfer.
+
+[Shared decision for #56 and #118](../unfamiliar-site-authoring.md#two-independent-author-sessions) · [Separate live compatibility work](https://github.com/coryj627/a11yquest/issues/345)
+
+1. Use a fresh private workspace and a different unmodeled public site for each access method. The same person may participate twice. Record prior familiarity and count people separately from sessions. Check the equipment on unrelated synthetic pages. Do not visit the chosen site, prepare controls or rehearse the task before the first attempt.
+2. Agree on the starting address and a routine signed-out goal. Limit the study to this guest journey and an ordinary revision. Keep separate tests, model transfers, accounts, submissions and consequential actions disabled. The author decides about each visit in the app. Use the ordinary interactive guest safeguards. Stop on a scope mismatch.
+3. Give the goal without examples, button names or corrections to the author's wording. Ask the author to decline the first visit, correct the draft in their own words, then explore and save if it matches. Preserve the first interruption before offering assistance. After the first save, collect the author's own edit. Keep both versions and ask for only the revised download.
+4. For #56, verify the intended actions and stop, the unchanged original, the linked revision, the local reader handoff and the selected preview against the ZIP released. Ask separately about receipt, version, contents, help and time. Separate setup, active time, interruptions and host waits. Do not infer receipt or understanding from a download response.
+5. For #118, record decisions and compare like actions against the [controlled counts](../unfamiliar-site-sessions.md#routine-guest-decisions). Distinguish a deliberate refusal and fresh review from redundant permission for the same action. Check that only allowed visits reached the site. Ask what ran, what remained optional and whether any action surprised the author. Keep button counts, host requests and reported effort separate.
+6. Preserve the first outcome even when the author recovers. Use consented action categories and relative times only in the study log. Keep the ordinary private workspace local, remove temporary data after reconciliation and leave downloads with the author. Report anonymized findings and limitations. An incomplete or unsupported task stays visible.

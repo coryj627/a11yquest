@@ -83,6 +83,10 @@ Follow-ups from the [participant sessions](independent-authoring.md#participant-
 - [#110 — Review a link choice against the approved journey](https://github.com/coryj627/a11yquest/issues/110) · [Choice and stopping rule](specs/discovered-revisions.md#choosing-a-different-link)
 - [#113 — Verify a replacement link in the same list](https://github.com/coryj627/a11yquest/issues/113) · [Browser evidence and approval](specs/discovered-revisions.md#another-item-in-the-same-list)
 
+## Independent follow-up
+
+- [#345 — Original public navigation and dialog journey](https://github.com/coryj627/a11yquest/issues/345) · [Scope and preserved evidence](unfamiliar-site-authoring.md#two-independent-author-sessions). This remains unscheduled outside Milestone 6. The two new author sessions check #56 and #118 together.
+
 ## Earlier research
 
 The original four-level benchmark, earlier pilot proposal, and session handoff remain background material. The interview expanded the scope to include Guidepup generation and execution. Earlier candidate comparisons were proposals, with no measured winner.
