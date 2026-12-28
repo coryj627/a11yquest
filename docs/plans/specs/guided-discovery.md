@@ -151,3 +151,22 @@ node --test web/browser.test.mjs web/discovery.test.mjs web/exploration.test.mjs
 - A separate keyboard check in Chrome for Testing exercised ten views at 100%, 200%, 400% and 500% page zoom. These covered the draft, visit review, refusal, question, error, selection, action, repeated result, final review and interruption. At widths down to 256 CSS pixels there was no horizontal page scrolling. axe-core 4.14.1 reported no violations under the selected A, AA and best-practice rules in those 40 views.
 
 These checks used controlled documents and synthetic data. They establish no native screen reader outcome or independent author result. [Technical trials](https://github.com/coryj627/a11yquest/issues/55) and [author sessions](https://github.com/coryj627/a11yquest/issues/56) remain separate.
+
+## Revising a choice and a dialog button
+
+[Milestone 6 delivery order](../unfamiliar-site-authoring.md#delivery-order) · [#328](https://github.com/coryj627/a11yquest/issues/328) · [Author instructions](../web-authoring.md#revise-a-journey-on-a-new-site)
+
+An author wanted to replace a choice under a heading and the last dialog button in one revision. The first attempt on a reconstructed, disconnected journey stopped in the editor before any lookup. The existing single-field edits could express neither change together. The original saved exercise had already been disposed of.
+
+### Scope and acceptance
+
+- Offer the current choices and final button when applicable. Interpret a named choice replacement locally, optionally followed by a named final button replacement. Both old names must match their saved actions. A missing clause after “and instead of”, an ambiguous target or an extra instruction must never turn into a partial edit.
+- The browser cannot decide which two saved actions an edit refers to. Bind them to their original step paths and reuse the existing choice and dialog parsers. Reparse the complete instructions, preserving the other steps, action kinds, order, stop and prohibitions. Refuse to change a literal stop naming the old option.
+- Show the complete proposed route before the author allows one fresh guest exploration. Recheck the destinations, heading, depth, role, selection and modal identity. Require a unique safe native close control in that dialog, closure and focus return. An interruption cannot be saved as a verified revision.
+- Review both differences before saving. Keep the original separately usable. Each version's ZIP must repeat its own route and stop if the requested option or button disappears. No added network permissions, model requests or changes to the replay engine.
+
+### Offline verification
+
+Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-concurrency=1 --test-name-pattern='paired edit' web/interactive.test.mjs web/browser.test.mjs` with the prepared offline package cache. Include wrong old names, disallowed actions, changed headings and roles, duplicate and missing controls, changed dialogs, unsafe commands, declined visits, expired decisions and changed ZIP targets. Check error recovery, both reviews and the selected filename with the keyboard and Guidepup Virtual.
+
+In the first simulation after the fix, the original pages lacked the replacements. The guest stopped before selection after two confirmed destinations. A separate [disconnected exercise](queue-journey.md) provided both choices and both buttons simultaneously. The unchanged original and the private revision each completed five actions. Each extracted ZIP repeated its five actions in a fresh guest. Each pass saw three documents, 47 responses and six verified dynamic dependencies. The four browser visits took 1.12–1.39 seconds each in that trial. These are simulated results. They do not establish public site behavior or independent human completion of the revision.

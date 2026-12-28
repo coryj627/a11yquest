@@ -123,6 +123,8 @@ export function describe({ draft, name, observations, reader, checks, landing, s
       instruction = actionText({ ...observations[i], ...checks[i], input: checks[i].input ?? input, value: variable?.value }) + '.';
     }
     return { instruction, outcome, role: control.role, within: within?.name, url,
+      ...(checks?.[i]?.choice && { selectedOption: control.name }),
+      ...(checks?.[i]?.check === 'dismiss' && { closeButton: control.name }),
       ...(guestMode && { input: plan.steps[i].input }) };
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),

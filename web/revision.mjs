@@ -1,14 +1,25 @@
 import { isDeepStrictEqual } from 'node:util';
 import { briefSteps, Problem } from './author.mjs';
-import { requirements } from './intent.mjs';
+import { dialogAction, headingChoice, requirements } from './intent.mjs';
 
-const unclear = 'Ask for one change to a link, value or section. For a section, include what should appear. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
+const unclear = 'Name the link, value or section to change. For a section, include what should appear. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
+const unclearPair = 'Name the current choice and its replacement. For the last dialog button, include both its current name and the button you want instead. Keep the same heading and dialog.';
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const valid = condition => {
   if (!condition) throw new Problem(unclear, 'change');
 };
 
-// Change a single clause, or a query and its dependent title together.
+// A named replacement is always bound to its approved action. Reuse
+// the normal choice and dialog parsers for the replacement labels.
+function replacements(phrase) {
+  if (!/^instead of /i.test(phrase)) return;
+  const clauses = phrase.split(/,? and instead of /i);
+  const choice = /^instead of (?:picking|choosing|selecting) (.+?) (?:pick|choose|select) (.+)$/i.exec(clauses[0]);
+  const last = clauses.length === 2 && /^(.+?) as the last step,? (.+)$/i.exec(clauses[1]);
+  if (!choice || (clauses.length > 1 && !last)) throw new Problem(unclearPair, 'change');
+  return { prior: choice[1], next: choice[2], button: last?.[1], action: last?.[2] };
+}
+
 // Parse the resulting brief again. The old step paths and restrictions
 // constrain the edit even when the new text looks like more instructions.
 export function revise(parent, request) {
@@ -27,8 +38,10 @@ export function revise(parent, request) {
   const expected = structuredClone(original.actions);
   const changes = new Map();
 
+  const pair = replacements(phrase);
   function only(matches) {
     const steps = plan.steps.filter(matches);
+    if (pair && steps.length !== 1) throw new Problem(unclearPair, 'change');
     valid(steps.length === 1);
     return steps[0];
   }
@@ -88,7 +101,34 @@ export function revise(parent, request) {
   const link = pick && (/^(open|follow)$/i.test(pick[1]) || (singleLink && same(pick[1], 'choose')));
   const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
   const section = /^expand (.+?) instead and (stop when (?:the )?(.+?) appears?)$/i.exec(phrase);
-  if (section) {
+  if (pair) {
+    const step = only(s => s.check === 'selected' && s.choice && same(s.control.name, pair.prior));
+    const choice = intentFor(step);
+    if (choice.endpoint === 'selected') {
+      throw new Problem('Your stopping rule names the original choice. Start a new journey to change that rule.', 'change');
+    }
+    const wording = 'Pick ' + pair.next + ' under the ' + choice.choiceHeading + ' heading';
+    const next = headingChoice(wording);
+    if (reminder || !start || choice.kind !== 'choice' || !next || !same(choice.name, pair.prior) ||
+        same(next.name, choice.name) || next.choiceHeading !== choice.choiceHeading) {
+      throw new Problem(unclearPair, 'change');
+    }
+    replace(choice, wording);
+    choice.name = next.name;
+    changes.set(step.path, 'choice');
+    if (pair.action) {
+      const end = plan.steps.at(-1);
+      const last = intentFor(end);
+      const action = dialogAction(pair.action);
+      if (end.check !== 'dismiss' || last.kind !== 'dialogAction' || !action ||
+          !same(end.control.name, pair.button) || !same(last.name, pair.button) || same(last.name, action.name)) {
+        throw new Problem(unclearPair, 'change');
+      }
+      replace(last, 'Activate ' + action.name);
+      last.name = action.name;
+      changes.set(end.path, 'dismiss');
+    }
+  } else if (section) {
     const target = plan.steps.at(-1);
     valid(target.check === 'reveal');
     const intent = intentFor(target);
@@ -158,7 +198,10 @@ export function revise(parent, request) {
     const prior = plan.steps.find(s => s.path === step.path);
     if (!prior) return false;
     const change = changes.get(step.path);
-    if (['target', 'section'].includes(change) && !same(step.control.name, intentFor(prior).name)) return false;
+    const renamed = ['target', 'section', 'choice', 'dismiss'].includes(change);
+    if (renamed && !same(step.control.name, intentFor(prior).name)) return false;
+    if (pair && (!isDeepStrictEqual(step.choice, prior.choice) || step.nativeFrom !== prior.nativeFrom ||
+        !isDeepStrictEqual(step.navigation, prior.navigation))) return false;
     if (change === 'value' && step.value !== intentFor(prior).value) return false;
     if (observed && prior.check === 'value' && prior.initial !== observed.value) return false;
     // An edited sample changes only that value in the dependent check.
@@ -182,7 +225,10 @@ export function revise(parent, request) {
           isDeepStrictEqual(observed.within.at(-1), step.within)) return true;
       if (change === 'value' && field === 'value') return true;
       if (field === 'shows' && (['section', 'dependent'].includes(change) || (!finished && step.effect))) return true;
-      if (['target', 'section'].includes(change) && field === 'control') return step.control.role === prior.control.role;
+      if (renamed && field === 'control') return step.control.role === prior.control.role;
+      // The modal identity is observable only after opening it. Compare
+      // it before the final action, and again when rebuilding the receipt.
+      if (pair && !finished && prior.check === 'dialog' && field === 'shows') return true;
       if (['target', 'results'].includes(change) && ['url', 'shows'].includes(field)) return true;
       if (!finished && prior.check === 'destination' && field === 'shows') return true;
       if (!finished && prior.check === 'results' && ['url', 'shows'].includes(field)) return true;

@@ -1213,14 +1213,26 @@ function route(data, container = work) {
 
 function revisionEditor(previous, change) {
   show(1, 'Revise your journey', { journey: previous, stages: guestStages });
-  work.append(el('p', 'Describe one change. The original journey and its results stay saved.', 'lead'));
+  const options = previous.steps.filter(s => s.selectedOption);
+  const close = previous.steps.at(-1)?.closeButton;
+  const lead = options.length && close
+    ? 'You can change a choice and the last dialog button together.'
+    : 'Describe one change.';
+  work.append(el('p', lead + ' The original journey and its results stay saved.', 'lead'));
+  if (options.length) {
+    work.append(el('h2', 'Current choices'), list(options.map(step => step.instruction)));
+    if (close) work.append(el('p', 'The last dialog button is “' + close + '”.'));
+  }
   const label = el('label', 'What should change?');
   label.htmlFor = 'change';
-  const example = previous.steps.some(s => s.role === 'searchbox')
-    ? 'For a search, give the new term and title. For example, “Search for mugs instead and use the title of Blue mug.”'
-    : previous.steps.some(s => s.role === 'combobox')
-      ? 'For a selection, try “Change Topic to Events.”'
-      : 'For a different final link, try “Open News instead.”';
+  const example = options.length
+    ? 'Name the current and new choices. For example, “Instead of picking Compact pick Wide' +
+      (close ? ', and instead of Proceed as the last step, activate Close' : '') + '.”'
+    : previous.steps.some(s => s.role === 'searchbox')
+      ? 'For a search, give the new term and title. For example, “Search for mugs instead and use the title of Blue mug.”'
+      : previous.steps.some(s => s.role === 'combobox')
+        ? 'For a selection, try “Change Topic to Events.”'
+        : 'For a different final link, try “Open News instead.”';
   const hint = el('p', example + ' Use public test data only.', 'hint');
   hint.id = 'changeHint';
   const input = el('textarea');
