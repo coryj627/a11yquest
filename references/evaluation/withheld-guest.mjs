@@ -1,0 +1,288 @@
+// Shared disposable guest for #353, #355 and #357.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { start } from '../playwright/document-transport.mjs';
+import { bindCoverage, discloseCoverage } from './limited-coverage.mjs';
+import { concurrent, trialGuest } from './guest-trial.mjs';
+import { activeDocument, firstParty, observeAssets } from './active-coverage.mjs';
+
+// Embedded in the existing offline, scriptless Chromium parse. Only the
+// active trial supplies an inventory for the script and stylesheet nodes.
+function simpleDocument(html, inventory) {
+  // A fragment parse would drop attributes on the document and body.
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const elements = parsed.querySelectorAll('*');
+  if (elements.length > 512) throw Error();
+  let source;
+  for (const el of elements) {
+    if (inventory && (el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) continue;
+    if (inventory && /^(ARTICLE|SECTION|UL|LI|ASIDE)$/.test(el.tagName) && !el.attributes.length) continue;
+    if (el instanceof HTMLScriptElement) {
+      if (source || el.attributes.length !== 1 || !el.getAttribute('src') || el.textContent) throw Error();
+      source = el.getAttribute('src');
+    } else if (el instanceof HTMLAnchorElement) {
+      if (!el.hasAttribute('href') || el.attributes.length !== 1) throw Error();
+    } else if (!/^(HTML|HEAD|BODY|TITLE|HEADER|NAV|MAIN|H[1-6]|P|DIV|SPAN|FOOTER)$/.test(el.tagName) || el.attributes.length) {
+      throw Error();
+    }
+  }
+  return inventory ? inventory(parsed) : source;
+}
+
+// Only the one original script element may report an error, and only on
+// the first document. Do not suppress page exceptions or rejection reports.
+function observeDocument(key, inventory) {
+  const say = inventory ? (...parts) => globalThis[key](key + ' ' + parts.join(' ')) : console.warn.bind(console, key);
+  const stop = () => say('stop');
+  let refused;
+  addEventListener('error', event => {
+    const el = event.target;
+    if (!(el instanceof HTMLScriptElement)) return;
+    if (!event.isTrusted || refused || document.scripts.length !== 1 ||
+        el !== document.scripts[0] || !el.isConnected || el.src !== el.getAttribute('src')) return stop();
+    refused = el;
+    say('error', el.src);
+  }, true);
+  if (inventory) document.addEventListener('load', event => {
+    const el = event.target;
+    if (!(el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) return;
+    if (!event.isTrusted || !el.isConnected) return stop();
+    say('load', el.src || el.href);
+  }, true);
+  addEventListener('DOMContentLoaded', event => {
+    if (!event.isTrusted || event.target !== document) return stop();
+    if (document.scripts.length !== Number(!!refused) + Number(!!inventory) ||
+        (refused && refused !== document.scripts[0])) return stop();
+    if (inventory) {
+      try { say('ready', JSON.stringify(inventory(document))); }
+      catch { return stop(); }
+    }
+    new MutationObserver(stop).observe(document, {
+      subtree: true, childList: true, attributes: true, characterData: true,
+    });
+  }, { once: true });
+  addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (!event.isTrusted || !link || event.defaultPrevented) return stop();
+    say('click', link.href);
+  }, true);
+}
+
+async function refusalTrial(page, native, counts, outside, signal, active) {
+  const { default: dns } = await import('node:dns/promises');
+  const { default: https } = await import('node:https');
+  const testOnly = {};
+  if (!dns.lookup.mock || !https.request.mock || !process.emit('trial-withheld', testOnly)) throw Error();
+  const state = await page.context().storageState();
+  if (state.cookies.length || state.origins.length) throw Error();
+  const probe = counts.refusal = { pages: 0, denied: 0, failed: 0, network: 0, errors: 0, clicks: 0, anchors: 0 };
+  const nonce = globalThis.crypto.randomUUID();
+  const { session } = native;
+  let doc, source, request, id, target, receipt, expected;
+  const stop = reason => {
+    if (!signal.aborted) probe.stop = reason;
+    outside('unverified', 'script');
+  };
+  const assets = active && firstParty(native, counts, stop, testOnly);
+  await session.send('Page.enable');
+  if (active) await observeAssets({ session, current: () => doc }, observeDocument, nonce, report, stop);
+  else await page.addInitScript(observeDocument, nonce);
+  await testOnly.prepare?.(page);
+  session.on('Network.requestWillBeSent', event => {
+    if (active && assets.requested(event)) return;
+    if (event.type !== 'Script') return;
+    const entry = doc?.requests.get(source);
+    if (!doc || doc !== native.current() || probe.pages !== 1 || id || entry?.reason !== 'parser' ||
+        event.requestId !== entry.requestId || event.request.url !== source ||
+        event.loaderId !== doc.loader || event.frameId !== doc.frame || event.documentURL !== doc.url) return stop('identity');
+    id = event.requestId;
+  });
+  session.on('Network.loadingFailed', event => {
+    if (event.type !== 'Script' && event.requestId !== id) return;
+    if (!id || event.requestId !== id || event.type !== 'Script' || probe.network ||
+        !event.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) return stop('failure');
+    if (testOnly.omit !== 'network') probe.network++;
+  });
+  session.on('Network.responseReceived', event => {
+    if (active && assets.received(event)) return;
+    if (['Script', 'Stylesheet'].includes(event.type) || event.response.url === source) stop('response');
+  });
+  page.on('requestfailed', item => {
+    if (item.resourceType() !== 'script') return;
+    if (item !== request || probe.failed ||
+        !item.failure()?.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) return stop('request');
+    if (testOnly.omit !== 'request') probe.failed++;
+  });
+  if (!active) page.on('console', message => report(message.text()));
+  function report(text) {
+    if (active && (text.startsWith(nonce + ' load ') || text.startsWith(nonce + ' ready '))) {
+      return assets.report(text.slice(nonce.length + 1));
+    }
+    if (!text.startsWith(nonce + ' ')) return;
+    if (source && text === nonce + ' error ' + source && probe.pages === 1 && request && !probe.errors) {
+      if (testOnly.omit !== 'element') probe.errors++;
+    } else if (target && text === nonce + ' click ' + target && probe.clicks === probe.pages - 1) {
+      probe.clicks++;
+    } else stop('element');
+  }
+  session.on('Page.frameRequestedNavigation', event => {
+    if (!target || event.frameId !== doc?.frame || event.reason !== 'anchorClick' ||
+        event.disposition !== 'currentTab' || event.url !== target ||
+        ++probe.anchors !== probe.pages) stop('navigation');
+  });
+
+  function confirm() {
+    signal.throwIfAborted();
+    if (!receipt || !id || target || probe.denied !== 1 || probe.network !== 1 ||
+        probe.failed !== 1 || probe.errors !== 1 || probe.clicks !== probe.pages - 1 ||
+        probe.anchors !== probe.clicks) stop('incomplete');
+    signal.throwIfAborted();
+    if (active) assets.confirm();
+    signal.throwIfAborted();
+    counts.coverage = limitedCoverage();
+  }
+  return {
+    assets,
+    expect(digest) {
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw Error();
+      expected = digest;
+    },
+    get digest() { return receipt; },
+    arm(url) {
+      confirm();
+      target = url;
+    },
+    async document(url, body, styles) {
+      const first = probe.pages === 0;
+      if (!first && (url !== target || probe.clicks !== probe.pages || probe.anchors !== probe.pages)) {
+        return stop('transition');
+      }
+      doc = native.current();
+      if (!doc || doc.url !== url) return stop('document');
+      let inventory;
+      try { inventory = await styles.trialSource(); }
+      catch { return stop('inert'); }
+      signal.throwIfAborted();
+      if (doc !== native.current()) return stop('changed');
+      const declared = active ? inventory.source : inventory;
+      if (first) {
+        if (!declared) return stop('missing');
+        let file;
+        try { file = publicAddress(declared); }
+        catch { return stop('scope'); }
+        if (file.origin === new URL(url).origin || !file.pathname.endsWith('.js') ||
+            unsafeGuestAction(file.pathname)) return stop('scope');
+        source = declared;
+        // Bind the public document, including the position and exact spelling
+        // of its one declaration. Never claim a digest of unrequested bytes.
+        receipt = hash('sha256', JSON.stringify([url, source, hash('sha256', body)]));
+        if (expected && receipt !== expected) return stop('review');
+      } else if (declared) return stop('additional');
+      if (active) assets.open(doc, url, body, inventory);
+      target = undefined;
+      probe.pages++;
+    },
+    async deny(route) {
+      const item = route.request();
+      if (probe.pages !== 1 || target || request || item.url() !== source ||
+          item.isNavigationRequest() || item.postDataBuffer() || item.headers().authorization) return stop('script');
+      request = item;
+      probe.denied++;
+      await route.abort('blockedbyclient');
+    },
+    confirm,
+  };
+}
+
+// The guard and generator edits apply before author review in a disposable
+// checkout. No exported script or permission is edited after approval.
+export function configure(insert, edit, active = false) {
+  concurrent(insert);
+  insert('interactive', "    ({ resourceType, requestStage: 'Response' })) });",
+    "    ({ resourceType, requestStage: 'Response', urlPattern: '" + start + "*' })) });", '');
+  // Reuse the scriptless parser and its cancellation in both copies,
+  // independent of which stylesheet features the ZIP generator includes.
+  insert('static-styles', '    const links = await parser.evaluate(html => {', [
+    '    if (document.inspect) return await parser.evaluate(' +
+      (active ? 'html => (' + simpleDocument + ')(html, ' + activeDocument + ')' : simpleDocument) + ',',
+    '      new TextDecoder("utf-8", { fatal: true }).decode(document.body));',
+  ].join('\n'));
+  insert('static-styles', '    document(url, body) {',
+    '    trialSource() { return declaredStyles(page, { inspect: true, body: current.body }, signal); },');
+  const observers = active ? [activeDocument, firstParty, observeAssets] : [];
+  insert('interactive', 'export async function protectInteractive', [...observers, observeDocument, refusalTrial].join('\n'));
+  insert('interactive', "  await context.route('**/*', async route => {",
+    '  const lab = await refusalTrial(page, initiators.native, counts, outside, stopped, ' + active + ');');
+  // Replace these two blanket stops with the same two checks bound to the
+  // denied request and trusted element. Keep the other stop paths intact.
+  insert('interactive', "/* scripts */  page.on('requestfailed', request => { if (request.resourceType() === 'script') outside('scriptError', 'script'); });", '', '');
+  insert('interactive', "/* scripts */    addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) block(); }, true);", '', '');
+  insert('interactive', "      requireScope(parsed?.origin === origin, 'origin', resource);", [
+    '      if (kind === "script" && parsed?.origin !== origin) {',
+    '        requireScope(++attempts <= 64, "limit", kind);',
+    '        return await lab.deny(route);',
+    '      }',
+    '      requireScope(kind === "document"' + (active ? ' || lab.assets.accepts(request)' : '') + ', "type", resource);',
+  ].join('\n'));
+  insert('interactive', '      initiators.delivering(target.href, response.body);', [
+    '      if (kind === "document") await lab.document(target.href, response.body, styles);',
+    active ? '      else lab.assets.check(kind, target.href, response);' : '',
+    '      stopped.throwIfAborted();',
+  ].join('\n'));
+  insert('interactive', '      ids.confirm();', '      lab.confirm();');
+  insert('interactive', '    arm(address) {', '    arm(address) {\n      lab.arm(address);', '');
+  insert('interactive', '    async begin() {', '    lab,');
+  bindCoverage(insert, edit, active);
+  discloseCoverage(edit, active);
+}
+
+// Embed in the disposable browser suite so only this copy can arm the
+// simulated guest. Reuse the ordinary narrow viewport and keyboard checks.
+async function reviewWithVirtual(t, site, request) {
+  const { net, page, input, brief, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page, 230);
+  Object.assign(net, site);
+  await input.fill(start);
+  await brief.fill(request);
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow exploration'), /Limited coverage exercise[\s\S]*Allow exploration/);
+  assert.deepEqual(net.lookups, []);
+  process.once('trial-withheld', () => {});
+  await press('Allow exploration');
+  for (const [title, action] of [
+    ['Review your new plan', 'Approve and save plan'],
+    ['Revision 1 saved', 'Review export'],
+    ['Review your export', 'Download journey ZIP'],
+  ]) {
+    await heading(title);
+    const text = await read(action);
+    assert.match(text, /Limited coverage[\s\S]*blocked one script[\s\S]*effect on any step is unknown[\s\S]*screen reader access were not tested/);
+    if (site.styles) assert.match(text, /one script and one stylesheet from the site on each page/);
+    assert(text.indexOf(action) > text.indexOf('access were not tested'));
+    if (action !== 'Download journey ZIP') await press(action);
+  }
+  const paths = ['/', '/article', '/alpine'];
+  if (site.styles) {
+    assert.equal(net.requests.length, 9);
+    assert.deepEqual(net.requests.filter((_, i) => i % 3 === 0), paths);
+  } else assert.deepEqual(net.requests, paths);
+}
+
+export async function reviewCoverage(t, site, brief, active = false) {
+  const { dir } = await trialGuest(t, (insert, edit) => {
+    configure(insert, edit, active);
+    edit('web/browser.test.mjs', "'../references/playwright/document-transport.mjs'",
+      JSON.stringify(new URL('../playwright/document-transport.mjs', import.meta.url).href), '');
+    edit('web/browser.test.mjs', 'async function reader(page, limit = 110) {', [
+      reviewWithVirtual,
+      "test('limited coverage', t => reviewWithVirtual(t, " + JSON.stringify(site) + ', ' + JSON.stringify(brief) + '));',
+    ].join('\n'));
+  });
+  const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;
+  const out = execFileSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=^limited coverage$',
+    join(dir, 'web/browser.test.mjs')], { encoding: 'utf8', timeout: 30000,
+    env: { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } });
+  assert.match(out, /# pass 1\b/);
+}
