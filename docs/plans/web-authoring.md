@@ -138,7 +138,13 @@ If the app cannot verify a suggestion, choose **Return to your change** or **Ret
 3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. Check the revised scope before allowing the journey. Restricted mode still requires each action separately. A change to an unrelated control can stop the edit.
 4. Review the differences and stopping point. **Approve and save plan** creates the next revision. The original version keeps its results. Each version needs separate permission to run.
 
-If you picked an option under a heading, name the old and new options. You can [change the last dialog button at the same time](specs/guided-discovery.md#revising-a-choice-and-a-dialog-button). For example, “Instead of picking Compact pick Wide, and instead of Proceed as the last step, activate Close.” Check both changes before saving. If the stopping rule names the old option, start a new journey to change that rule.
+If you picked an option under a heading, name the old and new options. You can [change the last dialog button at the same time](specs/guided-discovery.md#revising-a-choice-and-a-dialog-button). You can put the new option first and use [a separate line for the last button](specs/guided-discovery.md#two-replacement-lines).
+
+> Select the radio button “Wide” instead of “Compact”.
+>
+> Stop by activating Close instead of Proceed.
+
+You can also say “Instead of picking Compact pick Wide, and instead of Proceed as the last step, activate Close.” Check both changes before saving. If the stopping rule names the old option, start a new journey to change that rule.
 
 If the journey follows just one link, try “Choose the Wild birds link instead and keep the same stopping point.” Check the new link name and the exact rule for when to stop. If that rule names the old heading, decide whether you still need that heading before you continue.
 

@@ -1,13 +1,33 @@
 import { isDeepStrictEqual } from 'node:util';
 import { briefSteps, Problem } from './author.mjs';
-import { dialogAction, headingChoice, requirements } from './intent.mjs';
+import { dialogAction, headingChoice, requirements, unquote } from './intent.mjs';
+import { choiceType } from './guided.js';
 
 const unclear = 'Name the link, value or section to change. For a section, include what should appear. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
 const unclearPair = 'Name the current choice and its replacement. For the last dialog button, include both its current name and the button you want instead. Keep the same heading and dialog.';
+const choiceHelp = 'Name the new choice, then the current choice shown in the saved plan. For example, “Select Wide instead of Compact.”';
+const buttonHelp = 'Name the new button and the current last dialog button. For example, “Activate Close instead of Proceed.” Keep the same stopping point.';
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const valid = condition => {
   if (!condition) throw new Problem(unclear, 'change');
 };
+
+// The second line names a replacement for the existing final activation.
+// “Stop by” cannot create a new endpoint or add a dismissal to the plan.
+function replacementLines(lines) {
+  if (lines.length > 2) {
+    throw new Problem('Use one line for the choice and one for the last dialog button. Remove any other instructions.', 'change', 3);
+  }
+  const [first, last] = lines.map(line => line.replace(/[.!]$/, ''));
+  const selection = /^(?:please )?(?:pick|choose|select) (?:(?:the )?(radio button|checkbox|tab) )?(.+?) instead of (.+)$/i.exec(first);
+  if (!selection) throw new Problem(choiceHelp, 'change', 1);
+  const [, type, next, prior] = selection;
+  const change = { prior: unquote(prior), next: unquote(next), type };
+  if (lines.length === 1) return change;
+  const final = /^(?:please )?(?:stop by (?:activating|clicking)|activate|click) (.+?) instead of (.+)$/i.exec(last);
+  if (!final) throw new Problem(buttonHelp, 'change', 2);
+  return { ...change, button: unquote(final[2]), action: 'Activate ' + final[1] };
+}
 
 // A named replacement is always bound to its approved action. Reuse
 // the normal choice and dialog parsers for the replacement labels.
@@ -28,7 +48,9 @@ export function revise(parent, request) {
   let lines;
   try { lines = briefSteps(request); }
   catch (error) { throw new Problem(error.message, 'change'); }
-  valid(lines.length === 1);
+  const choiceEdit = plan.steps.some(s => s.choice) &&
+    (lines.length > 1 || /^(?:please )?(?:pick|choose|select) .+ instead of /i.test(lines[0]));
+  if (!choiceEdit) valid(lines.length === 1);
   const words = lines[0].replace(/[.!]$/, '');
   const reminder = /(?:\. | and )(still cancel|keep (?:the )?same (.+))$/i.exec(words);
   const phrase = reminder ? words.slice(0, reminder.index) : words;
@@ -38,10 +60,13 @@ export function revise(parent, request) {
   const expected = structuredClone(original.actions);
   const changes = new Map();
 
-  const pair = replacements(phrase);
+  const pair = choiceEdit ? replacementLines(lines) : replacements(phrase);
   function only(matches) {
     const steps = plan.steps.filter(matches);
-    if (steps.length !== 1) throw new Problem(pair ? unclearPair : unclear, 'change');
+    if (steps.length !== 1) {
+      if (choiceEdit) throw new Problem(choiceHelp, 'change', 1);
+      throw new Problem(pair ? unclearPair : unclear, 'change');
+    }
     return steps[0];
   }
   function replace(intent, wording) {
@@ -103,6 +128,9 @@ export function revise(parent, request) {
   if (pair) {
     const step = only(s => s.check === 'selected' && s.choice && same(s.control.name, pair.prior));
     const choice = intentFor(step);
+    if (pair.type && !same(choiceType[step.control.role], pair.type)) {
+      throw new Problem('The control type differs from the saved choice. Keep the same type or use just the option names.', 'change', 1);
+    }
     if (choice.endpoint === 'selected') {
       throw new Problem('Your stopping rule names the original choice. Start a new journey to change that rule.', 'change');
     }
@@ -110,6 +138,7 @@ export function revise(parent, request) {
     const next = headingChoice(wording);
     if (reminder || !start || choice.kind !== 'choice' || !next || !same(choice.name, pair.prior) ||
         same(next.name, choice.name) || next.choiceHeading !== choice.choiceHeading) {
+      if (choiceEdit) throw new Problem(choiceHelp, 'change', 1);
       throw new Problem(unclearPair, 'change');
     }
     replace(choice, wording);
@@ -121,6 +150,7 @@ export function revise(parent, request) {
       const action = dialogAction(pair.action);
       if (end.check !== 'dismiss' || last.kind !== 'dialogAction' || !action ||
           !same(end.control.name, pair.button) || !same(last.name, pair.button) || same(last.name, action.name)) {
+        if (choiceEdit) throw new Problem(buttonHelp, 'change', 2);
         throw new Problem(unclearPair, 'change');
       }
       replace(last, 'Activate ' + action.name);
@@ -234,5 +264,5 @@ export function revise(parent, request) {
       return isDeepStrictEqual(step[field], prior[field]);
     });
   }
-  return { brief, matches, parent, request: lines[0], listSource };
+  return { brief, matches, parent, request: lines.join('\n'), listSource };
 }

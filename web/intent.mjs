@@ -150,7 +150,7 @@ function clauses(positive) {
   return review.some(part => !pageResult.test(part) && unavailableInteraction(part)) ? review : positive.split(separator);
 }
 
-const unquote = name => name.replace(/^(?:"([^"]+)"|“([^”]+)”)$/, (_, a, b) => a ?? b);
+export const unquote = name => name.replace(/^(?:"([^"]+)"|“([^”]+)”)$/, (_, a, b) => a ?? b);
 
 // A navigation label never supplies a URL. Keep uncertain wording out of
 // the ordinary open/button grammar until the author can clarify it.

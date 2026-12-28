@@ -3271,3 +3271,50 @@ test('paired edit keeps a stopping rule that names the original choice', async t
   await assert.rejects(app('revise', { key, request: 'Instead of picking Compact pick Wide' }), /stopping rule names/);
   assert.deepEqual(net.lookups, []);
 });
+
+test('two-line edit binds each new target to the saved control and keeps both lines on restart', async t => {
+  const { app, net, root, allow, original, edit } = await originalPair(t);
+  const selection = 'Select the radio button "Wide" instead of "Compact"';
+  const dismissal = 'Stop by activating Close instead of Proceed';
+  const request = selection + '\n' + dismissal;
+  const preview = await edit(request);
+  assert.deepEqual(preview.tasks, pairedBrief.replace('Compact', 'Wide').replace('Proceed', 'Close').split('\n'));
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(preview);
+  assert.equal(result.status, 'complete');
+  assert.deepEqual(result.confirmed.map(step => step.check), ['destination', 'destination', 'selected', 'dialog', 'dismiss']);
+  const next = await app('approve', { token: result.approve });
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  assert.deepEqual((await fresh('open', original)).steps, original.steps);
+  assert.deepEqual((await fresh('open', next)).steps, next.steps);
+  const folder = join(root, 'next-' + original.key);
+  const record = JSON.parse(readFileSync(join(folder, readdirSync(folder).find(name => name.startsWith('d-')))));
+  assert.equal(record.source.edit.request, request);
+  assert.deepEqual(record.draft.clarifications, [selection, dismissal].map(line => 'Requested change — ' + line));
+  const { cwd, contents } = await extract(t, fresh, await fresh('export', next));
+  assert(!contents.includes(selection) && !contents.includes(dismissal));
+  const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+  assert.deepEqual(plan.steps.map(s => s.control.name), result.confirmed.map(s => s.control.name));
+  simulateDocuments(cwd, net.body, net.article, false, {}, net.scripts);
+  assert.deepEqual((await replayExtraction(cwd)).unassisted.confirmed, plan.steps.map(s => s.path));
+});
+
+test('two-line edit refuses unrelated targets and extra instructions before any lookup', async t => {
+  const { net, edit } = await originalPair(t);
+  const choice = 'Choose “Wide” instead of “Compact”.';
+  const end = 'Activate “Close” instead of “Proceed”.';
+  for (const [request, step] of [
+    [choice.replace('Choose', 'Select the tab') + '\n' + end, 1],
+    [choice.replace('Compact', 'Tall') + '\n' + end, 1],
+    [choice.replace('Wide', 'Wide or Tall') + '\n' + end, 1],
+    [choice + '\n' + end.replace('Proceed', 'Other'), 2],
+    [choice + '\n' + end.replace('Close', 'Submit'), 2],
+    [choice + '\nStop when Done is selected', 2], [choice + '\n.', 2],
+    [choice + '\nStop by activating Close instead of Proceed and open News', 2],
+    [choice + '\n' + end + '\nOpen News', 3]
+  ]) await assert.rejects(edit(request), { field: 'change', step }, request);
+  const preview = await edit(choice + '\r\n' + end);
+  assert.deepEqual(preview.tasks, pairedBrief.replace('Compact', 'Wide').replace('Proceed', 'Close').split('\n'));
+  assert.deepEqual(net.lookups, []);
+});

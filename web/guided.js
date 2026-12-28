@@ -17,11 +17,13 @@ function navigationArea({ area, section }) {
   return (section ? ' under “' + section + '”' : '') + ' in the ' + area + ' navigation';
 }
 
+export const choiceType = { radio: 'radio button', checkbox: 'checkbox', tab: 'tab' };
+
 export function actionText(step) {
   const { control, input, presentation, within, value } = step;
   const target = '“' + control.name + '”' + (within ? ' in ' + within.role + ' “' + within.name + '”' : '');
   if (step.choice) {
-    const type = { radio: 'radio button', checkbox: 'checkbox', tab: 'tab' }[control.role];
+    const type = choiceType[control.role];
     return 'Select the ' + type + ' “' + control.name + '” under the “' + step.choice.heading + '” heading';
   }
   if (input === 'focus') return 'Move focus to ' + target;
