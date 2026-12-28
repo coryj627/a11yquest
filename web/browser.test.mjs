@@ -507,7 +507,7 @@ for (const guestMode of ['interactive', 'restricted']) {
     await input.fill(start);
     await brief.fill('Follow Article. Stop when the linked page opens.');
     await press('Review new site');
-    if (guestMode === 'interactive') await press('Allow guest journey');
+    if (guestMode === 'interactive') await press('Allow exploration');
     else {
       await press('Allow starting visit');
       await press('Allow this action');
@@ -540,9 +540,9 @@ test('keyboard and Virtual review the default interactive visit before a single 
   await brief.fill('Focus on Trails in the top nav, then check the box for Accessible');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Trails[\s\S]*Accessible[\s\S]*Visit limits[\s\S]*short version number[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  assert.match(await read('Allow exploration'), /Trails[\s\S]*Accessible[\s\S]*Visit limits[\s\S]*short version number[\s\S]*Decline visit[\s\S]*Allow exploration/);
   assert.deepEqual(net.requests, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   await expect(button('Allow this action')).toHaveCount(0);
   await expect(page.getByText('Verified by click.', { exact: true })).toHaveCount(0);
@@ -577,12 +577,12 @@ for (const changing of [false, true]) test('keyboard and Virtual explain the ' +
   await brief.fill('Focus on Guide in the top nav, activate “Pears” under “Fruit”');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  const review = await read('Allow guest journey');
-  if (changing) assert.match(review, /Visit limits[\s\S]*one changing menu[\s\S]*Only reviewed public links[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
-  else assert.match(review, /Visit limits[\s\S]*one reviewed menu file[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  const review = await read('Allow exploration');
+  if (changing) assert.match(review, /Visit limits[\s\S]*one changing menu[\s\S]*Only reviewed public links[\s\S]*Decline visit[\s\S]*Allow exploration/);
+  else assert.match(review, /Visit limits[\s\S]*one reviewed menu file[\s\S]*Decline visit[\s\S]*Allow exploration/);
   assert.doesNotMatch(review, /locale=en|menu\.json/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   await expect(button('Allow this action')).toHaveCount(0);
   assert.deepEqual(net.requests, ['/', path, '/article']);
@@ -605,11 +605,11 @@ test('keyboard and Virtual disclose operator styles in the same guest decision w
   await brief.fill('Check the Accessible checkbox');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  const review = await read('Allow guest journey');
-  assert.match(review, /Visit limits[\s\S]*theme or display setting[\s\S]*Return without visiting[\s\S]*Allow guest journey/);
+  const review = await read('Allow exploration');
+  assert.match(review, /Visit limits[\s\S]*theme or display setting[\s\S]*Decline visit[\s\S]*Allow exploration/);
   assert.doesNotMatch(review, /media=screen/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   await expect(button('Allow this action')).toHaveCount(0);
   assert.deepEqual(net.requests, ['/', '/styles?media=screen']);
@@ -928,10 +928,10 @@ test('keyboard and Virtual disclose the limited rendering before permission, sav
   await brief.fill('Check the Coastal checkbox');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /block background requests[\s\S]*block an unsupported stylesheet[\s\S]*Allow guest journey/);
+  assert.match(await read('Allow exploration'), /block background requests[\s\S]*block an unsupported stylesheet[\s\S]*Allow exploration/);
   assert.deepEqual(net.lookups, []);
-  assert.match(await read('Allow guest journey'), /temporary storage[\s\S]*discards this storage/);
-  await press('Allow guest journey');
+  assert.match(await read('Allow exploration'), /temporary storage[\s\S]*discards this storage/);
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /blocked 1 stylesheet[\s\S]*Layout and available controls[\s\S]*Coastal/);
@@ -962,7 +962,7 @@ test('keyboard and Virtual explain the script check without an extra authorizati
   await press('Review new site');
   await heading('Allow this guest journey?');
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /same scripts[\s\S]*Coastal/);
@@ -984,7 +984,7 @@ test('keyboard and Virtual users hear why a blocked data request stopped the vis
   await brief.fill('Check the Woodland checkbox');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const message = await read('Start a new journey');
   assert.match(message, /blocked a request for more data[\s\S]*work without it[\s\S]*First unconfirmed instruction[\s\S]*Woodland/);
@@ -1007,14 +1007,14 @@ test('keyboard and Virtual distinguish a matching list from a checked box with t
   await brief.fill('Filter the results by Paved');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Check “Paved” and verify which items remain visible/);
-  await press('Allow guest journey');
+  assert.match(await read('Allow exploration'), /Check “Paved” and verify which items remain visible/);
+  await press('Allow exploration');
   await heading('Exploration stopped');
   assert.match(await read('Start a new journey'), /box was checked[\s\S]*1 of 2 visible items[\s\S]*including 0 of the original matches/);
   await press('Edit brief');
   net.body = pageBody.replace('children[0]', 'children[1]');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /Every matching item[\s\S]*1 of 2 visible items[\s\S]*including 1 of the original matches/);
@@ -1040,9 +1040,9 @@ test('keyboard and Virtual carry the starting list limitation from visit review 
   await brief.fill('Filter by Free');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Some items may be missing from the start/);
+  assert.match(await read('Allow exploration'), /Some items may be missing from the start/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /blocked 1 background request[\s\S]*only the items visible before selection[\s\S]*1 of 2 visible items/);
@@ -1079,12 +1079,12 @@ for (const bag of [false, true]) test('keyboard and Virtual explain the menu che
   await brief.fill('Focus on Field notes in the top nav\nFollow Sea birds under Coast');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  const limits = await read('Allow guest journey');
+  const limits = await read('Allow exploration');
   assert.match(limits, /including one for a shopping bag[\s\S]*menu opens, the requested link appears/);
   assert.match(limits, /Focus and hover[\s\S]*Protected destinations stay blocked/);
   assert.match(limits, /up to three seconds for the menu[\s\S]*repeat the action/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /blocked 1 background request[\s\S]*other menu items are missing[\s\S]*Coast[\s\S]*Sea birds/);
@@ -1124,7 +1124,7 @@ test('keyboard and Virtual explain a protected shopping address without claiming
   await brief.fill('Focus on Field notes in the top nav\nFollow Sea birds under Coast');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const message = await read('Start a new journey');
   assert.match(message, /blocked a background request before sending it[\s\S]*rule for shopping bags/);
@@ -1147,9 +1147,9 @@ test('keyboard and Virtual distinguish an unclear destination from a header link
   await brief.fill('Go to Exhibits using the header navigation');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Follow the link “Exhibits” in the header navigation/);
+  assert.match(await read('Allow exploration'), /Follow the link “Exhibits” in the header navigation/);
   assert.deepEqual(net.requests, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /Exhibits[\s\S]*header navigation/);
   assert.deepEqual(net.requests, ['/', '/article']);
@@ -1172,9 +1172,9 @@ test('keyboard and Virtual explain a literal navigation label, a possible dialog
   await brief.fill(text);
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Follow the link “Calendar Dialog” under “Widgets” in the side navigation[\s\S]*only a link/);
+  assert.match(await read('Allow exploration'), /Follow the link “Calendar Dialog” under “Widgets” in the side navigation[\s\S]*only a link/);
   assert.deepEqual(net.requests, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   assert.match(await read('Start a new journey'), /another control[\s\S]*Calendar Dialog/);
   assert.deepEqual(net.requests, ['/']);
@@ -1182,7 +1182,7 @@ test('keyboard and Virtual explain a literal navigation label, a possible dialog
   assert.equal(await brief.inputValue(), text);
   net.body = net.body.replace(button, '');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /Calendar Dialog[\s\S]*Widgets[\s\S]*side navigation/);
   assert.deepEqual(net.requests, ['/', '/', '/article']);
@@ -1198,16 +1198,16 @@ test('keyboard and Virtual review a heading choice, explain a missing scope and 
   await brief.fill(request);
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Pick “Compact” under the “Layout” heading[\s\S]*selected/);
+  assert.match(await read('Allow exploration'), /Pick “Compact” under the “Layout” heading[\s\S]*selected/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   assert.match(await read('Start a new journey'), /could not verify[\s\S]*heading[\s\S]*Compact/);
   await press('Edit brief');
   assert.equal(await brief.inputValue(), request);
   net.body = net.body.replace('aria-label="Layout"', 'aria-labelledby="layout"');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /radio button “Compact”[\s\S]*Layout[\s\S]*selected/);
   await press('Approve and save plan');
@@ -1231,9 +1231,9 @@ test('keyboard and Virtual review a dialog launcher and explain the limit on a f
   await brief.fill(request + '\nStop when the dialog opens');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /button “Preview Dialog”[\s\S]*focus moves inside[\s\S]*cannot press/);
+  assert.match(await read('Allow exploration'), /button “Preview Dialog”[\s\S]*focus moves inside[\s\S]*cannot press/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /Preview Dialog[\s\S]*Reading notes[\s\S]*focus moves inside/);
   await press('Approve and save plan');
@@ -1251,16 +1251,16 @@ test('keyboard and Virtual review the dialog action limit, a stop and the verifi
   await brief.fill(request);
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Preview Dialog[\s\S]*Proceed[\s\S]*only if[\s\S]*blocks site scripts[\s\S]*cannot give consent/);
+  assert.match(await read('Allow exploration'), /Preview Dialog[\s\S]*Proceed[\s\S]*only if[\s\S]*blocks site scripts[\s\S]*cannot give consent/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   assert.match(await read('Start a new journey'), /could not verify that the button only closes[\s\S]*Proceed/);
   await press('Edit brief');
   await expect(brief).toHaveValue(request);
   net.body = net.body.replace('request-close', 'close');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /Demo[\s\S]*focus moves inside[\s\S]*Proceed[\s\S]*focus returns/);
@@ -1298,7 +1298,7 @@ test('keyboard and Virtual distinguish stylesheet stages before and after a loca
     await press('Review new site');
     await heading('Allow this guest journey?');
     assert.deepEqual(net.requests, []);
-    await press('Allow guest journey');
+    await press('Allow exploration');
     await heading('Exploration stopped');
     const message = await read('Start a new journey');
     assert.match(message, /stopped while loading a stylesheet/);
@@ -1320,7 +1320,7 @@ test('keyboard and Virtual explain a blocked guest response without exposing res
   await brief.fill('Follow Read article');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const message = await read('Start a new journey');
   assert.match(message, /Stylesheet blocked[\s\S]*display the file inline[\s\S]*sent the request and stopped before using the response/);
@@ -1335,7 +1335,7 @@ test('keyboard and Virtual explain a blocked guest response without exposing res
   respond('inline; filename=private-marker.css');
   await press('Edit brief');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const mismatch = await read('Start a new journey');
   assert.match(mismatch, /could not match the suggested filename to the requested file/);
@@ -1344,7 +1344,7 @@ test('keyboard and Virtual explain a blocked guest response without exposing res
   net.article = '<h1>Read article</h1>';
   await press('Edit brief');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /ignored the display instruction[\s\S]*verify the same stylesheets/);
 });
@@ -1362,7 +1362,7 @@ test('keyboard and Virtual explain inline script verification without exposing f
   await input.fill(start);
   await brief.fill('Check the Coastal checkbox');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const stop = await read('Start a new journey');
   assert.match(stop, /no matching script entry on the original page[\s\S]*sent the request and stopped before using the response/);
@@ -1373,7 +1373,7 @@ test('keyboard and Virtual explain inline script verification without exposing f
   net.body = '<link rel="preload" as="script" href="' + path + '">' + net.body;
   await press('Edit brief');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const early = await read('Start a new journey');
   assert.match(early, /early loading without a matching instruction to run it[\s\S]*First unconfirmed instruction[\s\S]*Coastal/);
@@ -1384,7 +1384,7 @@ test('keyboard and Virtual explain inline script verification without exposing f
   net.body = '<script src="/parent-marker.js"></script>' + label;
   await press('Edit brief');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const parent = await read('Start a new journey');
   assert.match(parent, /script the browser had already checked on this page requested the file[\s\S]*First unconfirmed instruction/);
@@ -1395,7 +1395,7 @@ test('keyboard and Virtual explain inline script verification without exposing f
     fields: { 'content-type': ['text/javascript'], 'content-disposition': ['inline'] } };
   await press('Edit brief');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const uncertain = await read('Start a new journey');
   assert.match(uncertain, /could not tell how the script requested this file[\s\S]*First unconfirmed instruction/);
@@ -1403,7 +1403,7 @@ test('keyboard and Virtual explain inline script verification without exposing f
   net.body = '<script defer src="' + path + '"></script>' + label;
   await press('Edit brief');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /ignored the display instruction[\s\S]*same external scripts[\s\S]*Coastal/);
@@ -1429,7 +1429,7 @@ test('keyboard and Virtual separate an unverified page stop from browser operati
     net.body = '<a href="/article">Read article</a><script>' + trigger + '</script>';
     if (index) await press('Edit brief');
     await press('Review new site');
-    await press('Allow guest journey');
+    await press('Allow exploration');
     await heading('Exploration stopped');
     const speech = await read('Start a new journey');
     assert.match(speech, /First unconfirmed instruction[\s\S]*Read article/);
@@ -1452,8 +1452,8 @@ for (const count of [1, 2]) test('keyboard and Virtual explain blocked evaluatio
   await brief.fill('Go to Exhibits using the header navigation');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /blocks attempts to run text as code[\s\S]*header link[\s\S]*up to two verified blocks/);
-  await press('Allow guest journey');
+  assert.match(await read('Allow exploration'), /blocks attempts to run text as code[\s\S]*header link[\s\S]*up to two verified blocks/);
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const firstStop = await read('Start a new journey');
   assert.match(firstStop, /third report exceeded the two-report limit[\s\S]*First unconfirmed instruction[\s\S]*Exhibits/);
@@ -1464,7 +1464,7 @@ for (const count of [1, 2]) test('keyboard and Virtual explain blocked evaluatio
   await press('Edit brief');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const secondStop = await read('Start a new journey');
   assert.match(secondStop, /same place in the code[\s\S]*One attempt can trigger several reports[\s\S]*First unconfirmed instruction[\s\S]*Exhibits/);
@@ -1475,7 +1475,7 @@ for (const count of [1, 2]) test('keyboard and Virtual explain blocked evaluatio
   await press('Edit brief');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   const message = count === 2 ? /two places[\s\S]*verify both blocks in the same order and check each step again/
@@ -1502,9 +1502,9 @@ test('keyboard and Virtual explain a direct import on review and separate replay
   await brief.fill('Check the Coastal checkbox');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /one extra same-site script/);
+  assert.match(await read('Allow exploration'), /one extra same-site script/);
   assert.deepEqual(net.requests, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   const review = await read('Approve and save plan');
   assert.match(review, /directly requested another script[\s\S]*same page, request and files[\s\S]*Coastal/);
@@ -1532,7 +1532,7 @@ test('keyboard and Virtual explain script insertion without disclosing the file 
     await press('Review new site');
     await heading('Allow this guest journey?');
     assert.deepEqual(net.requests, []);
-    await press('Allow guest journey');
+    await press('Allow exploration');
     await heading('Exploration stopped');
     const summary = page.locator('summary').filter({ hasText: 'Script check details' });
     const explanation = await read('Start a new journey');
@@ -1567,7 +1567,7 @@ test('keyboard and Virtual explain a missing guest notification and keep the fir
   await press('Review new site');
   await heading('Allow this guest journey?');
   assert.deepEqual(net.requests, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Exploration stopped');
   const stop = await read('Start a new journey');
   assert.match(stop, /guest session notification was still missing[\s\S]*before your first action[\s\S]*First unconfirmed instruction[\s\S]*Exhibits/);
@@ -1598,7 +1598,7 @@ test('keyboard and Virtual explain script timing and keep the first unconfirmed 
     await press('Review new site');
     await heading('Allow this guest journey?');
     assert.deepEqual(net.requests, []);
-    await press('Allow guest journey');
+    await press('Allow exploration');
     await heading('Exploration stopped');
     const speech = await read('Start a new journey');
     assert.match(speech, message);
@@ -1619,7 +1619,7 @@ test('keyboard and Virtual review a paired edit before the visit, save and ZIP p
   await input.fill(start);
   await brief.fill('Pick Small under the Layout heading\nActivate Preview Dialog\nActivate Done');
   await press('Review new site');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await press('Approve and save plan');
   await heading('Revision 1 saved');
   await press('Revise journey');
@@ -1637,8 +1637,10 @@ test('keyboard and Virtual review a paired edit before the visit, save and ZIP p
   await field.fill(request);
   await press('Review change');
   await heading('Allow this guest journey?');
-  await press('Return without visiting');
+  await press('Decline visit');
+  await expect(field).toBeFocused();
   await expect(field).toHaveValue(request);
+  await expect(page.getByRole('status')).toContainText('Visit declined. No page was requested. Choose Review change');
   const lines = 'Select the radio button "Large" instead of "Small"\nStop by activating Cancel instead of Done';
   const blocked = lines.replace('Large', 'Submit');
   await field.fill(blocked);
@@ -1661,13 +1663,13 @@ test('keyboard and Virtual review a paired edit before the visit, save and ZIP p
   await press('Review change');
   await heading('Allow this guest journey?');
   await expect(page.locator('p.briefCopy').filter({ hasText: 'Stop by activating' })).toHaveJSProperty('innerText', lines);
-  await press('Return without visiting');
+  await press('Decline visit');
   await expect(field).toHaveValue(lines);
   await press('Review change');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Steps to try[\s\S]*Large[\s\S]*Layout[\s\S]*Preview Dialog[\s\S]*Cancel/);
+  assert.match(await read('Allow exploration'), /Steps to try[\s\S]*Large[\s\S]*Layout[\s\S]*Preview Dialog[\s\S]*Cancel/);
   assert.deepEqual(net.requests, ['/']);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /Changes from revision 1 to revision 2[\s\S]*Small[\s\S]*Large[\s\S]*Done[\s\S]*Cancel/);
   await press('Approve and save plan');
@@ -1693,9 +1695,9 @@ test('keyboard and Virtual review sidebar focus and hover without allowing a cli
   await brief.fill(request);
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Move focus to “Poetry” in the sidebar without activating it[\s\S]*Hover over “History” in the sidebar/);
+  assert.match(await read('Allow exploration'), /Move focus to “Poetry” in the sidebar without activating it[\s\S]*Hover over “History” in the sidebar/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /Move focus to “Poetry” in the sidebar[\s\S]*Hover over “History” in the sidebar/);
   await press('Approve and save plan');
@@ -1703,18 +1705,56 @@ test('keyboard and Virtual review sidebar focus and hover without allowing a cli
   assert.deepEqual(net.requests, ['/']);
 });
 
-test('keyboard and Virtual review a named page link before an independent visit decision', async t => {
+test('keyboard and Virtual can decline a named page link and correct the draft before a fresh decision', async t => {
   const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
-  const read = await reader(page);
+  const read = await reader(page, 175);
+  const name = page.getByLabel('Journey name (optional)');
+  await name.fill('Museum trip');
   await input.fill(start);
   const request = 'Go to Exhibits, activate Arctic, open the Polar Guide, then expand Habitat.';
   await brief.fill(request);
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Follow the link “Exhibits” on the current page[\s\S]*Arctic[\s\S]*Polar Guide[\s\S]*Expand “Habitat”/);
-  await press('Return without visiting');
-  assert.equal(await brief.inputValue(), request);
+  const review = await read('Allow exploration');
+  assert.match(review, /This visit hasn’t started[\s\S]*Follow the link “Exhibits” on the current page[\s\S]*Arctic[\s\S]*Polar Guide[\s\S]*Expand “Habitat”/);
+  assert.match(review, /Decline to edit your draft[\s\S]*exploration starts now[\s\S]*Decline visit[\s\S]*Allow exploration/);
+  await press('Decline visit');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(request);
+  await expect(input).toHaveValue(start);
+  await expect(name).toHaveValue('Museum trip');
+  await expect(page.getByRole('status')).toContainText('Visit declined. No page was requested. Choose Review new site');
   assert.deepEqual(net.lookups, []);
+  await page.keyboard.type(request.replace('Habitat', 'Wildlife'));
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  const next = await read('Allow exploration');
+  assert.match(next, /Expand “Wildlife”/);
+  assert.doesNotMatch(next, /Habitat|Visit declined/);
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+});
+
+test('a lost decline reply keeps the review available without claiming a result or starting a visit', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  await input.fill(start);
+  await brief.fill('Open Read article');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  await page.route('**/api/explorestop', async route => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await press('Decline visit');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(page.locator('#error')).toContainText('Try declining the visit again');
+  await expect(page.getByRole('status')).toBeEmpty();
+  await press('Decline visit');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue('Open Read article');
+  await expect(page.getByRole('status')).toContainText('Visit declined');
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
 });
 
 test('keyboard and Virtual review a terminal disclosure and hear its boundary before allowing any visit', async t => {
@@ -1729,12 +1769,17 @@ test('keyboard and Virtual review a terminal disclosure and hear its boundary be
       '<div role="region" hidden id="details" aria-labelledby="label">Past statements</div>' }
   };
   await input.fill(start);
-  await brief.fill('Go to Exhibits, activate Arctic, open the Polar Guide, then expand Billing details.');
+  const goal = 'Go to Exhibits, activate Arctic, open the Polar Guide, then expand Billing details.';
+  await brief.fill(goal.replace('Billing details', 'Habitat'));
+  await press('Review new site');
+  await press('Decline visit');
+  await expect(brief).toBeFocused();
+  await page.keyboard.type(goal);
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Follow the link “Exhibits”[\s\S]*Arctic[\s\S]*Polar Guide[\s\S]*Expand “Billing details”[\s\S]*Block further requests[\s\S]*then stop/);
+  assert.match(await read('Allow exploration'), /Follow the link “Exhibits”[\s\S]*Arctic[\s\S]*Polar Guide[\s\S]*Expand “Billing details”[\s\S]*Block further requests[\s\S]*then stop/);
   assert.deepEqual(net.lookups, []);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /Expand “Billing details” with further requests blocked[\s\S]*labelled section becomes visible/);
   await press('Approve and save plan');
@@ -1753,7 +1798,7 @@ test('keyboard and Virtual review a section edit with the same request block and
   await brief.fill('Expand Billing summary');
   await press('Review new site');
   await heading('Allow this guest journey?');
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   await press('Approve and save plan');
   await heading('Revision 1 saved');
@@ -1769,9 +1814,9 @@ test('keyboard and Virtual review a section edit with the same request block and
   await change.fill('Expand Public records instead');
   await press('Review change');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow guest journey'), /Public records[\s\S]*Block further requests[\s\S]*Billing summary/);
+  assert.match(await read('Allow exploration'), /Public records[\s\S]*Block further requests[\s\S]*Billing summary/);
   assert.deepEqual(net.requests, ['/']);
-  await press('Allow guest journey');
+  await press('Allow exploration');
   await heading('Review your new plan');
   assert.match(await read('Approve and save plan'), /Billing summary[\s\S]*Public records/);
   await press('Approve and save plan');

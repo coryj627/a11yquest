@@ -1350,7 +1350,7 @@ test('keyboard review distinguishes a wrong AI meaning from a matching change wi
   await brief.fill(walk);
   for (const decline of [true, false]) {
     await press('Review new site');
-    await press('Allow guest journey');
+    await press('Allow exploration');
     await heading('Share this text for one filter suggestion?');
     await expect(work).toContainText('“Underfoot” matches “Paved” on 2 of 3');
     await expect(work).toContainText('reserves 5 cents');

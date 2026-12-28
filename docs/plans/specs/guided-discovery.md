@@ -267,3 +267,15 @@ A follow-up reproduced two more problems. A permitted starting redirect left the
 **Review and regression checks.** Two further tests reproduced a lost leading article in a quoted label and late rejection of an earlier choice under a different heading level. Preserve the literal label and check the earlier heading evidence before selecting anything. An unrelated choice edit must still verify the unchanged section.
 
 One test process stayed open while the generator and the files it embeds changed. Three ZIP checks stopped early. A separate comparison reproduced an old generator reading a newer guard without the corresponding function. Restart the local app after updating the checkout. Both consistent versions produced identical runner bytes for the existing protected example. Keep the interrupted run separate from checks on the complete build.
+
+## Declining before exploration
+
+[Issue #343](https://github.com/coryj627/a11yquest/issues/343) · [Milestone 6 plan](../unfamiliar-site-authoring.md) · [Keyboard observation](../unfamiliar-site-sessions.md#offline-keyboard-revision-and-zip)
+
+**Decision.** The author could not find how to decline and then allow a visit. On the interactive review, say the visit has yet to start. Explain the two actions beside the buttons. **Decline visit** returns to editing. **Allow exploration** immediately starts one signed-out visit for the reviewed steps. Keep all [visit limits](guest-permissions.md#interactive-guest-journeys) visible and keep restricted visits and the single-page check separate.
+
+**Acceptance.** Reuse the existing stop request. Announce a decline only when the host confirms cancellation with zero commands and zero requests. Preserve the text, address and optional name. Restore focus to the steps or revision field. Identify **Review new site** or **Review change** as the way back. A lost reply leaves the review available. A declined decision cannot authorize a later visit. Approval to explore gives no permission to save, run, export or share with AI.
+
+**Verification.** Run `node --test --test-name-pattern='decline|paired edit|terminal disclosure' web/browser.test.mjs` and `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='one decision runs' web/interactive.test.mjs`. Check the virtual reader order, keyboard focus and reflow at 320 CSS pixels in forced colors. Lose a decline reply and repeat just that decision. Verify zero lookups until a fresh review is allowed, rejection of the old grant and one visit using the correction.
+
+**Offline result.** The focused checks passed. A separate browser exercise declined the initial visit, corrected the draft, explored and saved it, then changed the last section and received only the revised ZIP. Both versions remained available. Two disconnected guests made four simulated document requests each. No AI or public site was involved. Track a returning author's keyboard check separately under [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118).

@@ -564,10 +564,17 @@ function explore(draft, interpretation) {
   }
 
   function leave(state, returnToDraft) {
+    const declining = state.interactive && state.status === 'start' && !state.problem;
+    const retry = declining ? ' Try declining the visit again.' : ' Try ending the visit again.';
     request('explorestop', { id: state.id }, result => {
-      if (returnToDraft) edit(state);
-      else render(result);
-    }, 'Ending this visit…', message => problem(message + ' Try ending the visit again.'));
+      if (!returnToDraft) return render(result);
+      edit(state);
+      // Another tab may have already used this review. Only confirm an unused visit.
+      if (declining && result.reason === 'cancelled' && result.commands === 0 && result.requests === 0) {
+        const review = previous ? 'Review change' : 'Review new site';
+        status.textContent = 'Visit declined. No page was requested. Choose ' + review + ' to check your draft again.';
+      }
+    }, declining ? 'Declining visit…' : 'Ending this visit…', message => problem(message + retry));
   }
 
   // A Stop can cross a response in transit. Cancel by session, not by the
@@ -645,7 +652,7 @@ function explore(draft, interpretation) {
       return actions(button('Edit brief', () => leave(state, true), true));
     }
     if (state.interactive) {
-      work.append(el('p', 'Allow these steps once in a fresh, signed-out browser. You can stop at any time.'),
+      work.append(el('p', 'This visit hasn’t started. If you allow it, a fresh, signed-out browser will try these steps once. You can stop at any time.'),
         el('h2', 'Steps to try'), list(state.remaining.map(requirement), true));
       boundaries(state);
       const priorSection = previous?.steps.at(-1)?.finalSection;
@@ -684,8 +691,9 @@ function explore(draft, interpretation) {
         'A private record keeps your request, page addresses, control names and results on this computer. Saving the plan, sharing with AI and running a test are separate choices.',
         'Allow within 5 minutes. The browser has 30 seconds and up to 64 actions, including opening the page. It can make up to 64 requests and load up to 12 MB in total.',
       ]), el('h2', 'Your request'), original());
-      return actions(button('Return without visiting', () => leave(state, true)),
-        button('Allow guest journey', () => advance(state), true));
+      work.append(el('p', 'Decline to edit your draft without visiting. If you allow the visit, exploration starts now.'));
+      return actions(button('Decline visit', () => leave(state, true)),
+        button('Allow exploration', () => advance(state), true));
     }
     work.append(el('p', 'Open this page once as a signed-out guest. You decide about each action separately.'),
       list(['The site receives the page request and your network address. Your brief and saved accounts stay here. No AI request is sent.',
@@ -1460,7 +1468,7 @@ request('home', {}, home => {
   prepared = home.sites;
   discovery = home.discovery;
   $('guestHelp').hidden = !discovery;
-  if (home.interactive) $('guestHelp').textContent = 'Enter a public domain or HTTPS address and describe the steps. Choose Review new site to check the address and actions before allowing the whole guest journey once. Stop exploring ends the visit. The site may already have received requests. Saving and running the plan are separate choices. Review a guest visit checks just one page with scripts off.';
+  if (home.interactive) $('guestHelp').textContent = 'Enter a public domain or HTTPS address and describe the steps. Choose Review new site to check the address and actions. Decline visit returns to your draft. Allow exploration starts one visit for the steps shown. Stop exploring ends the visit. The site may already have received requests. Saving and running the plan are separate choices. Review a guest visit checks just one page with scripts off.';
   $('providerHelp').hidden = !discovery;
   editor({}, true);
 });
