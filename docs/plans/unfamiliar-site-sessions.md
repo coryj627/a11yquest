@@ -517,4 +517,6 @@ The author allowed exploration once. One fresh guest made one request for the st
 
 The session ended before saving, revision or download. There was no separate run, screen reader test of the target, AI transfer or public retry. The facilitator removed the temporary workspace. The independent checks remain incomplete.
 
+The original message left it unclear whether the script request was sent. [#350](https://github.com/coryj627/a11yquest/issues/350) [distinguishes the two requests](specs/guest-permissions.md#script-outside-the-allowed-site). In separate simulated checks the guest contacted only the starting host, withheld the script request and stopped. A fresh replay of a clean control also stopped when an external script appeared. There is no evidence that this script was optional on the public site.
+
 **Separate local check.** After [#349](https://github.com/coryj627/a11yquest/issues/349), the unchanged sentence reached [review with two named links](specs/guided-discovery.md#finding-a-named-article) in order. The automated check cancelled before lookup. The revision and ZIP checks used unrelated simulated pages. They do not establish live compatibility or independent author completion.
