@@ -34,6 +34,8 @@ To [change that final section](specs/guided-discovery.md#changing-the-final-sect
 
 If you know the link name, you can say “Go to Exhibits”. Review will show that the guest will look for one link with that name on the current page. If another control could match, the guest stops. Keep any location you care about in the instructions.
 
+You can also say “Go to Guides, find Alpine Trails and open the article.” Review should list two links in order, “Guides” and “Alpine Trails”. The guest will look for the title on the Guides page. It won’t type into a search box.
+
 For a link in the [header navigation](specs/guided-discovery.md#header-navigation), try “Go to Exhibits using the header navigation”. Check the name and location before allowing the visit. If the page does not identify that area or has several matching links there, the browser stops. Put the starting address in the address field. You can also repeat it at the start of your instructions.
 
 For [sidebar focus or hover](specs/guided-discovery.md#sidebar-focus-and-hover), try “Focus on Poetry in the sidebar” or “Hover over Poetry in the sidebar”. The browser checks for one matching link or button in a sidebar identified by the page. It stops if it cannot verify that location. If the words “in the sidebar” belong to the control's name, put the entire name in quotation marks.

@@ -3416,6 +3416,76 @@ test('sidebar review preserves literal labels, order and limits without assignin
   assert.deepEqual(net.lookups, []);
 });
 
+const articleBrief = 'Go to Guides, find Alpine Trails and open the article.';
+
+test('a named article keeps its title, source line and limits without inventing a search', async t => {
+  const { net, preview, allow } = setup(t);
+  const review = await preview(articleBrief + ' Never submit.');
+  assert.equal(review.problem, undefined);
+  assert.deepEqual(review.tasks, [articleBrief + ' Never submit.']);
+  assert.deepEqual(review.remaining.map(s => [s.kind, s.name, s.navigation.area, s.line, s.wording]), [
+    ['link', 'Guides', 'page', 1, 'Go to Guides'],
+    ['link', 'Alpine Trails', 'page', 1, 'find Alpine Trails and open the article']
+  ]);
+  assert.deepEqual(review.forbid, ['Submit']);
+  const separate = await preview('Go to Guides\nFind “Alpine Trails” and open the article. Stop when the article opens.');
+  assert.equal(separate.problem, undefined);
+  assert.equal(separate.remaining[1].line, 2);
+  assert.equal(separate.remaining[1].name, 'Alpine Trails');
+  assert.equal(separate.remaining[1].endpoint, 'article');
+  for (const target of ['Alpine Trails or Forest Trails', 'it', 'the first result', 'Checkout',
+    'Alpine Trails under News', 'Alpine Trails then submit', 'https://other.example.org/']) {
+    const blocked = await preview(articleBrief.replace('Alpine Trails', target));
+    assert.ok(blocked.problem, target);
+    assert.equal((await allow(blocked)).status, 'interrupted', target);
+  }
+  for (const text of [articleBrief + ' Never open Alpine Trails.', 'Go to Guides, find and open the article.',
+    'Go to Guides, find Alpine Trails.', 'Go to Guides, never find Alpine Trails and open the article.']) {
+    const blocked = await preview(text);
+    assert.ok(blocked.problem, text);
+    assert.equal((await allow(blocked)).status, 'interrupted', text);
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('a named article and its revision require independent link and destination evidence in fresh ZIPs', async t => {
+  const { net, app, explore, allow } = setup(t);
+  net.body = '<h1>Home</h1><a href="/article">Guides</a>';
+  net.article = '<h1>Guides</h1><a href="/alpine">Alpine Trails</a><a href="/forest">Forest Trails</a>';
+  net.scripts = { '/alpine': { body: '<h1>Alpine Trails</h1>' }, '/forest': { body: '<h1>Forest Trails</h1>' } };
+  const first = await explore(articleBrief);
+  assert.equal(first.status, 'complete', first.reason);
+  assert.deepEqual(net.requests, ['/', '/article', '/alpine']);
+  const original = await app('approve', { token: first.approve });
+  const change = await app('revise', { key: original.key, request: 'Open Forest Trails instead' });
+  assert.deepEqual(change.tasks, [articleBrief.replace('Alpine', 'Forest')]);
+  const next = await allow(change);
+  assert.equal(next.status, 'complete', next.reason);
+  const revised = await app('approve', { token: next.approve });
+  assert.equal(revised.revision, 2);
+  for (const [version, name] of [[original, 'Alpine Trails'], [revised, 'Forest Trails']]) {
+    assert.deepEqual(app.handoff(version.key).steps.map(s => s.control.name), ['Guides', name]);
+    const { cwd } = await extract(t, app, await app('export', version));
+    simulateDocuments(cwd, net.body, net.article, false, {}, net.scripts);
+    const run = await replayExtraction(cwd);
+    assert.equal(run.unassisted.outcome, 'completed');
+    assert.equal(run.unassisted.confirmed.length, 2);
+  }
+  const { cwd } = await extract(t, app, await app('export', original));
+  simulateDocuments(cwd, net.body, net.article, false, {}, { '/alpine': { body: '<h1>Other</h1>' } });
+  await assert.rejects(replayExtraction(cwd));
+  assert.equal(replayResult(cwd).unassisted.confirmed.length, 1);
+  for (const page of [net.article + '<button type="button">Alpine Trails</button>',
+    net.article.replace('Alpine Trails', 'Alpine Trails cover')]) {
+    net.article = page;
+    net.requests.length = 0;
+    const stopped = await explore(articleBrief);
+    assert.equal(stopped.status, 'interrupted');
+    assert.equal(stopped.approve, undefined);
+    assert.deepEqual(net.requests, ['/', '/article']);
+  }
+});
+
 test('a named page link preserves the entire brief and cannot supply an address or invent a scope', async t => {
   const { net, preview, allow } = setup(t);
   const request = 'Go to Exhibits, activate Arctic, open the Polar Guide, then expand Habitat.';

@@ -1738,6 +1738,23 @@ test('keyboard and Virtual review sidebar focus and hover without allowing a cli
   assert.deepEqual(net.requests, ['/']);
 });
 
+test('keyboard and Virtual review both links in a named article request before any visit', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page, 175);
+  const request = 'Go to Guides, find Alpine Trails and open the article.';
+  await input.fill(start);
+  await brief.fill(request);
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  const review = await read('Allow exploration');
+  assert.match(review, /This visit hasn’t started[\s\S]*Follow the link “Guides” on the current page[\s\S]*Follow the link “Alpine Trails” on the current page/);
+  await press('Decline visit');
+  await expect(brief).toBeFocused();
+  await expect(brief).toHaveValue(request);
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(net.requests, []);
+});
+
 test('keyboard and Virtual can decline a named page link and correct the draft before a fresh decision', async t => {
   const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
   const read = await reader(page, 175);

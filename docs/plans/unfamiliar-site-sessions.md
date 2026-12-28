@@ -508,3 +508,13 @@ In the session designated for keyboard use on [the study build](https://github.c
 The original stop message also attributed the failure to an unexpected action by the site. The response establishes only that this guest was denied access. It says nothing about the availability of the requested controls. [#347](https://github.com/coryj627/a11yquest/issues/347) changes the [explanation](specs/guest-permissions.md#denied-starting-page). A separate automated check used simulated documents. There was no public retry.
 
 The session ended before saving, revision or download. No separate run, reader execution or provider transfer occurred. The temporary workspace was removed. The [independent authoring](https://github.com/coryj627/a11yquest/issues/56) and [confirmation](https://github.com/coryj627/a11yquest/issues/118) checks remain incomplete.
+
+### Second independent visit
+
+**The author reported having to rewrite a single sentence.** In the session designated for screen reader use on [the study build](https://github.com/coryj627/a11yquest/commit/d648aef9cf40d644c0e1ef1dd0ee939f3d62db64), the first preview stopped on line 1 before any visit. Returning to edit from an invalid preview is not evidence of declining an offered visit. The author separated the navigation and article instructions. The second preview reached the visit decision.
+
+The author allowed exploration once. One fresh guest made one request for the starting page, blocked an external script and closed with zero confirmed actions. Neither requested link was followed. The previews took 8 ms and 2 ms. The exploration handler took about 0.66 seconds. These observations do not measure active author time, perceived waits or assistance.
+
+The session ended before saving, revision or download. There was no separate run, screen reader test of the target, AI transfer or public retry. The facilitator removed the temporary workspace. The independent checks remain incomplete.
+
+**Separate local check.** After [#349](https://github.com/coryj627/a11yquest/issues/349), the unchanged sentence reached [review with two named links](specs/guided-discovery.md#finding-a-named-article) in order. The automated check cancelled before lookup. The revision and ZIP checks used unrelated simulated pages. They do not establish live compatibility or independent author completion.
