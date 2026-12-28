@@ -133,10 +133,12 @@ If the app cannot verify a suggestion, choose **Return to your change** or **Ret
 
 ## Revise a journey on a new site
 
-1. Open the latest version in **Saved journeys**. Choose **Revise journey**. Check the saved steps below the field and describe one change, such as “Open News instead.” Keep the starting address, other actions and restrictions.
+1. Open the latest version in **Saved journeys**. Choose **Revise journey**. Check the saved steps below the field and describe what to change, such as “Open News instead.” Keep the starting address, other actions and restrictions.
 2. Choose **Review change** for local review or [review an AI interpretation](#review-an-ai-interpretation). This first check stays local. Compare the proposed steps with your request. **Return without visiting** keeps your wording.
 3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. Check the revised scope before allowing the journey. Restricted mode still requires each action separately. A change to an unrelated control can stop the edit.
 4. Review the differences and stopping point. **Approve and save plan** creates the next revision. The original version keeps its results. Each version needs separate permission to run.
+
+If you picked an option under a heading, name the old and new options. You can [change the last dialog button at the same time](specs/guided-discovery.md#revising-a-choice-and-a-dialog-button). For example, “Instead of picking Compact pick Wide, and instead of Proceed as the last step, activate Close.” Check both changes before saving. If the stopping rule names the old option, start a new journey to change that rule.
 
 If the journey follows just one link, try “Choose the Wild birds link instead and keep the same stopping point.” Check the new link name and the exact rule for when to stop. If that rule names the old heading, decide whether you still need that heading before you continue.
 

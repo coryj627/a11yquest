@@ -9,7 +9,7 @@ import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { blockedEvaluation } from '../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
-import { extract, replayExtraction } from '../references/playwright/zip.mjs';
+import { extract, replayExtraction, replayResult } from '../references/playwright/zip.mjs';
 import { run } from './artifacts.mjs';
 import { simulateDocuments, start, transport } from '../references/playwright/document-transport.mjs';
 import { compileInteractive, render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
@@ -3141,4 +3141,133 @@ test('blocked evaluation recovery requires the same ordered positions in fresh Z
     if (order === '01') assert.equal((await replayExtraction(cwd)).unassisted.outcome, 'completed');
     else await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / }, order);
   }
+});
+
+// #328. A combined revision must preserve the route and both independent
+// browser checks. The original and edited controls coexist.
+const pairedEdit = 'Instead of picking Compact pick Wide, and instead of Proceed as the last step, activate close';
+const pairedBrief = [headerLink, sideLink, choose, closeBrief].join('\n');
+const wide = '<label><input type="radio" name="mode">Wide</label>';
+const otherClose = '<button type="button" commandfor="help" command="close">Close</button>';
+const pairedPage = '<h1>Calendar Dialog</h1>' + density(radio + wide) +
+  nativeModal.replace(nativeClose, nativeClose + otherClose);
+
+async function originalPair(t) {
+  const host = setup(t);
+  const { net, app, explore } = host;
+  net.body = exhibits;
+  net.article = '<h1>Exhibits</h1>' + sidebar(calendar);
+  net.scripts = { '/calendar': { body: pairedPage } };
+  const first = await explore(pairedBrief);
+  assert.equal(first.status, 'complete');
+  const original = await app('approve', { token: first.approve });
+  net.requests.length = net.lookups.length = 0;
+  const edit = request => app('revise', { key: original.key, request });
+  return { ...host, original, first, edit };
+}
+
+test('paired edit rechecks both replacements before offering a linked revision and fresh ZIPs', async t => {
+  const { net, app, root, first, original, edit, allow } = await originalPair(t);
+  const preview = await edit(pairedEdit);
+  assert.deepEqual(net.lookups, []);
+  assert.equal(preview.problem, undefined);
+  assert.deepEqual(preview.tasks, pairedBrief.replace('Compact', 'Wide').replace('Proceed', 'close').split('\n'));
+  assert.equal(preview.stop, first.stop);
+  assert.deepEqual(preview.forbid, first.forbid);
+  const revised = await allow(preview);
+  assert.equal(revised.status, 'complete', JSON.stringify({ reason: revised.reason, at: revised.stoppedAt?.line }));
+  const expected = structuredClone(first.confirmed);
+  expected[2].control.name = 'Wide';
+  expected[4].control.name = 'Close';
+  assert.deepEqual(revised.confirmed, expected);
+  assert.deepEqual(net.requests, ['/', '/article', '/calendar']);
+  await assert.rejects(allow(preview));
+  assert.match(revised.changes.join(' '), /Step 3.*Compact.*Wide.*Step 5.*Proceed.*Close/);
+  const updated = await app('approve', { token: revised.approve });
+  assert.equal(updated.revision, 2);
+  await assert.rejects(edit(pairedEdit), /latest revision/);
+  const fresh = workspace(root);
+  t.after(fresh.close);
+  assert.deepEqual(fresh.handoff(updated.key).journey, { ...fresh.handoff(original.key).journey, revision: 2 });
+  for (const version of [original, updated]) {
+    assert.deepEqual((await fresh('open', version)).steps, version.steps);
+    const preview = await fresh('export', version);
+    assert.match(preview.filename, new RegExp('revision-' + version.revision + '-'));
+    const { cwd, contents } = await extract(t, fresh, preview);
+    assert(!contents.includes(pairedEdit));
+    const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+    assert.deepEqual(plan.steps.map(step => step.control.name),
+      (version === original ? first : revised).confirmed.map(step => step.control.name));
+    simulateDocuments(cwd, net.body, net.article, false, {}, net.scripts);
+    const replay = await replayExtraction(cwd);
+    assert.equal(replay.unassisted.outcome, 'completed');
+    assert.deepEqual(replay.unassisted.confirmed, plan.steps.map(step => step.path));
+  }
+});
+
+test('paired edit rejects a partial match, an extra action or a changed restriction before lookup', async t => {
+  const { app, edit, allow, net } = await originalPair(t);
+  for (const request of [
+    pairedEdit.replace('Compact', 'Wrong'), pairedEdit.replace('Wide', 'compact'),
+    pairedEdit.replace('Proceed', 'Other'), pairedEdit.replace('close', 'Proceed'),
+    pairedEdit.replace('Wide', 'Wide or Tall'),
+    pairedEdit.replace('close', 'Confirm'), pairedEdit.replace('activate close', 'submit'),
+    pairedEdit + ' then click Done', pairedEdit + ' and still cancel', pairedEdit + '\nNever submit',
+    pairedEdit.replace(', and', ' and').replace('as the last step', 'in another dialog')
+  ]) await assert.rejects(edit(request), { field: 'change' }, request);
+  const forbidden = await edit(pairedEdit.replace('Wide', 'Submit'));
+  assert.equal(forbidden.problem, 'permission');
+  assert.equal((await allow(forbidden)).reason, 'permission');
+  const choiceOnly = await edit('Instead of choosing Compact select Wide.');
+  assert.deepEqual(choiceOnly.tasks, pairedBrief.replace('Compact', 'Wide').split('\n'));
+  const declined = await edit(pairedEdit);
+  assert.equal((await app('explorestop', { id: declined.id })).reason, 'cancelled');
+  await assert.rejects(allow(declined));
+  t.mock.timers.enable({ apis: ['Date'] });
+  const expired = await edit(pairedEdit);
+  t.mock.timers.tick(300001);
+  assert.equal((await allow(expired)).reason, 'expired');
+  assert.deepEqual(net.lookups, []);
+});
+
+test('paired edit stops on changed scope, role, missing or ambiguous replacements and unsafe commands', async t => {
+  const { net, app, edit, original, allow } = await originalPair(t);
+  for (const [body, count] of [
+    [pairedPage.replace(wide, '') + wide, 2], [pairedPage.replace(wide, wide.repeat(2)), 2],
+    [pairedPage.replace(wide, wide.replace('radio', 'checkbox')), 2],
+    [pairedPage.replaceAll('h2', 'h3'), 2], [pairedPage.replace('Guide notes', 'Other notes'), 3],
+    [pairedPage.replace(otherClose, '') + otherClose, 4], [pairedPage.replace(otherClose, otherClose.repeat(2)), 4],
+    [pairedPage.replace(otherClose, otherClose.replace('command="close"', 'command="request-close"')), 4]
+  ]) {
+    net.scripts['/calendar'].body = body;
+    const result = await allow(await edit(pairedEdit));
+    assert.equal(result.status, 'interrupted', result.reason);
+    assert.equal(result.confirmed.length, count, result.reason);
+    assert.equal(result.approve, undefined);
+  }
+  assert.deepEqual((await app('open', original)).steps, original.steps);
+});
+
+test('paired edit ZIPs stop at a missing target even when the other version still works', async t => {
+  const { net, app, edit, allow, original, first } = await originalPair(t);
+  const revised = await allow(await edit(pairedEdit));
+  const saved = await app('approve', { token: revised.approve });
+  for (const [version, result, option, button] of [[original, first, radio, nativeClose], [saved, revised, wide, otherClose]]) {
+    for (const [missing, count] of [[option, 2], [button, 4]]) {
+      const { cwd } = await extract(t, app, await app('export', version));
+      simulateDocuments(cwd, net.body, net.article, false, {}, { '/calendar': { body: pairedPage.replace(missing, '') } });
+      await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
+      assert.deepEqual(replayResult(cwd).unassisted.confirmed, result.confirmed.slice(0, count).map(s => s.path));
+    }
+  }
+});
+
+test('paired edit keeps a stopping rule that names the original choice', async t => {
+  const { net, app, explore } = setup(t);
+  net.body = density(radio + wide);
+  const first = await explore(choose + '\n' + selectionStop);
+  const { key } = await app('approve', { token: first.approve });
+  net.lookups.length = 0;
+  await assert.rejects(app('revise', { key, request: 'Instead of picking Compact pick Wide' }), /stopping rule names/);
+  assert.deepEqual(net.lookups, []);
 });

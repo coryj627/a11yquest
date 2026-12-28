@@ -1607,3 +1607,45 @@ test('keyboard and Virtual explain script timing and keep the first unconfirmed 
     assert.equal(net.requests.splice(0).length, index === 0 ? 3 : 2);
   }
 });
+
+test('keyboard and Virtual review a paired edit before the visit, save and ZIP preview', async t => {
+  const { net, page, brief, input, press, heading } = await guestEditor(t, 2, {});
+  const read = await reader(page);
+  net.body = '<section aria-labelledby="layout"><h1 id="layout">Layout</h1>' +
+    '<label><input type="radio" name="mode">Small</label><label><input type="radio" name="mode">Large</label></section>' +
+    '<button type="button" aria-haspopup="dialog" aria-controls="demo" commandfor="demo" command="show-modal">Preview Dialog</button>' +
+    '<dialog aria-label="Demo" id="demo"><button type="button" commandfor="demo" command="close">Done</button>' +
+    '<button type="button" commandfor="demo" command="close">Cancel</button></dialog>';
+  await input.fill(start);
+  await brief.fill('Pick Small under the Layout heading\nActivate Preview Dialog\nActivate Done');
+  await press('Review new site');
+  await press('Allow guest journey');
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  await press('Revise journey');
+  await heading('Revise your journey');
+  assert.match(await read('Review change'), /choice and the last dialog button together[\s\S]*Small[\s\S]*Done/);
+  const field = page.getByLabel('What should change?');
+  const request = 'Instead of picking Small pick Large, and instead of Done as the last step, activate Cancel';
+  await field.fill(request.replace('Done', 'Other'));
+  await press('Review change');
+  await expect(page.locator('#error')).toBeFocused();
+  await expect(page.locator('#error')).toContainText('Name the current choice');
+  await page.getByRole('link', { name: 'Go to What should change?' }).press('Enter');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(request.replace('Done', 'Other'));
+  await field.fill(request);
+  await press('Review change');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Steps to try[\s\S]*Large[\s\S]*Layout[\s\S]*Preview Dialog[\s\S]*Cancel/);
+  assert.deepEqual(net.requests, ['/']);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /Changes from revision 1 to revision 2[\s\S]*Small[\s\S]*Large[\s\S]*Done[\s\S]*Cancel/);
+  await press('Approve and save plan');
+  await heading('Revision 2 saved');
+  await press('Review export');
+  await heading('Review your export');
+  assert.match(await read('Download journey ZIP'), /revision-2-[a-f0-9]{10}\.zip[\s\S]*Large[\s\S]*Cancel/);
+  assert.deepEqual(net.requests, ['/', '/']);
+});
