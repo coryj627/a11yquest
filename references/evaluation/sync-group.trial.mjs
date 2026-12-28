@@ -13,6 +13,7 @@ import {
   checkReplay, checkStartup, configureReplay, declared, fullInventory, overlapSite, overlapWorker, reviewedZip,
 } from './startup-overlap.mjs';
 import { syncDelivery } from './sync-delivery.mjs';
+import { queueJourney } from './queue-journey.mjs';
 import { syncGroup } from './sync-group.mjs';
 
 assert.equal(process.env.A11YQUEST_VERIFY_INSTALL, '1', 'This trial requires offline installation in every extraction.');
@@ -23,6 +24,8 @@ const widths = {
   reverse: 900, missing: 905, position: 910, computed: 920,
   redirect: 930, hidden: 940, extra: 950, late: 960,
 };
+const destination = '/calendar';
+const documents = guided => guided ? ['/article', destination] : ['/article'];
 const key = path => digest(new URL(path, start).href);
 const paths = [child, ...Array.from({ length: 5 }, (_, i) => '/_next/static/release/chunks/group-' + i + '.js'), second];
 
@@ -247,6 +250,7 @@ function schedule(t, net, paths, { n, width, delay, reverseReplies, missingHold,
 function report(t, label, r) {
   t.diagnostic(JSON.stringify({ label, status: r.status ?? r.unassisted?.outcome,
     threads: r.threads, atLookup: r.atLookup, worker: r.parserWorker, inventory: r.inventory,
+    confirmed: (r.unassisted ?? r).confirmed.length,
     reason: r.reason ?? r.unassisted?.reason, boundary: r.boundary, stage: r.moduleStage,
     offlineInstall: r.unassisted ? process.env.A11YQUEST_VERIFY_INSTALL === '1' : undefined,
     nativeStop: r.idStop, rule: r.scriptRule, mapping: r.mappingStage, received: r.idResponses, children: r.firstVisit?.children,
@@ -270,17 +274,22 @@ function report(t, label, r) {
   assert.doesNotMatch(JSON.stringify([r.group, r.sync, r.traffic]), /https:|\.js|requestId|scriptId|sha256|[a-f\d]{32}/);
 }
 
-async function explore(t, n, { early, change, single, ...options } = {}) {
+async function explore(t, n, { early, change, single, guided, input = brief, ...options } = {}) {
   const { launch, bind, assertClosed } = singleGuest(t, chromium);
   const create = await trialGuest(t, insert => {
     if (single) syncDelivery(insert);
     else syncGroup(insert, { reuse: options.reuse, queue: options.queue });
+    if (guided) queueJourney(insert);
     bind(insert);
   });
   const app = create(t), { site, expected } = fixture(n, early, options);
   change?.(site);
   const net = Object.assign(transport(t.mock), structuredClone(site));
-  const { token } = await app('explorepreview', brief);
+  const { token, tasks, remaining } = await app('explorepreview', input);
+  if (input !== brief) {
+    assert.deepEqual(tasks, input.brief.split('\n'));
+    assert.deepEqual(remaining.map(item => item.kind), stages);
+  }
   assert.deepEqual(net.lookups, []);
   schedule(t, net, paths, { n, reverseReplies: true, ...options });
   const result = await app('exploreallow', { token });
@@ -291,18 +300,23 @@ async function explore(t, n, { early, change, single, ...options } = {}) {
   return { app, launch, result, site, expected, resources, net };
 }
 
-function complete(r, n, expected, replay, { settled, denseStartup, reuse, queue, early, natural }) {
+function complete(r, n, expected, replay, { settled, denseStartup, reuse, queue, early, natural, guided }) {
   if (replay) assert.equal(r.unassisted.outcome, 'completed');
   else assert.equal(r.status, 'complete');
-  assert.equal((r.unassisted ?? r).confirmed.length, 1);
+  assert.equal((r.unassisted ?? r).confirmed.length, guided ? 5 : 1);
+  if (guided) {
+    if (replay) assert.equal(r.commandCount, 6);
+    else assert.deepEqual(r.confirmed.map(step => step.check), checks);
+    assert.equal(r.firstVisit.documents, 3);
+  }
   assert.equal(r.blockedRequests, 0);
   assert.equal(r.preloadReceived, true);
-  assert.equal(r.idPauses, 2 + expected.length + n);
+  assert.equal(r.idPauses, 1 + documents(guided).length + expected.length + n);
   assert.equal(r.idResponses, r.idPauses);
   assert.equal(r.firstVisit.children, n);
   assert.equal(r.firstVisit.resolved ?? 0, n - 1);
   assert.deepEqual(r.group, { observed: n, bound: n, released: n });
-  assert.deepEqual(r.handoffs.toSorted(), ['/', ...expected, ...paths.slice(0, n), '/article'].map(key).sort());
+  assert.deepEqual(r.handoffs.toSorted(), ['/', ...expected, ...paths.slice(0, n), ...documents(guided)].map(key).sort());
   const { traffic } = r;
   const indices = Array.from({ length: n }, (_, i) => i);
   assert.deepEqual(traffic.requests, replay ? indices.toReversed() : indices);
@@ -333,16 +347,29 @@ async function record(t, n, options = {}) {
   const { app, launch, result, site, expected, resources, net } = await explore(t, n, { ...options, immediate });
   complete(result, n, resources, false, options);
   assert.equal(result.traffic.receiptBeforeHold, settled || beforeHold);
-  assert.deepEqual(net.requests.toSorted(), ['/', ...resources, ...paths.slice(0, n), '/article'].sort());
+  assert.deepEqual(net.requests.toSorted(), ['/', ...resources, ...paths.slice(0, n), ...documents(options.guided)].sort());
   assert.equal(net.lookups.length, 1 + net.requests.length);
   const [action] = result.confirmed;
   assert.equal(action.input, 'click');
   assert.equal(action.navigation.area, 'header');
   assert.equal(action.url, start + 'article');
   assert.equal(action.shows.name, 'Field guides');
+  if (options.guided) {
+    assert.deepEqual(result.confirmed.map(step => step.control.name),
+      ['Field guides', 'Calendar Dialog', 'Compact', 'Preview Dialog', 'Proceed']);
+    assert.equal(result.confirmed[1].shows.name, 'Calendar Dialog');
+    assert.deepEqual(result.confirmed[1].navigation, { area: 'side', section: 'Widgets' });
+    assert.equal(result.confirmed[1].url, new URL(destination, start).href);
+    assert.equal(result.confirmed[2].choice.heading, 'Calendar Dialog');
+    assert.deepEqual(result.confirmed.at(-1).within, { role: 'dialog', name: 'Guide notes' });
+  }
   const saved = await app('approve', { token: result.approve });
-  const extract = reviewedZip(t, app, saved);
-  return async (label, { change, width = widths.reverse, reject = false, ...faults } = {}) => {
+  if (options.guided) {
+    const handoff = app.handoff(saved.key);
+    assert.deepEqual(handoff.steps.at(-1).transition.hides, result.confirmed[3].shows);
+  }
+  const extract = reviewedZip(t, app, saved, 1 + documents(options.guided).length);
+  return async (label, { change, width = widths.reverse, reject = false, confirmed = 0, ...faults } = {}) => {
     const { cwd, plan } = await extract();
     assert.equal(Object.keys(plan.scripts[0]).length, 36 + n + (n - 1));
     for (const path of [...expected, ...paths.slice(0, n)]) {
@@ -360,7 +387,7 @@ async function record(t, n, options = {}) {
         ...faults, n, width, settled, immediate, beforeHold, denseStartup, reuse, natural: options.natural,
       }) + ');',
     ]);
-    const replay = await checkReplay(cwd, reject, r => report(t, label, r));
+    const replay = await checkReplay(cwd, reject, r => report(t, label, r), confirmed);
     if (reject) return replay;
     complete(replay, n, resources, true, options);
     assert.equal(replay.traffic.receiptBeforeHold, settled || beforeHold);
@@ -692,5 +719,112 @@ for (const [label, notification, fault] of [
       assert.equal(r.idStop, 'observer');
     } else assert.equal(r.sync.queued, 1);
     withheld(r);
+  });
+}
+
+// #325. Only the initial document can load application scripts.
+const journey = { url: brief.url, brief: [
+  brief.brief,
+  'Activate Calendar Dialog under Widgets in the side navigation',
+  'Pick Compact under the Calendar Dialog heading',
+  'Activate Preview Dialog',
+  'Activate Proceed',
+].join('\n') };
+const checks = ['destination', 'destination', 'selected', 'dialog', 'dismiss'];
+const stages = ['link', 'link', 'choice', 'launcher', 'dialogAction'];
+
+function pages(site) {
+  site.article = '<style>@media(width:971px){aside{display:none}}</style>' +
+    '<h1>Field guides</h1><aside><nav aria-label="Guide"><div role="group" aria-label="Widgets">' +
+    '<a href="/calendar">Calendar Dialog</a></div></nav></aside>';
+  site.scripts[destination] = { body: '<style>@media(width:972px){label{display:none}}' +
+    '@media(width:973px){[command="show-modal"]{display:none}}' +
+    '@media(width:974px){dialog button{display:none}}' +
+    'dialog .back{display:none}@media(width:975px){dialog .back{display:block}dialog .next{display:none}}' +
+    '</style><main><section aria-labelledby="view"><h1 id="view">Calendar Dialog</h1>' +
+    '<label><input type="radio" name="mode">Compact</label></section>' +
+    '<button type="button" aria-haspopup="dialog" aria-controls="help" commandfor="help" command="show-modal">Preview Dialog</button>' +
+    '<dialog id="help" aria-label="Guide notes"><button type="button" class="back" commandfor="help" command="close">Back</button>' +
+    '<button type="button" class="next" commandfor="help" command="close">Proceed</button></dialog></main>' };
+}
+
+const guided = { ...burst, natural: true, input: journey, guided: true, change: pages };
+test('queued journey through a native dialog and fresh ZIP', async t => {
+  const replay = await record(t, 6, guided);
+  await replay('reversed through dialog');
+  // Identical HTML and script pins. Only the browser viewport changes.
+  for (const [width, action, confirmed] of [
+    [971, 'side link', 1], [972, 'selection', 2], [973, 'launcher', 3],
+    [974, 'all modal focus targets', 3], [975, 'requested dismissal only', 4],
+  ]) {
+    const stopped = await replay('hidden ' + action, { reject: true, width, confirmed });
+    assert.equal(stopped.firstVisit.children, 6);
+    assert.equal(stopped.firstVisit.documents, confirmed > 1 ? 3 : 2);
+    assert.equal(stopped.scriptRule, undefined);
+    assert.equal(stopped.unassisted.reason, width === 974 ? 'outcome' : 'identity');
+  }
+});
+
+test('queued journey refuses changed fingerprints on all three documents and the dependency', async t => {
+  const replay = await record(t, 6, guided);
+  for (const [label, path, change, confirmed] of [
+    ['new initial markup', '/', s => { s.body += ' '; }, 0],
+    ['changed child', child, s => { s.scripts[child].body += ' '; }, 0],
+    ['changed side link', '/article', s => { s.article = s.article.replace('/calendar', '/other'); }, 0],
+    ['changed dialog command', destination, s => {
+      const target = s.scripts[destination];
+      target.body = target.body.replace('command="close">Proceed', 'command="request-close">Proceed');
+    }, 1],
+  ]) {
+    const r = await replay(label, { reject: true, change, confirmed });
+    assert.equal(r.scriptRule, 'response');
+    assert(!r.handoffs.includes(key(path)));
+    assert(!r.handoffs.includes(key('/other')));
+  }
+  await replay('unchanged after route refusals');
+});
+
+for (const [label, enabled, alter, count, reason] of [
+  ['one-link control', false, () => {}, 1, 'boundary'],
+  ['unnamed section', true, site => {
+    const page = site.scripts[destination];
+    page.body = page.body.replace(' aria-labelledby="view"', '');
+  }, 2, 'choiceScope'],
+  ['wrong navigation section', true, site => { site.article = site.article.replace('Widgets', 'Other'); }, 1, 'missing'],
+  ['dialog with a form', true, site => {
+    const page = site.scripts[destination];
+    page.body = page.body.replace('</dialog>', '<form></form></dialog>');
+  }, 3, 'dismiss'],
+]) {
+  test('queued journey stops at ' + label, async t => {
+    const { result: r } = await explore(t, 6, {
+      ...guided, guided: enabled, change: site => { pages(site); alter(site); },
+    });
+    assert.equal(r.status, 'interrupted');
+    assert.equal(r.approve, undefined);
+    assert.deepEqual(r.confirmed.map(step => step.check), checks.slice(0, count));
+    assert.equal(r.firstVisit.children, 6);
+    assert.equal(r.reason, reason);
+    if (!enabled) assert(!r.handoffs.includes(key(destination)));
+  });
+}
+
+for (const page of ['middle', 'final']) {
+  test('queued journey denies a new script on the ' + page + ' page', async t => {
+    const { result: r, net } = await explore(t, 6, { ...guided, change: site => {
+      pages(site);
+      site.scripts['/new.js'] = file('document.querySelector("h1").remove()');
+      const tag = '<script src="/new.js"></script>';
+      if (page === 'middle') site.article += tag;
+      else site.scripts[destination].body += tag;
+    } });
+    assert.equal(r.status, 'interrupted');
+    assert.equal(r.approve, undefined);
+    assert.equal(r.boundary, 'scriptError');
+    assert.equal(r.confirmed.length, page === 'middle' ? 0 : 1);
+    assert(!net.requests.includes('/new.js'));
+    assert(!r.handoffs.includes(key('/new.js')));
+    assert.equal(r.firstVisit.children, 6);
+    assert.equal(r.firstVisit.documents, page === 'middle' ? 2 : 3);
   });
 }
