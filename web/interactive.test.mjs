@@ -164,6 +164,46 @@ test('never widen the first navigation to another path, host, scheme or a redire
   }
 });
 
+test('a withheld external script stops before lookup in a fresh guest and stops a new ZIP replay', async t => {
+  const { net, app, preview, allow, explore } = setup(t);
+  const goal = 'Go to Guides';
+  const clean = '<a href="/article">Guides</a>';
+  const script = '<script src="https://other.example.org/hidden-marker.js"></script>';
+  net.article = '<h1>Guides</h1>';
+  net.body = script + clean;
+  const visit = await preview(goal);
+  assert.deepEqual(net.lookups, []);
+  const stop = await allow(visit);
+  assert.equal(stop.status, 'interrupted');
+  assert.deepEqual([stop.reason, stop.boundary, stop.resource], ['boundary', 'origin', 'script']);
+  assert.deepEqual([stop.commands, stop.requests, stop.blockedRequests], [1, 1, 1]);
+  assert.deepEqual(stop.confirmed, []);
+  assert.equal(stop.approve, undefined);
+  assert.doesNotMatch(JSON.stringify(stop), /other\.example|hidden-marker/);
+  await assert.rejects(allow(visit));
+  assert.deepEqual(net.requests, ['/']);
+  assert.deepEqual([...new Set(net.lookups)], [new URL(start).hostname + '.']);
+  assert.equal(net.connections.length, 1);
+  assert.deepEqual((await app('home')).saved, []);
+
+  net.body = clean;
+  const control = await explore(goal);
+  assert.equal(control.status, 'complete');
+  const saved = await app('approve', { token: control.approve });
+  for (const body of [clean, script + clean]) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, body, net.article);
+    if (body === clean) {
+      assert.equal((await replayExtraction(cwd)).unassisted.outcome, 'completed');
+    } else {
+      await assert.rejects(replayExtraction(cwd));
+      const run = replayResult(cwd).unassisted;
+      assert.deepEqual(run.confirmed, []);
+      assert.doesNotMatch(JSON.stringify(run), /other\.example|hidden-marker/);
+    }
+  }
+});
+
 test('active operations outside scope close the visit before the next action without egress', async t => {
   const { net, explore } = setup(t);
   for (const operation of [

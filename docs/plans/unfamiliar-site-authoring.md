@@ -132,6 +132,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#343](https://github.com/coryj627/a11yquest/issues/343) | [Make the visit decision clear](specs/guided-discovery.md#declining-before-exploration) and keep the draft available for correction. | [#118](https://github.com/coryj627/a11yquest/issues/118) and [#56](https://github.com/coryj627/a11yquest/issues/56) |
 | [#347](https://github.com/coryj627/a11yquest/issues/347) | [Explain a denied starting page](specs/guest-permissions.md#denied-starting-page) without attributing it to the instructions or an unexpected action. | [#56](unfamiliar-site-sessions.md#first-independent-visit) and [#118](https://github.com/coryj627/a11yquest/issues/118) |
 | [#349](https://github.com/coryj627/a11yquest/issues/349) | Keep a [named article](specs/guided-discovery.md#finding-a-named-article) with its title in local review. | [#56](unfamiliar-site-sessions.md#second-independent-visit) and [#118](https://github.com/coryj627/a11yquest/issues/118) |
+| [#350](https://github.com/coryj627/a11yquest/issues/350) | [Distinguish a blocked script request](specs/guest-permissions.md#script-outside-the-allowed-site) from the page request the guest already sent. | [#56](unfamiliar-site-sessions.md#second-independent-visit) and [#118](https://github.com/coryj627/a11yquest/issues/118) |
 | [#120](https://github.com/coryj627/a11yquest/issues/120) | [Accept a domain at local review](specs/guest-permissions.md#entering-a-domain) and show the exact HTTPS address before a guest visit. | #56 findings |
 | [#121](https://github.com/coryj627/a11yquest/issues/121) | [Show unsupported interactions in order](specs/guided-discovery.md#reviewing-an-unavailable-interaction) and prevent substitution of a link for an explicit method. | #56 findings |
 | [#123](https://github.com/coryj627/a11yquest/issues/123) | Use [one authorization per interactive guest journey](specs/guest-permissions.md#interactive-guest-journeys). Verify navigation, named sections and filter state again during replay. [Reassess the original separately](specs/independent-authoring.md#follow-up-after-the-directed-exercises). | #56 findings, #121 |
@@ -386,7 +387,7 @@ The [H1 repeat after #112](guest-trials-public.md#h1-edit-at-the-index) verified
 
 On the [first independent visit](unfamiliar-site-sessions.md#first-independent-visit), the public site denied access before any requested action. [#347](https://github.com/coryj627/a11yquest/issues/347) clarifies the explanation. Access, author correction and the later stages remain unverified on this task.
 
-On the [second independent visit](unfamiliar-site-sessions.md#second-independent-visit), the author had to rewrite a request to open a named article. Exploration then stopped on an external script. [#349](https://github.com/coryj627/a11yquest/issues/349) corrects the local interpretation. Neither visit reached a save.
+On the [second independent visit](unfamiliar-site-sessions.md#second-independent-visit), the author had to rewrite a request to open a named article. Exploration then stopped on an external script. [#349](https://github.com/coryj627/a11yquest/issues/349) corrects the local interpretation. [#350](https://github.com/coryj627/a11yquest/issues/350) explains which request was blocked. Neither visit reached a save.
 
 ## When to close the milestone
 

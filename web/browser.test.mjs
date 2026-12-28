@@ -1311,6 +1311,51 @@ test('keyboard and Virtual distinguish stylesheet stages before and after a loca
   }
 });
 
+test('keyboard and Virtual distinguish a withheld external script from earlier requests and clicks', async t => {
+  const { net, page, input, brief, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page, 155);
+  const goal = 'Go to Guides, find Alpine Trails and open the article.';
+  const script = '<script src="https://other.example.org/hidden-marker.js"></script>';
+  await input.fill(start);
+  await brief.fill(goal);
+  for (const initial of [true, false]) {
+    net.body = (initial ? script : '') + '<a href="/article">Guides</a>';
+    net.article = '<h1>Guides</h1>' + (initial ? '' : script);
+    await press('Review new site');
+    await heading('Allow this guest journey?');
+    assert.deepEqual(net.requests, []);
+    await press('Allow exploration');
+    await heading('Exploration stopped');
+    const message = await read('Start a new journey');
+    assert.match(message, /script from outside the allowed site[\s\S]*blocked the script request before sending it/);
+    assert.match(message, /could change how the page works[\s\S]*Keep your instructions as written/);
+    if (initial) {
+      assert.match(message, /requested the starting page[\s\S]*before trying any of your steps/);
+    } else {
+      assert.doesNotMatch(message, /before trying any of your steps/);
+      assert.match(message, /Earlier requests may have reached the site/);
+    }
+    assert.match(message, /No journey was saved[\s\S]*First unconfirmed instruction[\s\S]*Guides[\s\S]*Not reached[\s\S]*Alpine Trails/);
+    assert.match(message, /Stopping point[\s\S]*No separate test or screen reader run/);
+    assert.doesNotMatch(message, /outside this guest journey|A request may have been sent|other\.example|hidden-marker/);
+    await press('Edit brief');
+    await expect(brief).toBeFocused();
+    await expect(brief).toHaveValue(goal);
+    assert.deepEqual(net.requests.splice(0), initial ? ['/'] : ['/', '/article']);
+  }
+
+  // A same-site script denied by the server was actually requested.
+  net.body = '<script src="/hidden-marker.js"></script><a href="/article">Guides</a>';
+  net.scripts = { '/hidden-marker.js': { status: 403, body: 'hidden-response' } };
+  await press('Review new site');
+  await press('Allow exploration');
+  await heading('Exploration stopped');
+  const denied = await read('Start a new journey');
+  assert.match(denied, /Script blocked[\s\S]*sent the request and stopped before using the response/);
+  assert.doesNotMatch(denied, /before sending it|outside the allowed site|hidden-marker|hidden-response/);
+  assert.deepEqual(net.requests, ['/', '/hidden-marker.js']);
+});
+
 test('keyboard and Virtual distinguish a denied starting page from a denied destination or stylesheet', async t => {
   const { net, page, input, brief, press, heading } = await guestEditor(t, 0, {});
   const read = await reader(page, 155);

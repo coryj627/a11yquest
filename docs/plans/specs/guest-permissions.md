@@ -65,6 +65,16 @@ Keep the original instructions, first unconfirmed step, remaining steps, stoppin
 
 Verify with `node --test --test-name-pattern='denied starting page|blocked guest response|guest response diagnostics' web/browser.test.mjs web/interactive.test.mjs`. Check keyboard focus and virtual reader output at 320 CSS pixels for both simulated starting refusals, a denied destination after a click and a denied stylesheet. Editing the brief must retain the original text and send no new site request.
 
+### Script outside the allowed site
+
+[Issue #350](https://github.com/coryj627/a11yquest/issues/350) · [Second independent visit](../unfamiliar-site-sessions.md#second-independent-visit) · [Earlier comparison on a known build](blocked-external.md)
+
+The [guest](../../../skills/a11yquest-playwright/scripts/interactive.mjs) checks the origin of each script before looking up its host or sending a request. When the first failure records a script at this boundary, explain that the browser withheld this request. An external script can change how the page works. Keep the visit stopped and preserve the original brief. Do not name the file or host, infer the purpose of the script, change mode or retry.
+
+Distinguish the earlier page request. Only one command, one sent request and zero confirmed steps together identify the initial load here. After a click, even with zero confirmed steps, retain the uncertainty about earlier requests. A same-site script refused by the server follows the [response rules](#guest-response-diagnostics).
+
+Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-name-pattern='withheld external script|denied starting page|blocked guest response|guest response diagnostics|active operations outside scope' web/browser.test.mjs web/interactive.test.mjs`. Verify keyboard focus and Virtual output at 320 CSS pixels for a starting script, a destination script and a server refusal. Check the host lookups, earlier requests, consumed permission and absence of a save. A clean simulated control must replay from its ZIP. A fresh replay with an external script added must stop before confirming an action.
+
 ### Guest response diagnostics
 
 [Issue #177](https://github.com/coryj627/a11yquest/issues/177) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Response diagnostic](../../../skills/a11yquest-playwright/scripts/response-diagnostic.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
