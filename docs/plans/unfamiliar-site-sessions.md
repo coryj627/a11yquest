@@ -498,3 +498,13 @@ Each of the three disposable guests made four simulated document requests. Revie
 ### Keyboard retry after the visit labels changed
 
 After [PR #344](https://github.com/coryj627/a11yquest/pull/344), the returning author [reported](https://github.com/coryj627/a11yquest/issues/56#issuecomment-8165639480) declining the first visit, changing the final section and reaching plan review with the keyboard alone on familiar simulated pages. The session log was unavailable. The reply did not separately establish assistance, active time or understanding of what had run. The [automated check](https://github.com/coryj627/a11yquest/issues/343#issuecomment-8160509647) verified refusal before lookup and one corrected exploration. Its counts apply only to that check.
+
+### First independent visit
+
+**The author reached review on a new read-only task and reported stopping during exploration.** The initial goal had required a public cart change, which the facilitator [identified as unsupported](https://github.com/coryj627/a11yquest/issues/56#issuecomment-8165936071) before any attempt. The author supplied a separate read-only goal on the same unmodeled site. No one rehearsed the route or visited the site in advance.
+
+In the session designated for keyboard use on [the study build](https://github.com/coryj627/a11yquest/commit/8f84dd3f10d465353ea1907763487fc54336ea81), the host recorded one disabled request before the local preview. The log did not identify the control. The preview accepted three instructions and used no guest. The author allowed exploration. One disposable guest made one request for the starting page. The reported message identified an access refusal. The guest closed with zero confirmed actions. No prior visit decline was recorded. The preview took 14 ms and the exploration handler took about 0.72 seconds. These measurements exclude author time.
+
+The original stop message also attributed the failure to an unexpected action by the site. The response establishes only that this guest was denied access. It says nothing about the availability of the requested controls. [#347](https://github.com/coryj627/a11yquest/issues/347) changes the [explanation](specs/guest-permissions.md#denied-starting-page). A separate automated check used simulated documents. There was no public retry.
+
+The session ended before saving, revision or download. No separate run, reader execution or provider transfer occurred. The temporary workspace was removed. The [independent authoring](https://github.com/coryj627/a11yquest/issues/56) and [confirmation](https://github.com/coryj627/a11yquest/issues/118) checks remain incomplete.
