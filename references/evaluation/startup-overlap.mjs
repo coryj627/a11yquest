@@ -110,7 +110,7 @@ export function checkStartup({ sync, inventory }, settled = false, outstanding =
   assert.equal(inventory.bytes, 1124818);
 }
 
-export function reviewedZip(t, app, saved) {
+export function reviewedZip(t, app, saved, documents = 2) {
   let archive;
   return async () => {
     const preview = await app('export', saved);
@@ -119,19 +119,19 @@ export function reviewedZip(t, app, saved) {
     const { cwd, contents } = await extract(t, app, preview);
     assert.doesNotMatch(contents.toString(), /part-\d+\.js|group-\d+\.js|nested\.json|A11YQUEST_TEST_SECCOMP/);
     const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
-    assert.equal(plan.scripts.length, 2);
-    assert.equal(Object.keys(plan.scripts[1]).length, 1);
+    assert.equal(plan.scripts.length, documents);
+    for (const pin of plan.scripts.slice(1)) assert.equal(Object.keys(pin).length, 1);
     return { cwd, plan };
   };
 }
 
-export async function checkReplay(cwd, reject, report) {
+export async function checkReplay(cwd, reject, report, confirmed = []) {
   const run = replayExtraction(cwd);
   if (reject) {
     await assert.rejects(run, { code: 1, stdout: /^indeterminate / });
     const replay = replayResult(cwd);
     report(replay);
-    assert.deepEqual(replay.unassisted.confirmed, []);
+    assert.deepEqual(replay.unassisted.confirmed, confirmed);
     return replay;
   }
   const replay = await run.catch(error => {

@@ -63,3 +63,5 @@ node --test references/evaluation/sync-delivery.trial.mjs
 ```
 
 All 19 queue tests passed in 50 fresh guests. There were 10 completed explorations, 9 interrupted explorations, 10 successful ZIP replays and 21 refused replays. The other 228 checks passed across the earlier group and worker cases, clock controls, single-file delivery, startup synchronization, parser inventory, request identity and selective discovery.
+
+The [three-page comparison](queue-journey.md) subsequently exercised the same queue across two scoped navigations, a heading choice and a native dialog. Later documents had no script permission.
