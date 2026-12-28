@@ -135,6 +135,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#350](https://github.com/coryj627/a11yquest/issues/350) | [Distinguish a blocked script request](specs/guest-permissions.md#script-outside-the-allowed-site) from the page request the guest already sent. | [#56](unfamiliar-site-sessions.md#second-independent-visit) and [#118](https://github.com/coryj627/a11yquest/issues/118) |
 | [#353](https://github.com/coryj627/a11yquest/issues/353) | [Test link verification with one off-site script withheld](specs/withheld-links.md) without a deployment inventory. | [#350](specs/guest-permissions.md#script-outside-the-allowed-site) and [#241](specs/blocked-external.md) |
 | [#355](https://github.com/coryj627/a11yquest/issues/355) | [Carry limited coverage through author review, revision and independent ZIP replay](specs/limited-coverage.md) in isolation. | [#353](specs/withheld-links.md) |
+| [#357](https://github.com/coryj627/a11yquest/issues/357) | [Evaluate limited coverage with first-party scripts and stylesheets](specs/active-coverage.md) on simulated article pages. | [#355](specs/limited-coverage.md) |
 | [#120](https://github.com/coryj627/a11yquest/issues/120) | [Accept a domain at local review](specs/guest-permissions.md#entering-a-domain) and show the exact HTTPS address before a guest visit. | #56 findings |
 | [#121](https://github.com/coryj627/a11yquest/issues/121) | [Show unsupported interactions in order](specs/guided-discovery.md#reviewing-an-unavailable-interaction) and prevent substitution of a link for an explicit method. | #56 findings |
 | [#123](https://github.com/coryj627/a11yquest/issues/123) | Use [one authorization per interactive guest journey](specs/guest-permissions.md#interactive-guest-journeys). Verify navigation, named sections and filter state again during replay. [Reassess the original separately](specs/independent-authoring.md#follow-up-after-the-directed-exercises). | #56 findings, #121 |
@@ -394,6 +395,8 @@ On the [second independent visit](unfamiliar-site-sessions.md#second-independent
 In the [isolated follow-up](specs/withheld-links.md), a fresh guest and ZIP verified the same two clicks with a script withheld. Separate controls showed that a missing script can change the destination or hide a keyboard barrier. Keep the interactive stop. This comparison does not complete either author session.
 
 The [limited coverage experiment](specs/limited-coverage.md) preserved a warning through approval, revision, handoff and fresh replay. A verified click on the restricted page leaves the effect of the missing script unknown. Keep this result separate from ordinary guest completion and the two author sessions.
+
+The [first-party asset trial](specs/active-coverage.md) verified the same article route with a deferred script and a stylesheet on each page. Identical files produced different results at different viewport widths. Keep independent click and arrival checks and the limited label. No public visit was repeated.
 
 ## When to close the milestone
 

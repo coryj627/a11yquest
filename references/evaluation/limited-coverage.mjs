@@ -1,14 +1,16 @@
-// #355. One fixed experiment in the disposable #353 guest. No operator
+// #355 and #357. Fixed experiments in the disposable #353 guest. No operator
 // switch, live transport or fallback from ordinary exploration.
-export function limitedCoverage() {
+export function limitedCoverage(active = false) {
   return {
     version: 1, level: 'limited',
+    ...(active && { firstPartyPerPage: { scripts: 1, stylesheets: 1 } }),
     blocked: [{ resource: 'script', origin: 'external', stage: 'startingPage',
       decision: 'withheldBeforeLookup', count: 1 }],
     possiblyAffected: 'allSteps', possibleEffects: ['linkDestination', 'keyboardActivation'],
     actualImpact: 'unknown', keyboard: 'unmeasured', screenReader: 'unmeasured',
     notice: 'On the first page, the browser blocked one script from another site. It sent no request for that script. ' +
       'This could change where links go or how Enter works. The effect on any step is unknown. ' +
+      (active ? 'The browser also checks one script and one stylesheet from the site on each page. ' : '') +
       'Keyboard and screen reader access were not tested.',
   };
 }
@@ -19,7 +21,12 @@ function verifyCoverage(record, steps) {
   assert.deepEqual(record.coverage, limitedCoverage());
   assert.deepEqual(record.refusal, { pages: steps + 1, denied: 1, failed: 1,
     network: 1, errors: 1, clicks: steps, anchors: steps });
-  assert.equal(record.requests, steps + 1);
+  const pages = steps + 1;
+  const active = Boolean(record.coverage.firstPartyPerPage);
+  if (active) assert.deepEqual(record.firstParty, {
+    documents: pages, parsed: pages, scriptLoads: pages, styleLoads: pages,
+  });
+  assert.equal(record.requests, active ? 3 * pages : pages);
   assert.equal(record.idPauses, record.requests);
   assert.equal(record.idResponses, record.requests);
   assert.equal(record.blockedRequests, 0);
@@ -29,8 +36,20 @@ function verifyCoverage(record, steps) {
   }
 }
 
-export function bindCoverage(insert, edit) {
-  const verify = [limitedCoverage, verifyCoverage].join('\n');
+function verifyAssets(record, pages) {
+  if (!limitedCoverage().firstPartyPerPage) return assert.equal(record.assetDigests, undefined);
+  assert(Array.isArray(record.assetDigests) && record.assetDigests.length === pages);
+  for (const pin of record.assetDigests) {
+    assert.deepEqual(Object.keys(pin).sort(), ['document', 'script', 'stylesheet']);
+    for (const value of Object.values(pin)) assert.match(value, /^[a-f0-9]{64}$/);
+  }
+}
+
+export function bindCoverage(insert, edit, active = false) {
+  const record = JSON.stringify(limitedCoverage(active));
+  const model = 'function limitedCoverage() { return ' + record + '; }';
+  insert('interactive', 'export async function protectInteractive', model);
+  const verify = [model, verifyCoverage, verifyAssets].join('\n');
   const runner = 'skills/a11yquest-playwright/assets/journey.spec.mjs.in';
   const discovery = 'web/discovered.mjs';
   // Keep the background guard and unhandled error listener without
@@ -39,21 +58,22 @@ export function bindCoverage(insert, edit) {
   insert('generate', "(background ? withXHR(embed('setup-fetch.mjs')) : '')",
     "((background || plan.coverage) ? withXHR(embed('setup-fetch.mjs')) : '')", '');
   edit('web/exploration.mjs', '          ? { ...result, styles: browser.guard.styles.pins,',
-    '          ? { ...result, refusalDigest: browser.guard.lab.digest, styles: browser.guard.styles.pins,', '');
+    '          ? { ...result, refusalDigest: browser.guard.lab.digest, assetDigests: browser.guard.lab.assets?.pins, styles: browser.guard.styles.pins,', '');
   edit(discovery, "  const finish = receipt('finished');", [
     verify, "  const finish = receipt('finished');",
     '  assert(interactive && actions.every(action => action.kind === "link"));',
     '  assert.match(finish.refusalDigest, /^[a-f0-9]{64}$/);',
     '  verifyCoverage(finish, actions.length);',
+    '  verifyAssets(finish, actions.length + 1);',
   ].join('\n'), '');
   edit(discovery, '  const draft = { environment, tasks, assumptions: [], questions: [], definition,',
     '  const draft = { environment, tasks, assumptions: [finish.coverage.notice], questions: [], definition,', '');
   edit(discovery, '  return { source, draft, observations, checks, ...(interactive && { landing }),',
-    '  return { source, draft, observations, checks, coverage: finish.coverage, refusalDigest: finish.refusalDigest, ...(interactive && { landing }),', '');
+    '  return { source, draft, observations, checks, coverage: finish.coverage, refusalDigest: finish.refusalDigest, ...(finish.assetDigests && { assetDigests: finish.assetDigests }), ...(interactive && { landing }),', '');
   edit(discovery, 'export function compileDiscovered({ key, source,',
-    'export function compileDiscovered({ key, source, coverage, refusalDigest,', '');
+    'export function compileDiscovered({ key, source, coverage, refusalDigest, assetDigests,', '');
   edit(discovery, '  assert.equal(plan.steps.length, checks.length);',
-    '  Object.assign(plan, { coverage, refusalDigest });');
+    '  Object.assign(plan, { coverage, refusalDigest, ...(assetDigests && { assetDigests }) });');
   edit('web/author.mjs', '    ...(guestMode && { guestMode }),', '    ...(plan?.coverage && { coverage: plan.coverage }),');
   edit('web/reader-handoff.mjs', 'format: guestMode ? 2 : 1,', 'format: 3,', '');
   edit('web/reader-handoff.mjs', '    ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),',
@@ -62,6 +82,7 @@ export function bindCoverage(insert, edit) {
   edit(runner, '/* fetch */      await guard.background.ready(plan.fetchDigests);',
     '/* fetch */      await guard.background.ready([]);', '');
   edit(runner, '/* interactive */      expectedURL = await guard.begin();', '      guard.lab.expect(plan.refusalDigest);');
+  if (active) edit(runner, '      guard.lab.expect(plan.refusalDigest);', '      guard.lab.assets.expect(plan.assetDigests);');
   edit(runner, "    run.unassisted = complete ? { outcome: 'completed', confirmed } : {",
     "    run.unassisted = complete ? { outcome: 'limited', confirmed } : {", '');
   const artifacts = 'web/artifacts.mjs';
@@ -77,6 +98,7 @@ export function bindCoverage(insert, edit) {
   edit('web/replay.mjs', '  const id = randomUUID();', [
     verify, "  assert(target === 'browser' && !reader && files['coverage.json']);",
     '  assert.deepEqual(plan.coverage, limitedCoverage());',
+    '  verifyAssets(plan, plan.steps.length + 1);',
     '  assert.match(plan.refusalDigest, /^[a-f0-9]{64}$/);',
     "  assert.deepEqual(JSON.parse(read('coverage.json')), { reviewKey: plan.reviewKey,",
     '    coverage: plan.coverage, refusalDigest: plan.refusalDigest });',
@@ -101,7 +123,7 @@ export function bindCoverage(insert, edit) {
   edit(artifacts, '    reason: result.unassisted.reason };', '    coverage: result.coverage,');
   edit(artifacts, '  return { target, outcome, confirmed, unreached, channels: safe };', [
     "  if (outcome === 'limited' || attempt.coverage !== undefined) {",
-    '    try { assert.deepEqual(attempt.coverage, ' + JSON.stringify(limitedCoverage()) + '); }',
+    '    try { assert.deepEqual(attempt.coverage, ' + record + '); }',
     "    catch { return { target: 'browser', outcome: 'unknown' }; }",
     '  }',
     '  return { target, outcome, confirmed, unreached, channels: safe, coverage: attempt.coverage };',
@@ -112,10 +134,11 @@ export function bindCoverage(insert, edit) {
 
 // Include the limitation before the existing decisions, without adding
 // another confirmation. Every revision in this copy uses the same trial.
-export function discloseCoverage(edit) {
+export function discloseCoverage(edit, active) {
   const page = 'web/app.js';
+  const scope = active ? 'It will check one script and one stylesheet from the site on each page. ' : '';
   edit(page, "    if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change, 'briefCopy'),",
-    "    if (!state.problem) work.append(el('p', 'Limited coverage exercise. The browser must block one script on the first page. Clicks and destinations may differ from the full site.'));");
+    "    if (!state.problem) work.append(el('p', 'Limited coverage exercise. The browser must block one script on the first page. " + scope + "Clicks and destinations may differ from the full site.'));");
   edit(page, 'function resourceNotice(data) {', [
     'function resourceNotice(data) {',
     "  if (data.coverage) work.append(el('h2', 'Limited coverage'), el('p', data.coverage.notice));",

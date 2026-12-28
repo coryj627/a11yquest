@@ -37,6 +37,8 @@ The [separate controls](withheld-links.md#what-the-missing-code-could-change) de
 - Include the review key, coverage and refusal fingerprint in `coverage.json`. Check it against the manifest and the plan embedded in the generated runner. The manifest detects inconsistency within an export. It cannot authenticate a wholesale replacement of the package. Keep the ZIP together. The intent file alone omits the measured limitation.
 - Re-establish the refusal, click, navigation, address and heading in each fresh guest. A successful run reports `limited`. An interruption reports `indeterminate`. A later interruption can retain a refusal observed in that same run. The original record never supplies missing evidence.
 
+The [first-party asset follow-up](active-coverage.md) also checks pages that need a script and a stylesheet. Both comparisons use the [same isolated refusal checks](../../../references/evaluation/withheld-guest.mjs). The plain-document comparison keeps its original limits.
+
 ## Reproduce
 
 Use the cached pinned packages from the repository root. Only the simulated harness can run these experimental ZIPs. It supplies the transport and observes host requests. It supplies no expected address for the script and no successful browser events.
