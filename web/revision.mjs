@@ -41,8 +41,7 @@ export function revise(parent, request) {
   const pair = replacements(phrase);
   function only(matches) {
     const steps = plan.steps.filter(matches);
-    if (pair && steps.length !== 1) throw new Problem(unclearPair, 'change');
-    valid(steps.length === 1);
+    if (steps.length !== 1) throw new Problem(pair ? unclearPair : unclear, 'change');
     return steps[0];
   }
   function replace(intent, wording) {

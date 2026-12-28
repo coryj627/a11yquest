@@ -3223,6 +3223,10 @@ test('paired edit rejects a partial match, an extra action or a changed restrict
   const declined = await edit(pairedEdit);
   assert.equal((await app('explorestop', { id: declined.id })).reason, 'cancelled');
   await assert.rejects(allow(declined));
+  t.mock.timers.enable({ apis: ['Date'] });
+  const expired = await edit(pairedEdit);
+  t.mock.timers.tick(300001);
+  assert.equal((await allow(expired)).reason, 'expired');
   assert.deepEqual(net.lookups, []);
 });
 
@@ -3244,15 +3248,17 @@ test('paired edit stops on changed scope, role, missing or ambiguous replacement
   assert.deepEqual((await app('open', original)).steps, original.steps);
 });
 
-test('paired edit ZIP stops at a missing replacement even when the old controls still work', async t => {
-  const { net, app, edit, allow } = await originalPair(t);
+test('paired edit ZIPs stop at a missing target even when the other version still works', async t => {
+  const { net, app, edit, allow, original, first } = await originalPair(t);
   const revised = await allow(await edit(pairedEdit));
   const saved = await app('approve', { token: revised.approve });
-  for (const [missing, count] of [[wide, 2], [otherClose, 4]]) {
-    const { cwd } = await extract(t, app, await app('export', saved));
-    simulateDocuments(cwd, net.body, net.article, false, {}, { '/calendar': { body: pairedPage.replace(missing, '') } });
-    await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
-    assert.deepEqual(replayResult(cwd).unassisted.confirmed, revised.confirmed.slice(0, count).map(s => s.path));
+  for (const [version, result, option, button] of [[original, first, radio, nativeClose], [saved, revised, wide, otherClose]]) {
+    for (const [missing, count] of [[option, 2], [button, 4]]) {
+      const { cwd } = await extract(t, app, await app('export', version));
+      simulateDocuments(cwd, net.body, net.article, false, {}, { '/calendar': { body: pairedPage.replace(missing, '') } });
+      await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
+      assert.deepEqual(replayResult(cwd).unassisted.confirmed, result.confirmed.slice(0, count).map(s => s.path));
+    }
   }
 });
 
