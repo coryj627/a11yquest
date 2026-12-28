@@ -3384,10 +3384,13 @@ test('sidebar review preserves literal labels, order and limits without assignin
   const literal = await preview('Focus on “Poetry in the sidebar”');
   assert.equal(literal.remaining[0].name, 'Poetry in the sidebar');
   assert.equal(literal.remaining[0].navigation, undefined);
-  const longer = await preview('Focus on “Poetry in the sidebar today”');
-  assert.equal(longer.problem, undefined);
-  assert.equal(longer.remaining[0].name, 'Poetry in the sidebar today');
-  assert.equal(longer.remaining[0].navigation, undefined);
+  for (const name of ['Poetry in the sidebar today', 'Poetry under Guides in the sidebar']) {
+    const view = await preview('Focus on “' + name + '”');
+    assert.equal(view.problem, undefined);
+    assert.equal(view.remaining[0].name, name);
+    assert.equal(view.remaining[0].section, undefined);
+    assert.equal(view.remaining[0].navigation, undefined);
+  }
   for (const [line, name] of [
     ['Hover over “Poetry in the sidebar” in the sidebar', 'Poetry in the sidebar'],
     ['Focus on Poetry in the  sidebar', 'Poetry'],

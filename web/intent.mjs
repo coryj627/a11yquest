@@ -234,8 +234,10 @@ function interactiveClause(part) {
   if (/^(?:please )?(?:pick|choose|select) .*\bheading\b/i.test(part)) return [{ kind: 'unknown' }];
   const words = part.replace(/^please /i, '');
   const top = / in (?:the )?top nav(?:igation)?$/i.test(words);
-  const section = / under (?:the )?(.+)$/i.exec(words);
-  const source = words.replace(/ in (?:the )?top nav(?:igation)?$/i, '').replace(/ under (?:the )?.+$/i, '');
+  const label = pointAction.exec(words)?.[1];
+  const literal = label && label !== unquote(label);
+  const section = !literal && / under (?:the )?(.+)$/i.exec(words);
+  const source = literal ? words : words.replace(/ in (?:the )?top nav(?:igation)?$/i, '').replace(/ under (?:the )?.+$/i, '');
   const place = { ...(top && { top }), ...(section && { section: unquote(section[1]) }) };
   const point = pointAction.exec(source);
   if (point) return [{ kind: /^focus/i.test(source) ? 'focus' : 'hover', name: unquote(point[1]), ...place }];
