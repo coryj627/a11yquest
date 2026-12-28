@@ -198,3 +198,22 @@ In the first simulation after the fix, the original pages lacked the replacement
 **Verification.** Run `A11YQUEST_VERIFY_INSTALL=1 node --test --test-concurrency=1 --test-name-pattern='sidebar ' web/interactive.test.mjs web/browser.test.mjs` with the prepared offline package cache. Check keyboard and Guidepup Virtual review, provisional and saved scope, a main-content decoy, a second sidebar, a different control with the same name, missing and renamed landmarks, and changed method or scope in the plan. Confirm each clean ZIP makes one document request and never activates the control. A changed replay must stop before confirming the action.
 
 **Isolated result.** Both original probes selected the sidebar control after the fix. Both fresh ZIPs completed on the unchanged page. Each stopped on all four changed pages. Five existing runner samples covering ordinary focus, header and section navigation, a dialog and a quoted literal retained identical bytes. This is an automated result on simulated pages.
+
+## Local review of a multistep request
+
+[Milestone 6 plan](../unfamiliar-site-authoring.md#delivery-order) · [Author sessions](https://github.com/coryj627/a11yquest/issues/56) · [Guest decisions](https://github.com/coryj627/a11yquest/issues/118)
+
+**Automated first result on [38a6f98](https://github.com/coryj627/a11yquest/commit/38a6f98e59bfda5d9ad3a9a24e7aee911f5679ce).** Local review stopped on the first clause of a four-action brief. The interpreter retained the other three actions. No lookup, guest launch or site request occurred. The brief stays private. This check measures the interpreter only.
+
+**Reproduction with unrelated examples.** Use the [simulated transport](../../../references/playwright/document-transport.mjs) on an empty workspace. Start with “Follow Exhibits, activate Arctic, open the Polar Guide, then expand Habitat.” Supply three same-origin links with matching destination headings. End with a collapsed non-submit button that reveals a panel.
+
+| Independent variation | Observed result |
+|---|---|
+| Replace “Follow Exhibits” with “Go to Exhibits” | Review asked for clarification before a lookup. |
+| Keep “Follow” and replace the section with “Billing history” | The guest action policy stopped review before a lookup. |
+| Keep the original synthetic instructions | One approved guest and an independently installed ZIP verified all three arrivals and the final expansion. |
+| Replay in another fresh guest with the final section already expanded | Only the three arrivals were confirmed. |
+
+**Proposed evaluation.** For [#335](https://github.com/coryj627/a11yquest/issues/335), distinguish a proposed link name from an address. Show the interpretation before the visit. Keep later actions and constraints intact. Test conflicting controls, changed scope and changed destinations during exploration and independent replay. Keep the [header and side navigation rules](#header-navigation) when the author gives a location.
+
+For [#336](https://github.com/coryj627/a11yquest/issues/336), evaluate whether the guest can verify a request to expand a section independently of the sensitive term in its label. Keep the current refusal unless the exact control, allowed action, panel and outcome can all be verified safely in a fresh guest and ZIP. Include misleading labels, missing relationships, submit controls, unexpected requests and protected destinations. Keep [guest permissions](guest-permissions.md#interactive-guest-journeys) unchanged during the experiment.
