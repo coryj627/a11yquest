@@ -21,7 +21,8 @@ export const choiceType = { radio: 'radio button', checkbox: 'checkbox', tab: 't
 
 export function actionText(step) {
   const { control, input, presentation, within, value } = step;
-  const target = '“' + control.name + '”' + (within ? ' in ' + within.role + ' “' + within.name + '”' : '');
+  const target = '“' + control.name + '”' + (step.navigation?.area === 'sidebar' ? ' in the sidebar' :
+    within ? ' in ' + within.role + ' “' + within.name + '”' : '');
   if (step.choice) {
     const type = choiceType[control.role];
     return 'Select the ' + type + ' “' + control.name + '” under the “' + step.choice.heading + '” heading';
@@ -94,6 +95,12 @@ export function checkText(step) {
 export function requirement(intent) {
   let text = intent.wording;
   switch (intent.kind) {
+    case 'focus':
+    case 'hover':
+      if (intent.navigation?.area === 'sidebar') {
+        text = (intent.kind === 'focus' ? 'Move focus to' : 'Hover over') + ' “' + intent.name + '” in the sidebar without activating it.';
+      }
+      break;
     case 'dialogAction':
       text = 'Activate “' + intent.name + '” inside that dialog only if the button just closes it. Check that focus returns to the button that opened it.';
       break;
@@ -160,6 +167,7 @@ export const explanation = {
   modal: 'The browser could not verify that the expected dialog opened with focus inside. It did not activate anything in the dialog.',
   controlType: 'Is this a link name or do you want to open a dialog? For a link, include the full name and location, such as “Activate Calendar Dialog under Widgets in the side navigation”. To open a dialog, name the button you want to activate, such as “Activate Preview Dialog”. Keep any required dialog name in your instructions.',
   competingControl: 'The browser found another control that could match in the requested area. It stopped before choosing one.',
+  sidebar: 'For a sidebar, name one control to focus on or hover over. Keep the location. Other sidebar actions or additional locations cannot be verified here.',
   navigation: 'Is this the starting address or a link name? Use the same address as above, or name the link and its location, such as “Go to News using the header navigation”. Keep any other steps and checks.',
   destination: 'The destination is outside this visit or would leave you on the same page.',
   value: 'The field does not have the starting value needed for this change.',

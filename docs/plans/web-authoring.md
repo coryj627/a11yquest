@@ -30,6 +30,8 @@ Use a public site you have permission to visit. The default browser can follow a
 
 For a link in the [header navigation](specs/guided-discovery.md#header-navigation), try “Go to Exhibits using the header navigation”. Check the name and location before allowing the visit. If the page does not identify that area or has several matching links there, the browser stops. Put the starting address in the address field. You can also repeat it at the start of your instructions.
 
+For [sidebar focus or hover](specs/guided-discovery.md#sidebar-focus-and-hover), try “Focus on Poetry in the sidebar” or “Hover over Poetry in the sidebar”. The browser checks for one matching link or button in a sidebar identified by the page. It stops if it cannot verify that location. If the words “in the sidebar” belong to the control's name, put the entire name in quotation marks.
+
 A [link name](specs/guided-discovery.md#literal-navigation-names) can end with a word like “Dialog”. If you mean a link, include its full name, section and navigation area. For example, “Activate Calendar Dialog under Widgets in the side navigation”. Review the whole name. The browser stops if it cannot verify that location or another control could match. If you need a dialog to open, keep that requirement.
 
 For a button labelled “Preview Dialog”, try “Activate Preview Dialog”. If that is where you want to finish, you can add “Stop when the dialog opens”. The browser checks that the [button opens its own dialog](specs/guided-discovery.md#dialog-launchers) and that keyboard focus moves inside. It stops there unless you ask for another action.

@@ -3321,3 +3321,95 @@ test('two-line edit refuses unrelated targets and extra instructions before any 
   assert.deepEqual(preview.tasks, pairedBrief.replace('Compact', 'Wide').replace('Proceed', 'Close').split('\n'));
   assert.deepEqual(net.lookups, []);
 });
+
+for (const [verb, input, control] of [
+  ['Focus on', 'focus', '<button type="button">Poetry</button>'],
+  ['Hover over', 'hover', '<a href="/article">Poetry</a>'],
+]) test('sidebar ' + input + ' keeps the landmark and never activates a matching target', async t => {
+  const { net, app, preview, allow, explore } = setup(t);
+  const request = verb + ' Poetry in the sidebar';
+  const outside = '<main>' + control + '<button type="button">Poetry in the sidebar</button></main>';
+  const side = '<aside aria-label="Subjects">' + control + '</aside>';
+  const page = side + outside;
+  const review = await preview(request);
+  assert.equal(review.problem, undefined);
+  assert.equal(review.remaining[0].name, 'Poetry');
+  assert.equal(review.remaining[0].kind, input);
+  assert.deepEqual(review.remaining[0].navigation, { area: 'sidebar' });
+  assert.deepEqual(net.lookups, []);
+  net.body = page;
+  const result = await allow(review);
+  assert.equal(result.status, 'complete', result.reason);
+  const [step] = result.confirmed;
+  assert.equal(step.control.name, 'Poetry');
+  assert.equal(step.input, input);
+  assert.equal(step.check, input);
+  assert.deepEqual(step.scopePath, [{ role: 'complementary', name: 'Subjects' }]);
+  assert.deepEqual(net.requests, ['/']);
+  const saved = await app('approve', { token: result.approve });
+  assert.deepEqual(app.handoff(saved.key).steps[0].scopePath, step.scopePath);
+  assert.match(saved.steps[0].instruction, /“Poetry” in the sidebar/);
+  const conflicts = [outside, page + sidebar(control), page + sidebar('<label><input type="checkbox">Poetry</label>')];
+  for (const body of [page, page.replace('Subjects', 'Changed'), ...conflicts]) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, body, net.article);
+    if (body === page) {
+      const { plan } = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+      const [item] = plan.steps;
+      assert.deepEqual(item.navigation, { area: 'sidebar' });
+      for (const invalid of [{ input: 'click' }, { navigation: { area: 'sidebar', section: 'Other' } },
+        { scopePath: [{ role: 'main', name: 'Subjects' }] }]) {
+        assert.throws(() => render({ ...plan, steps: [{ ...item, ...invalid }] }));
+      }
+      const log = await replayExtraction(cwd);
+      assert.deepEqual(log.unassisted.confirmed, [step.path]);
+      assert.equal(log.requests, 1);
+    } else {
+      await assert.rejects(replayExtraction(cwd), { code: 1, stdout: /^indeterminate / });
+      assert.deepEqual(replayResult(cwd).unassisted.confirmed, []);
+    }
+  }
+  for (const body of conflicts) {
+    net.body = body;
+    const denied = await explore(request);
+    assert.equal(denied.status, 'interrupted');
+    assert.deepEqual(denied.confirmed, []);
+    assert.equal(denied.approve, undefined);
+  }
+  assert(net.requests.every(path => path === '/'));
+});
+
+test('sidebar review preserves literal labels, order and limits without assigning a different operation', async t => {
+  const { preview, net } = setup(t);
+  const literal = await preview('Focus on “Poetry in the sidebar”');
+  assert.equal(literal.remaining[0].name, 'Poetry in the sidebar');
+  assert.equal(literal.remaining[0].navigation, undefined);
+  for (const name of ['Poetry in the sidebar today', 'Poetry under Guides in the sidebar']) {
+    const view = await preview('Focus on “' + name + '”');
+    assert.equal(view.problem, undefined);
+    assert.equal(view.remaining[0].name, name);
+    assert.equal(view.remaining[0].section, undefined);
+    assert.equal(view.remaining[0].navigation, undefined);
+  }
+  for (const [line, name] of [
+    ['Hover over “Poetry in the sidebar” in the sidebar', 'Poetry in the sidebar'],
+    ['Focus on Poetry in the  sidebar', 'Poetry'],
+    ['Hover over Poetry in  the side bar', 'Poetry'],
+    ['Focus on "Poetry in the sidebar today" within the sidebar', 'Poetry in the sidebar today']
+  ]) {
+    const view = await preview(line);
+    assert.equal(view.problem, undefined, line);
+    assert.equal(view.remaining[0].name, name);
+    assert.deepEqual(view.remaining[0].navigation, { area: 'sidebar' });
+  }
+  const next = await preview('Open Library\nHover over "Poetry" in the sidebar\nNever submit');
+  assert.deepEqual(next.remaining.map(item => item.kind), ['open', 'hover']);
+  assert.equal(next.remaining[1].name, 'Poetry');
+  assert.deepEqual(next.forbid, ['Submit']);
+  for (const invalid of ['Focus on in the sidebar', 'Hover over in the sidebar', 'Activate Poetry in the sidebar',
+    'Activate Poetry in the  sidebar', 'Focus on Poetry under Guides in the sidebar',
+    'Hover over Poetry in the sidebar under Guides', 'Focus on Poetry in the top nav in the sidebar']) {
+    assert.equal((await preview(invalid)).problem, 'sidebar', invalid);
+  }
+  assert.deepEqual(net.lookups, []);
+});

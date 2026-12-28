@@ -201,7 +201,11 @@ function validateGuest(plan) {
         continue;
       }
       assert.deepEqual(step.within, scopePath.findLast(part => part.name));
-      if (step.navigation) {
+      if (step.navigation?.area === 'sidebar') {
+        assert.deepEqual(step.navigation, { area: 'sidebar' });
+        assert(['focus', 'hover'].includes(input) && input === check && ['button', 'link'].includes(control.role) &&
+          navigationCandidate({ ...control, within: scopePath }, step.navigation, control.name));
+      } else if (step.navigation) {
         assert(['side', 'header'].includes(step.navigation.area));
         if (Object.hasOwn(step.navigation, 'section')) assert(typeof step.navigation.section === 'string' && step.navigation.section.trim());
         assert(control.role === 'link' && input === 'click' &&
@@ -506,16 +510,16 @@ export function render(plan) {
       const choices = plan.steps.some(step => step.choice);
       if (choices) network += embed('heading-choice.mjs');
       const modal = plan.steps.some(step => step.check === 'dialog');
-      if (modal) {
-        if (!choices) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
-        network += embed('dialog-launcher.mjs');
-      }
+      const sidebar = plan.steps.some(step => step.navigation?.area === 'sidebar');
+      if (!choices && (modal || sidebar)) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
+      if (modal) network += embed('dialog-launcher.mjs');
       if (dismiss) network += embed('dialog-action.mjs');
       const actions = withDismiss(withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n')))
         .replace(/^\/\* modal \*\/([^\n]*\n)/gm, (_, line) => modal ? line : '')
         .replace(/^\/\* choice \*\/([^\n]*\n)/gm, (_, line) => choices ? line : '');
       if (sections || modal) network += navigationBase + '\n';
-      const candidate = withSections(navigationCandidate.toString());
+      const candidate = withSections(navigationCandidate.toString())
+        .replace(/^\/\* sidebar \*\/([^\n]*\n)/gm, (_, line) => sidebar ? line : '');
       network += plan.steps.some(step => step.navigation)
         ? candidate + '\n' + actions.replace(/^\/\* navigation \*\//gm, '')
         : actions.replace(/^\/\* navigation \*\/.*\n/gm, '');
