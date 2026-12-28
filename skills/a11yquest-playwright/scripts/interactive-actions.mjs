@@ -14,6 +14,7 @@ export function navigationBase(label) {
 // landmark. Use the same candidate set before deciding and before clicking.
 export function navigationCandidate({ role, name, within }, navigation, label) {
   const normalize = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
+/* page link */  if (navigation.area === 'page') return choiceRoles.has(role) && normalize(name) === normalize(label);
 /* sidebar */  if (navigation.area === 'sidebar') return choiceRoles.has(role) && normalize(name) === normalize(label) &&
 /* sidebar */    within.some(s => s.role === 'complementary') && !within.some(s => ['banner', 'contentinfo'].includes(s.role));
   const nav = within.findIndex(s => s.role === 'navigation');

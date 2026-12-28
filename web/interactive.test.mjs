@@ -1593,7 +1593,7 @@ test('guest review separates a header link from the start, including later lines
   assert.equal(review.remaining[0].navigation.area, 'header');
   assert.equal(review.remaining[1].endpoint, 'heading');
   assert.deepEqual(review.forbid, ['Submit']);
-  for (const text of ['Go to Exhibits', 'Go to another.example.org', 'Go to /article', 'Go to Exhibits in navigation',
+  for (const text of ['Go to Exhibits under Collections', 'Go to another.example.org', 'Go to /article', 'Go to Exhibits in navigation',
     'Follow Fossils\nGo to another.example.org', 'Go to Exhibits in the footer navigation',
     ...['another.example.org', 'https://other.example.org/', '//example.org', 'Exhibits or Maps', 'Exhibits button',
       'Exhibits by hovering', 'Account', 'Exhibits?next=1'].map(name => headerLink.replace('Exhibits', name)),
@@ -3412,4 +3412,73 @@ test('sidebar review preserves literal labels, order and limits without assignin
     assert.equal((await preview(invalid)).problem, 'sidebar', invalid);
   }
   assert.deepEqual(net.lookups, []);
+});
+
+test('a named page link preserves the entire brief and cannot supply an address or invent a scope', async t => {
+  const { net, preview, allow } = setup(t);
+  const request = 'Go to Exhibits, activate Arctic, open the Polar Guide, then expand Habitat.';
+  const review = await preview(request + ' Never submit.');
+  assert.equal(review.problem, undefined);
+  assert.deepEqual(review.remaining.map(({ kind, name }) => [kind, name]),
+    [['link', 'Exhibits'], ['open', 'Arctic'], ['open', 'Polar Guide'], ['expand', 'Habitat']]);
+  assert.deepEqual(review.remaining[0].navigation, { area: 'page' });
+  assert.deepEqual(review.forbid, ['Submit']);
+  assert.equal(review.evaluationPolicy, undefined);
+  const next = await preview('Go to ' + start + '\nOpen Library\nPlease go to “City parks”\nStop when its main heading appears');
+  assert.equal(next.problem, undefined);
+  assert.equal(next.remaining[1].name, 'City parks');
+  assert.equal(next.remaining[1].endpoint, 'heading');
+  assert.equal(next.remaining[1].navigation.area, 'page');
+  for (const target of ['other.example.org', 'http://example.org', 'https://other.example.org/', '//library', 'localhost',
+    '127.0.0.1', '0x7f000001', '/another', 'Exhibits?x=1', 'News#start', 'Exhibits button', 'Exhibits or News',
+    'Exhibits on the left', 'Exhibits under Guides', 'Exhibits via sidebar', 'Exhibits by hovering',
+    'Account', 'Exhibits. Never follow Exhibits', 'Exhibits, activate Submit']) {
+    const blocked = await preview('Go to ' + target);
+    assert.ok(blocked.problem, target);
+    assert.equal((await allow(blocked)).status, 'interrupted', target);
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('a named page link requires unique evidence through a fresh ZIP and changed pages stop', async t => {
+  const { net, app, preview, allow, explore } = setup(t);
+  net.body = exhibits;
+  net.article = '<h1>Exhibits</h1>';
+  const request = 'Go to Exhibits';
+  const review = await preview(request);
+  assert.equal(review.problem, undefined);
+  assert.deepEqual(net.lookups, []);
+  const result = await allow(review);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.confirmed[0].check, 'destination');
+  assert.deepEqual(result.confirmed[0].navigation, { area: 'page' });
+  assert.deepEqual(net.requests, ['/', '/article']);
+  const saved = await app('approve', { token: result.approve });
+  const duplicate = exhibits + '<footer><a href="/other">EXHIBITS</a></footer>';
+  const conflict = exhibits + '<main><button type="button">Exhibits</button></main>';
+  const other = exhibits.replace('/article', '/other');
+  const changed = exhibits.replace('Primary', 'Secondary');
+  for (const [body, title] of [[exhibits, net.article], [duplicate], [conflict], [other], [changed],
+    [exhibits, '<h1>Unrelated</h1>']]) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, body, title ?? net.article);
+    if (body === exhibits && title === net.article) {
+      const run = await replayExtraction(cwd);
+      assert.equal(run.unassisted.outcome, 'completed');
+      assert.equal(run.unassisted.confirmed.length, 1);
+    } else {
+      await assert.rejects(replayExtraction(cwd));
+      assert.deepEqual(replayResult(cwd).unassisted.confirmed, []);
+    }
+  }
+  for (const body of [duplicate, conflict, exhibits.replace('href', 'aria-expanded="false" href'),
+    exhibits.replace('/article', '/checkout'), exhibits.replace('/article', 'https://elsewhere.example.org/'),
+    '<button type="button" aria-expanded="false">Exhibits</button>', exhibits.replace('Exhibits', 'Exhibits cover')]) {
+    net.body = body;
+    net.requests.length = 0;
+    const stopped = await explore(request);
+    assert.equal(stopped.status, 'interrupted', body);
+    assert.equal(stopped.approve, undefined);
+    assert.deepEqual(net.requests, ['/']);
+  }
 });

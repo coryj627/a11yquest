@@ -466,3 +466,9 @@ The author confirmed receipt. No study log or separate confirmation of the file 
 **Separate automated check on [the merged build](https://github.com/coryj627/a11yquest/commit/9eefebb8971aba3e4bba8913557f98511c5f966f).** The local review made no site request. One approved exploration made 47 simulated requests. Saving, previewing and downloading the revision added none. The browser received a revision 2 ZIP matching its preview, and both versions remained in the library. In a separate run, each version and each fresh ZIP verified five actions in a disconnected guest.
 
 This establishes recovery on the simulated task. [#56](https://github.com/coryj627/a11yquest/issues/56) still needs independent authoring on unfamiliar tasks, including a keyboard-only session. [#118](https://github.com/coryj627/a11yquest/issues/118) still needs confirmation counts and understanding of what ran on the original public site.
+
+### Keyboard review of an unfamiliar goal
+
+The author chose a new public site and supplied a four-action goal in their own words. During the keyboard-only Chrome check the author reported being blocked at the first review. The app asked whether the opening phrase named a starting address or a link. It said no page had been requested. We did not measure time, help or comprehension.
+
+The local host recorded a stop on line 1 with zero guest launches, address lookups or page requests. Visits, AI transfers, saving and downloads were disabled. The temporary workspace was removed. The [separate technical retest](specs/guided-discovery.md#named-links-on-the-current-page) preserves the first interruption. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) remain open.

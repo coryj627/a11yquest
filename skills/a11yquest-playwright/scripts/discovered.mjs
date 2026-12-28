@@ -35,7 +35,7 @@ export async function prepareAction(page, target, step) {
       if (action.control.role === 'button') return el.type === 'button' &&
         (action.check !== 'expanded' || el.ariaExpanded === 'false');
 /* section */
-      if (action.navigation?.section && (el.hasAttribute('aria-expanded') ||
+      if ((action.navigation?.section || action.navigation?.area === 'page') && (el.hasAttribute('aria-expanded') ||
           ![null, 'false'].includes(el.getAttribute('aria-haspopup')))) return false;
 /* end section */
       const image = el.querySelector('img, svg, [role=img]');
