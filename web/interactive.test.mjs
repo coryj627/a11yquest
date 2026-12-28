@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
+import dns from 'node:dns/promises';
 import { EventEmitter } from 'node:events';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { blockedEvaluation } from '../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs';
+import { prepareInteractive } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { extract, replayExtraction, replayResult } from '../references/playwright/zip.mjs';
 import { run } from './artifacts.mjs';
@@ -3566,4 +3568,53 @@ test('terminal disclosure stops on missing proof, competing controls, form actio
     assert.equal(result.approve, undefined);
     assert.deepEqual(net.requests, ['/'], body);
   }
+});
+
+test('terminal disclosure refuses transparent controls and a second owner after activation', async t => {
+  const { net, explore } = setup(t);
+  const results = [];
+  for (const body of [panelExample.replace('<button', '<button style="opacity:0"'),
+    panelExample.replace('panel.hidden=false', 'panel.hidden=false;second.setAttribute(\'aria-controls\',\'panel\')') +
+      '<button id="second" type="button">Other</button>']) {
+    net.body = body;
+    results.push((await explore(panelRequest)).status);
+  }
+  assert.deepEqual(results, ['interrupted', 'interrupted']);
+});
+
+for (const stage of ['lookup', 'connection']) test('terminal disclosure cannot be armed during an outstanding ' + stage, { timeout: 12000 }, async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+  net.body = panelExample;
+  const guard = await protectInteractive(page, start, { blockedRequests: 0 });
+  await page.goto(await guard.begin());
+  guard.confirm();
+  const pending = Promise.withResolvers();
+  const held = Promise.withResolvers();
+  t.after(() => held.resolve([]));
+  if (stage === 'lookup') {
+    t.mock.method(dns, 'lookup', async () => {
+      pending.resolve();
+      return held.promise;
+    });
+  } else {
+    Object.defineProperty(net, 'connecting', { get() { pending.resolve(); return '/held.js'; } });
+  }
+  await page.evaluate(() => {
+    const script = document.createElement('script');
+    script.src = '/held.js';
+    document.head.appendChild(script);
+  });
+  await pending.promise;
+  const control = { role: 'button', name: 'Billing history' };
+  const target = page.getByRole(control.role, { name: control.name, exact: true });
+  await assert.rejects(prepareInteractive(page, target, { control, input: 'click', check: 'disclosure', sealedPanel: true }));
+  assert.equal(await target.getAttribute('aria-expanded'), 'false');
+  guard.stop();
+  held.resolve([{ address: net.answers[0], family: 4 }]);
+  await page.context().close();
+  assert.equal(net.connections.length, stage === 'lookup' ? 1 : 2);
+  assert.deepEqual(net.requests, ['/']);
 });

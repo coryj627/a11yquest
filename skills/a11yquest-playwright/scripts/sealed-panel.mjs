@@ -6,58 +6,62 @@ export function panelSubject(name) {
   return /^billing (?:address|details|history|information|summary)$/i.test(name);
 }
 
-// The host owns the network lock. Once a page enters this map it cannot
-// start another request, including while checking the outcome.
-export const sealedPanels = new WeakMap();
+// A guest can be sealed only between completed reads. The host increments
+// pending before DNS and decrements it only after the whole response. An
+// incomplete read cannot free the guest for a protected expansion.
+export const panelGuards = new WeakMap();
+
+// Playwright runs this function on the matched button. Verify both ends
+// of the same relationship at preparation, dispatch and confirmation.
+function panelPair(button, { element, name, prior, expanded }) {
+  const unique = id => id && id.length <= 128 && !/\s/.test(id) &&
+    document.querySelectorAll('#' + CSS.escape(id)).length === 1;
+  const visible = { visibilityProperty: true, opacityProperty: true };
+  const id = button.getAttribute('aria-controls');
+  if (button !== (prior?.button ?? element) || !button.matches('button[type="button" i]') || button.type !== 'button' ||
+      button.ariaExpanded !== String(expanded) || button.innerText.trim() !== name ||
+      !button.checkVisibility(visible) || button.closest('a,[inert],[aria-disabled="true" i]') ||
+      button.matches(':disabled,[form],[formaction],[formmethod],[command],[commandfor],[popovertarget],[aria-haspopup],[aria-pressed]') ||
+      button.querySelector('a,button,input,select,textarea,[role=button],[role=link]') ||
+      !unique(button.id) || !unique(id)) return;
+  const panel = document.getElementById(id);
+  if (!panel.matches('[role=region]') || panel.getAttribute('aria-labelledby') !== button.id ||
+      panel.contains(button) || button.contains(panel) || panel.hidden !== !expanded ||
+      panel.checkVisibility(visible) !== expanded || (expanded && !panel.innerText.trim()) ||
+      document.querySelectorAll('[aria-controls~="' + CSS.escape(id) + '"]').length !== 1) return;
+  if (prior) return panel === prior.panel && button.id === prior.ids[0] && id === prior.ids[1];
+  return { button, panel, ids: [button.id, id] };
+}
 
 export async function preparePanel(page, target, element, step) {
   const timeout = 3000;
-  if (sealedPanels.has(page) || !panelSubject(step.control.name)) throw new Error();
-  const pin = await target.evaluateHandle((button, { prior, name }) => {
-    const unique = id => id && id.length <= 128 && !/\s/.test(id) &&
-      document.querySelectorAll('#' + CSS.escape(id)).length === 1;
-    const id = button.getAttribute('aria-controls');
-    if (button !== prior || !button.matches('button[type="button" i]') || button.type !== 'button' ||
-        button.ariaExpanded !== 'false' || button.innerText.trim() !== name ||
-        button.closest('a,[inert],[aria-disabled="true" i]') ||
-        button.matches('[form],[formaction],[formmethod],[command],[commandfor],[popovertarget],[aria-haspopup],[aria-pressed]') ||
-        button.querySelector('a,button,input,select,textarea,[role=button],[role=link]') ||
-        !unique(button.id) || !unique(id)) return;
-    const panel = document.getElementById(id);
-    if (!panel.matches('[role=region][hidden]') || panel.getAttribute('aria-labelledby') !== button.id ||
-        panel.contains(button) || button.contains(panel) || panel.checkVisibility() ||
-        document.querySelectorAll('[aria-controls~="' + CSS.escape(id) + '"]').length !== 1) return;
-    return { button, panel, ids: [button.id, id] };
-  }, { prior: element, name: step.control.name }, { timeout });
+  const state = panelGuards.get(page);
+  const name = step.control.name;
+  if (!state || state.pin || state.pending || !panelSubject(name)) throw new Error();
+  const pin = await target.evaluateHandle(panelPair, { element, name, expanded: false }, { timeout });
   const ids = await pin.evaluate(value => value?.ids);
   if (!ids) throw new Error();
   const digest = hash('sha256', JSON.stringify(ids));
   if (step.sealedPanel !== true && step.sealedPanel !== digest) throw new Error();
-  const region = page.getByRole('region', { name: step.control.name, exact: true });
+  const region = page.getByRole('region', { name, exact: true });
   if (await region.count()) throw new Error();
-  sealedPanels.set(page, { pin, digest, region });
+  // No await between checking outstanding work and locking the guest.
+  if (state.pin || state.pending) throw new Error();
+  Object.assign(state, { pin, digest, region });
   return {
     async act() {
-      if (!await target.evaluate((button, value) => button === value.button &&
-          button.type === 'button' && button.ariaExpanded === 'false' &&
-          button.getAttribute('aria-controls') === value.panel.id && value.panel.hidden, pin, { timeout })) throw new Error();
+      if (!await target.evaluate(panelPair, { name, prior: pin, expanded: false }, { timeout })) throw new Error();
       await element.click({ timeout });
     },
     dispose: () => element.dispose(),
   };
 }
 
-export async function verifyPanel(page, target) {
-  const { pin, digest, region } = sealedPanels.get(page);
+export async function verifyPanel(page, target, name) {
+  const { pin, digest, region } = panelGuards.get(page);
   const timeout = 3000;
   await region.waitFor({ state: 'visible', timeout });
-  if (!await target.evaluate((button, value) => button === value.button && button.type === 'button' &&
-      button.id === value.ids[0] && button.getAttribute('aria-controls') === value.ids[1] &&
-      button.ariaExpanded === 'true', pin, { timeout })) throw new Error();
-  if (!await region.evaluate((panel, { panel: prior, ids }) => panel === prior && !panel.hidden &&
-      panel.id === ids[1] && panel.getAttribute('aria-labelledby') === ids[0] &&
-      ids.every(id => document.querySelectorAll('#' + CSS.escape(id)).length === 1) &&
-      panel.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !!panel.innerText.trim(),
-      pin, { timeout })) throw new Error();
+  if (!await target.evaluate(panelPair, { name, prior: pin, expanded: true }, { timeout }) ||
+      !await region.evaluate((panel, prior) => panel === prior.panel, pin, { timeout })) throw new Error();
   return digest;
 }

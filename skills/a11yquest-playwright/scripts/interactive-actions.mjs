@@ -150,7 +150,7 @@ export async function verifyInteractive(page, step, byRole, containers) {
   if (!await target.isVisible() || !await target.isEnabled()) throw new Error();
 /* choice */  if (step.choice) return verifyChoice(page, target, step, true);
   if (step.check === 'disclosure') {
-/* panel */    if (step.sealedPanel) return verifyPanel(page, target);
+/* panel */    if (step.sealedPanel) return verifyPanel(page, target, step.control.name);
     await target.and(page.locator('[aria-expanded=true]')).waitFor({ state: 'visible', timeout });
   }
   if (step.check === 'checked') {
