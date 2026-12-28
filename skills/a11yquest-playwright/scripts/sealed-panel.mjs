@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { unsafeGuestAction } from './interactive.mjs';
 
 // These are subjects, never verbs. Only an explicit final expansion can
 // propose one. This does not change the address or transaction policies.
@@ -6,6 +7,9 @@ export function panelSubject(name) {
   return /^billing (?:address|details|history|information|summary)$/i.test(name);
 }
 
+/* author */export function panelAllowed(name, retain = false) {
+/* author */  return panelSubject(name) || (retain && !unsafeGuestAction(name));
+/* author */}
 // A guest can be sealed only between completed reads. The host increments
 // pending before DNS and releases it only after the whole response or
 // disposal of the permitted start redirect. Failed reads stay locked.
@@ -51,12 +55,13 @@ export async function preparePanel(page, target, element, step) {
   const timeout = 3000;
   const state = panelGuards.get(page);
   const name = step.control.name;
-  if (!state || state.pin || state.pending || !panelSubject(name)) throw new Error();
+  if (!state || state.pin || state.pending || !panelAllowed(name, true)) throw new Error();
   const pin = await target.evaluateHandle(panelPair, { element, name, expanded: false }, { timeout });
   const ids = await pin.evaluate(value => value?.ids);
   if (!ids) throw new Error();
   const digest = hash('sha256', JSON.stringify(ids));
   if (step.sealedPanel !== true && step.sealedPanel !== digest) throw new Error();
+/* author */  if (step.replacesPanel === digest) throw new Error();
   const region = page.getByRole('region', { name, exact: true });
   if (await region.count()) throw new Error();
   // No await between checking outstanding work and locking the guest.

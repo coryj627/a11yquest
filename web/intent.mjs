@@ -1,7 +1,7 @@
 import { briefSteps, Problem } from './author.mjs';
 import { text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { consequential, destinationOnly } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
-import { panelSubject } from '../skills/a11yquest-playwright/scripts/sealed-panel.mjs';
+import { panelAllowed, panelSubject } from '../skills/a11yquest-playwright/scripts/sealed-panel.mjs';
 import { menuPair } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
 import { unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { navigationBase, navigationCandidate } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
@@ -277,7 +277,7 @@ export function openingMenu(request, policy, requireClosed, initial, opener) {
   if (!exposed) return request;
 }
 
-export function requirements(brief, interactiveStart) {
+export function requirements(brief, interactiveStart, retainPanel = false) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];
   let stop, stopLine, arrivalLine, issue;
@@ -381,7 +381,8 @@ export function requirements(brief, interactiveStart) {
       issue ??= { problem: 'stop', problemLine: stopLine };
     }
   }
-  if (interactiveStart && last === actions.at(-1) && last?.kind === 'expand' && panelSubject(last.name) &&
+  if (interactiveStart && last === actions.at(-1) && last?.kind === 'expand' &&
+      panelAllowed(last.name, retainPanel) &&
       !last.top && !last.section && !stop && !arrivalLine && !issue) {
     const request = /^(?:please )?expand (?:the )?(.+)$/i.exec(last.wording);
     if (request && unquote(request[1]) === last.name) last.sealedPanel = true;
@@ -502,7 +503,7 @@ export function resolve(intent, observation, route, environment, previous, conte
     if (options.length !== 1) return { reason: 'indistinguishable' };
     const [item] = options;
     if (intent.sealedPanel) {
-      if (intent !== route.actions.at(-1) || kind !== 'expand' || !panelSubject(item.name) ||
+      if (intent !== route.actions.at(-1) || kind !== 'expand' || !panelAllowed(item.name, true) ||
           item.role !== 'button' || item.within.some(s => unsafeGuestAction(s.name)) ||
           controls.filter(c => c.name && lower(c.name) === lower(name)).length !== 1) return { reason: 'permission' };
     } else if (unsafeGuestAction(item.name)) return { reason: 'permission' };

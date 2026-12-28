@@ -3650,3 +3650,145 @@ for (const stage of ['lookup', 'connection']) test('terminal disclosure cannot b
   assert.equal(net.connections.length, stage === 'lookup' ? 1 : 2);
   assert.deepEqual(net.requests, ['/']);
 });
+
+const nextPanel = panelExample.slice(panelExample.indexOf('<h2>')).replaceAll('toggle', 'indexButton')
+  .replaceAll('panel', 'records').replace('Billing history', 'Public records');
+
+async function savedPanel(t) {
+  const owner = setup(t);
+  const { net, app, explore } = owner;
+  net.body = '<a href="/article">Archive</a>';
+  net.article = panelExample + nextPanel;
+  const first = await explore('Go to Archive, then expand Billing history. Never open Private records.');
+  assert.equal(first.status, 'complete', first.reason);
+  const original = await app('approve', { token: first.approve });
+  net.requests.length = net.lookups.length = 0;
+  return { ...owner, original, first, edit: request => app('revise', { key: original.key, request }) };
+}
+
+test('section edit keeps the block on requests and checks a fresh pair in both ZIPs', async t => {
+  const { net, app, root, original, edit, first, allow } = await savedPanel(t);
+  for (const request of ['Expand Public records instead', 'Change Billing history to Public records']) {
+    const review = await edit(request);
+    assert.equal(review.remaining.at(-1).sealedPanel, true);
+    await app('explorestop', { id: review.id });
+    await assert.rejects(allow(review));
+  }
+  const review = await edit('Expand “Public records” instead of “Billing history”.');
+  assert.deepEqual(net.lookups, []);
+  assert.deepEqual(review.forbid, first.forbid);
+  assert.deepEqual(review.remaining.map(s => s.name), ['Archive', 'Public records']);
+  assert.equal(review.remaining.at(-1).sealedPanel, true);
+  const next = await allow(review);
+  assert.equal(next.status, 'complete', next.reason);
+  assert.deepEqual(next.confirmed[0], first.confirmed[0]);
+  assert.match(next.confirmed.at(-1).sealedPanel, /^[a-f0-9]{64}$/);
+  assert.notEqual(next.confirmed.at(-1).sealedPanel, first.confirmed.at(-1).sealedPanel);
+  assert.match(next.changes.join(' '), /Billing history.*Public records/);
+  const revised = await app('approve', { token: next.approve });
+  await assert.rejects(allow(review));
+  const fresh = workspace(root, { allowDiscovery: true });
+  t.after(fresh.close);
+  assert.deepEqual(fresh.handoff(revised.key).journey, { ...fresh.handoff(original.key).journey, revision: 2 });
+  assert.deepEqual(net.requests, ['/', '/article']);
+  for (const version of [original, revised]) {
+    assert.deepEqual((await fresh('open', version)).steps, version.steps);
+    for (const changed of [false, true]) {
+      const { cwd } = await extract(t, fresh, await fresh('export', version));
+      simulateDocuments(cwd, net.body, changed ? net.article.replaceAll('toggle', 'old').replaceAll('indexButton', 'new') : net.article);
+      if (!changed) {
+        const result = await replayExtraction(cwd);
+        assert.equal(result.unassisted.outcome, 'completed');
+        assert.equal(result.requests, 2);
+      } else {
+        await assert.rejects(replayExtraction(cwd));
+        assert.equal(replayResult(cwd).unassisted.confirmed.length, 1);
+      }
+    }
+  }
+  const again = await fresh('revise', { key: revised.key, request: 'Expand Billing history instead of Public records' });
+  assert.equal(again.remaining.at(-1).sealedPanel, true);
+  assert.equal((await fresh('exploreallow', { token: again.token })).status, 'complete');
+});
+
+test('section edit rejects an incorrect old section, unsafe names, extra instructions and forbidden targets locally', async t => {
+  const { edit, net } = await savedPanel(t);
+  for (const request of ['Expand Billing history instead', 'Change Archive to Public records',
+    'Expand Public records instead of Other', 'Expand Public records or News instead',
+    'Expand Public records then open Help instead', 'Activate Public records instead',
+    'Expand payment instead', 'Expand Private records instead', 'Expand Billing account instead',
+    'Expand Public records instead and stop when a form appears', 'Expand Public records instead\nClick Help']) {
+    await assert.rejects(edit(request), e => e.field === 'change', request);
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('section edit stops on a changed route, wrong scope, missing proof or a request during expansion', async t => {
+  const { net, app, allow, edit, original } = await savedPanel(t);
+  for (const body of [nextPanel.replace('aria-labelledby="indexButton"', ''),
+    nextPanel.replace('type="button"', 'type="submit"'), '<nav>' + nextPanel + '</nav>', nextPanel + nextPanel,
+    nextPanel.replace('records.hidden=false', "records.hidden=false;location.href='/other'")]) {
+    net.article = panelExample + body;
+    const visit = await allow(await edit('Expand Public records instead'));
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.confirmed.length, 1);
+    assert.equal(visit.approve, undefined);
+    assert.deepEqual(net.requests.splice(0), ['/', '/article']);
+  }
+  net.article = panelExample.replace('Billing history', 'Public records');
+  const relabelled = await allow(await edit('Expand Public records instead'));
+  assert.equal(relabelled.status, 'interrupted');
+  assert.equal(relabelled.confirmed.length, 1);
+  assert.equal(relabelled.uncertain, false);
+  assert.deepEqual(net.requests.splice(0), ['/', '/article']);
+  net.body = '<a href="/other">Archive</a>';
+  const changed = await allow(await edit('Expand Public records instead'));
+  assert.equal(changed.status, 'interrupted');
+  assert.deepEqual(net.requests, ['/']);
+  assert.equal(app.handoff(original.key).steps.at(-1).control.name, 'Billing history');
+});
+
+test('section edit support preserves earlier choice edits and the unchanged panel digest', async t => {
+  const { net, app, explore, allow } = setup(t);
+  net.body = density(radio + wide) + panelExample;
+  const first = await explore(choose + '\n' + panelRequest);
+  assert.equal(first.status, 'complete', first.reason);
+  const saved = await app('approve', { token: first.approve });
+  const edit = () => app('revise', { key: saved.key, request: 'Instead of picking Compact pick Wide' });
+  const page = net.body;
+  net.body = page.replaceAll('toggle', 'newToggle');
+  const changed = await allow(await edit());
+  assert.equal(changed.status, 'interrupted');
+  assert.equal(changed.uncertain, false);
+  assert.equal(changed.confirmed.length, 1);
+  net.body = page;
+  const result = await allow(await edit());
+  assert.equal(result.status, 'complete', result.reason);
+  assert.deepEqual(result.confirmed.at(-1), first.confirmed.at(-1));
+  const updated = await app('approve', { token: result.approve });
+  assert.equal(updated.revision, 2);
+});
+
+test('section edit preserves quoted labels including a leading article', async t => {
+  const { net, allow, edit } = await savedPanel(t);
+  net.article = panelExample + nextPanel.replace('Public records', 'The Archive');
+  const review = await edit('Instead of expanding Billing history, expand “The Archive”');
+  assert.equal(review.remaining.at(-1).name, 'The Archive');
+  const result = await allow(review);
+  assert.equal(result.status, 'complete', result.reason);
+  assert.equal(result.confirmed.at(-1).control.name, 'The Archive');
+});
+
+test('section edit stops before an earlier choice with changed heading evidence', async t => {
+  const { net, app, explore, allow } = setup(t);
+  net.body = density(radio + wide) + panelExample + nextPanel;
+  const first = await explore(choose + '\n' + panelRequest);
+  assert.equal(first.status, 'complete', first.reason);
+  const saved = await app('approve', { token: first.approve });
+  net.body = net.body.replaceAll('h2', 'h3');
+  const result = await allow(await app('revise', { key: saved.key, request: 'Expand Public records instead' }));
+  assert.equal(result.status, 'interrupted');
+  assert.equal(result.reason, 'unrelated');
+  assert.equal(result.uncertain, false);
+  assert.deepEqual(result.confirmed, []);
+});

@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { briefSteps, Problem } from './author.mjs';
-import { blockedGuestAction, dialogAction, headingChoice, requirements, unquote } from './intent.mjs';
+import { blockedGuestAction, capability, dialogAction, headingChoice, requirements, unquote } from './intent.mjs';
 import { choiceType } from './guided.js';
 
 const unclear = 'Name the link, value or section to change. For a section, include what should appear. For a search, include the new term and the title to open. Keep the same route and stopping rule.';
+const panelHelp = 'Name the new section to expand. If you include the current section, use its name from the saved plan. Keep the other steps and stop when the section opens.';
 const unclearPair = 'Name the current choice and its replacement. For the last dialog button, include both its current name and the button you want instead. Keep the same heading and dialog.';
 const choiceHelp = 'Name the new choice, then the current choice shown in the saved plan. For example, “Select Wide instead of Compact.”';
 const buttonHelp = 'Name the new button and the current last dialog button. For example, “Activate Close instead of Proceed.” Keep the same stopping point.';
@@ -49,18 +50,25 @@ export function revise(parent, request) {
   let lines;
   try { lines = briefSteps(request); }
   catch (error) { throw new Problem(error.message, 'change'); }
+  const lastStep = plan.steps.at(-1);
+  const retainPanel = Boolean(lastStep?.sealedPanel);
+  function checkPanel(ok) {
+    if (!ok) throw new Problem(panelHelp, 'change');
+  }
+  if (retainPanel) checkPanel(lines.length === 1);
   const choiceEdit = plan.steps.some(s => s.choice) ? replacementLines(lines) : undefined;
   if (!choiceEdit) valid(lines.length === 1);
   const words = lines[0].replace(/[.!]$/, '');
   const reminder = /(?:\. | and )(still cancel|keep (?:the )?same (.+))$/i.exec(words);
   const phrase = reminder ? words.slice(0, reminder.index) : words;
   const start = plan.guestPolicy === 2 ? plan.start : undefined;
-  const original = requirements(draft.tasks.join('\n'), start);
+  const original = requirements(draft.tasks.join('\n'), start, retainPanel);
   const tasks = [...original.tasks];
   const expected = structuredClone(original.actions);
   const changes = new Map();
 
-  const pair = choiceEdit ?? replacements(phrase);
+  const pair = choiceEdit ?? (/^instead of expanding /i.test(phrase) ? undefined : replacements(phrase));
+  const replacePanel = retainPanel && !pair;
   function only(matches) {
     const steps = plan.steps.filter(matches);
     if (steps.length !== 1) {
@@ -125,7 +133,23 @@ export function revise(parent, request) {
   const link = pick && (/^(open|follow)$/i.test(pick[1]) || (singleLink && same(pick[1], 'choose')));
   const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
   const section = /^expand (.+?) instead and (stop when (?:the )?(.+?) appears?)$/i.exec(phrase);
-  if (pair) {
+  if (replacePanel) {
+    // Only the section name may move. Reparse the complete request below
+    // with the saved request block, even for an ordinary replacement name.
+    const target = intentFor(lastStep);
+    const expand = /^(?:please )?expand (.+?) instead(?: of (.+))?$/i.exec(phrase);
+    const instead = /^instead of expanding (.+?),? expand (.+)$/i.exec(phrase);
+    const prior = expand?.[2] ?? instead?.[1] ?? field?.[1];
+    const label = expand?.[1] ?? instead?.[2] ?? field?.[2] ?? '';
+    const name = unquote(label);
+    checkPanel(start && target?.kind === 'expand' && target.sealedPanel && !reminder &&
+      (!prior || same(unquote(prior), lastStep.control.name)) && !same(name, lastStep.control.name) &&
+      /^[\p{L}\p{N}][\p{L}\p{N} '-]*$/u.test(name) &&
+      !/\b(?:or|then|also|never|instead|stop|not|and|activate|expand|open|click|follow|unless|except|under|using|press|focus|hover|select|check|visit|go|change)\b/i.test(name));
+    replace(target, 'Expand ' + label);
+    target.name = name;
+    changes.set(lastStep.path, 'panel');
+  } else if (pair) {
     const step = only(s => s.check === 'selected' && s.choice && same(s.control.name, pair.prior));
     const choice = intentFor(step);
     if (pair.type && !same(choiceType[step.control.role], pair.type)) {
@@ -220,9 +244,11 @@ export function revise(parent, request) {
     } else valid(['closure', 'home'].includes(plan.steps.at(-1).check));
   }
   const brief = tasks.join('\n');
-  const route = requirements(brief, start);
-  valid(!route.problem && isDeepStrictEqual(route.actions, expected) &&
-    route.stop === stop && isDeepStrictEqual(route.forbid, original.forbid));
+  const route = requirements(brief, start, retainPanel);
+  const unchanged = !route.problem && isDeepStrictEqual(route.actions, expected) &&
+    route.stop === stop && isDeepStrictEqual(route.forbid, original.forbid);
+  if (replacePanel) checkPanel(unchanged && !capability(route, plan.environment, false, true));
+  else valid(unchanged);
   const listSource = singleLink && plan.environment === 'Public' && [1, 2].includes(plan.guestPolicy) &&
     changes.get(first.path) === 'target' && first.within?.role === 'listitem' && first.within.name
     ? first : undefined;
@@ -233,9 +259,14 @@ export function revise(parent, request) {
     const prior = plan.steps.find(s => s.path === step.path);
     if (!prior) return false;
     const change = changes.get(step.path);
-    const renamed = ['target', 'section', 'choice', 'dismiss'].includes(change);
+    const renamed = ['target', 'section', 'choice', 'dismiss', 'panel'].includes(change);
+    if (prior.sealedPanel) {
+      if (!finished && step.sealedPanel !== true) return false;
+      if (finished && (!/^[a-f0-9]{64}$/.test(step.sealedPanel) ||
+          (step.sealedPanel !== prior.sealedPanel) !== replacePanel)) return false;
+    }
     if (renamed && !same(step.control.name, intentFor(prior).name)) return false;
-    if (pair && (!isDeepStrictEqual(step.choice, prior.choice) || step.nativeFrom !== prior.nativeFrom ||
+    if ((pair || replacePanel) && (!isDeepStrictEqual(step.choice, prior.choice) || step.nativeFrom !== prior.nativeFrom ||
         !isDeepStrictEqual(step.navigation, prior.navigation))) return false;
     if (change === 'value' && step.value !== intentFor(prior).value) return false;
     if (observed && prior.check === 'value' && prior.initial !== observed.value) return false;
@@ -270,5 +301,5 @@ export function revise(parent, request) {
       return isDeepStrictEqual(step[field], prior[field]);
     });
   }
-  return { brief, matches, parent, request: lines.join('\n'), listSource };
+  return { brief, matches, parent, request: lines.join('\n'), listSource, retainPanel, replacePanel };
 }
