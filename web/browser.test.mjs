@@ -1311,6 +1311,39 @@ test('keyboard and Virtual distinguish stylesheet stages before and after a loca
   }
 });
 
+test('keyboard and Virtual distinguish a denied starting page from a denied destination or stylesheet', async t => {
+  const { net, page, input, brief, press, heading } = await guestEditor(t, 0, {});
+  const read = await reader(page, 155);
+  const goal = 'Follow Read article\nOpen Photos';
+  await input.fill(start);
+  await brief.fill(goal);
+  for (const [path, status] of [['/', 401], ['/', 403], ['/article', 403], ['/style.css', 401]]) {
+    net.body = (path.endsWith('.css') ? '<link rel="stylesheet" href="/style.css">' : '') +
+      '<a href="/article">Read article</a>';
+    net.scripts = { [path]: { status, body: 'private-marker', headers: { 'x-info': 'hidden-marker' } } };
+    await press('Review new site');
+    await heading('Allow this guest journey?');
+    assert.deepEqual(net.requests, []);
+    await press('Allow exploration');
+    await heading('Exploration stopped');
+    const message = await read('Start a new journey');
+    if (path === '/') {
+      assert.match(message, /site denied this guest access to the starting page[\s\S]*before trying any of your steps/);
+      assert.match(message, /Check the starting address[\s\S]*Changing the steps won’t grant access/);
+    } else {
+      assert.doesNotMatch(message, /access to the starting page|before trying any of your steps/);
+      assert.match(message, path === '/article' ? /Page blocked/ : /Stylesheet blocked/);
+    }
+    assert.match(message, /No journey was saved[\s\S]*sent the request[\s\S]*First unconfirmed instruction[\s\S]*Read article[\s\S]*Not reached[\s\S]*Photos/);
+    assert.match(message, /Stopping point[\s\S]*No separate test or screen reader run/);
+    assert.doesNotMatch(message, /outside this guest journey|private-marker|hidden-marker|401|403|accessDenied/);
+    await press('Edit brief');
+    await expect(brief).toBeFocused();
+    await expect(brief).toHaveValue(goal);
+    assert.deepEqual(net.requests.splice(0), path === '/' ? ['/'] : ['/', path]);
+  }
+});
+
 test('keyboard and Virtual explain a blocked guest response without exposing response data', async t => {
   const { net, page, brief, input, press, heading } = await guestEditor(t, 0, {});
   const read = await reader(page);

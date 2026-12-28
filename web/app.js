@@ -828,16 +828,22 @@ function explore(draft, interpretation) {
         : 'This review is unavailable. Start a new review to verify the plan before saving.', 'lead'));
     } else {
       const failedStyle = state.reason === 'boundary' && state.boundary === 'unverified' && state.resource === 'stylesheet';
+      const denied = state.reason === 'boundary' && state.boundary === 'response' && state.responseRule === 'accessDenied';
+      // A click can be dispatched without a confirmed step. Check the command and request counts too.
+      const deniedStart = denied && state.resource === 'document' && state.commands === 1 &&
+        state.requests === 1 && state.confirmed.length === 0;
       const ambiguity = state.alternatives?.length > 1 ? 'Several headings match your stopping point.'
         : 'We could not tell which result followed this action. Check the page before trying again.';
       work.append(el('p', failedStyle ? 'The browser stopped while loading a stylesheet. No further steps ran.'
+        : deniedStart ? 'The site denied this guest access to the starting page. The browser stopped before trying any of your steps.'
+        : denied ? 'The browser stopped when the site denied a request. No further steps ran.'
         : state.reason === 'ambiguousOutcome' ? ambiguity : explanation[state.reason] || 'We could not verify this visit.'),
         el('p', 'This plan is incomplete. No journey was saved.'));
       if (state.reason === 'filterUnconfirmed' && state.filterCounts?.[state.stoppedAt.path]) {
         work.append(filterSummary(state.filterCounts[state.stoppedAt.path]));
       }
       const background = state.resource === 'xhr' || state.resource === 'fetch';
-      if (state.reason === 'boundary') {
+      if (state.reason === 'boundary' && !deniedStart) {
         const rules = {
           origin: 'It points outside the allowed site.', query: 'Its address includes parameters outside this visit.',
           path: 'The address may contain private data or an action that needs separate permission.',
@@ -1018,7 +1024,8 @@ function explore(draft, interpretation) {
         work.append(el('h2', 'Which heading did you mean?'), list(state.alternatives),
           el('p', 'Choose Edit brief to name the heading in your stopping point. A new visit needs your permission.'));
       }
-      if (state.uncertain) work.append(el('p', state.responseRule || state.scriptSourceRule
+      if (deniedStart) work.append(el('p', 'The browser sent the request but didn’t use the response. Check the starting address. Changing the steps won’t grant access.'));
+      else if (state.uncertain) work.append(el('p', state.responseRule || state.scriptSourceRule
         ? 'The browser sent the request and stopped before using the response. Check what happened before trying again.'
         : background || failedStyle
         ? 'Earlier requests may have reached the site. Their effects are uncertain. Check before trying again.'

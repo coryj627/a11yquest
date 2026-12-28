@@ -55,6 +55,16 @@ The guard checks the public address first. For parameterized background reads an
 - Replay the same menu ZIP against a protected setup path. It must stop before the first control without sending the protected request. The authoring diagnostic stays out of exported scripts and results. Compare prior runner bytes and reopen a saved approval.
 - Keep the [separate public reassessment](#author-selected-case) distinct from synthetic replay and participant evidence.
 
+### Denied starting page
+
+[Issue #347](https://github.com/coryj627/a11yquest/issues/347) · [Milestone plan](../unfamiliar-site-authoring.md#two-independent-author-sessions) · [First observation](../unfamiliar-site-sessions.md#first-independent-visit)
+
+Use the existing [response category](#guest-response-diagnostics). A denied request alone cannot identify the reason or establish that the site attempted an unexpected action. On a response stop for access denial, say the browser stopped before trying any steps only when the refused resource was a document, the only command was the initial load, exactly one request was sent and no action was confirmed. A click can occur before its destination is verified. For a later refusal, name the blocked resource and retain the uncertainty about effects.
+
+Keep the original instructions, first unconfirmed step, remaining steps, stopping point and separate run status. Preserve the single-use decision. Do not retry, disclose response details or change the guest policy, saved evidence or exported runner.
+
+Verify with `node --test --test-name-pattern='denied starting page|blocked guest response|guest response diagnostics' web/browser.test.mjs web/interactive.test.mjs`. Check keyboard focus and virtual reader output at 320 CSS pixels for both simulated starting refusals, a denied destination after a click and a denied stylesheet. Editing the brief must retain the original text and send no new site request.
+
 ### Guest response diagnostics
 
 [Issue #177](https://github.com/coryj627/a11yquest/issues/177) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Author guide](../web-authoring.md#explore-a-new-site) · [Response diagnostic](../../../skills/a11yquest-playwright/scripts/response-diagnostic.mjs) · [Guest guard](../../../skills/a11yquest-playwright/scripts/interactive.mjs)
