@@ -1,13 +1,16 @@
-// #353. No deployment artifacts or prior visit. Only disposable copies and
+// #353 and #355. No deployment artifacts or prior visit. Only disposable copies and
 // simulated DNS/HTTPS, including in the worker running each extracted ZIP.
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { hash } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openGuest } from '../../web/discovery.mjs';
 import { workspace } from '../../web/workspace.mjs';
 import { start, transport, simulateDocuments } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
+import { bindCoverage, discloseCoverage, limitedCoverage } from './limited-coverage.mjs';
 import { concurrent, trialGuest } from './guest-trial.mjs';
 
 // Embedded in the existing offline, scriptless Chromium parse. Limit the
@@ -120,14 +123,14 @@ async function refusalTrial(page, native, counts, outside, signal) {
         probe.failed !== 1 || probe.errors !== 1 || probe.clicks !== probe.pages - 1 ||
         probe.anchors !== probe.clicks) stop('incomplete');
     signal.throwIfAborted();
-    counts.withheldFetches = 1;
+    counts.coverage = limitedCoverage();
   }
   return {
-    expect(pins) {
-      if (!Array.isArray(pins) || pins.length !== 1 || !pins[0]) throw Error();
-      expected = pins[0];
+    expect(digest) {
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw Error();
+      expected = digest;
     },
-    get digests() { return [receipt]; },
+    get digest() { return receipt; },
     arm(url) {
       confirm();
       target = url;
@@ -186,7 +189,7 @@ function configure(insert, edit) {
   ].join('\n'));
   insert('static-styles', '    document(url, body) {',
     '    trialSource() { return declaredStyles(page, { inspect: true, body: current.body }, signal); },');
-  insert('interactive', 'export async function protectInteractive', observeDocument + '\n' + refusalTrial);
+  insert('interactive', 'export async function protectInteractive', limitedCoverage + '\n' + observeDocument + '\n' + refusalTrial);
   insert('interactive', "  await context.route('**/*', async route => {",
     '  const lab = await refusalTrial(page, initiators.native, counts, outside, stopped);');
   // Replace these two blanket stops with the same two checks bound to the
@@ -207,12 +210,8 @@ function configure(insert, edit) {
   insert('interactive', '      ids.confirm();', '      lab.confirm();');
   insert('interactive', '    arm(address) {', '    arm(address) {\n      lab.arm(address);', '');
   insert('interactive', '    async begin() {', '    lab,');
-  // As in #241, carry one withheld request digest through the existing
-  // reviewed denial list. No ordinary fetch is permitted in this copy.
-  edit('web/exploration.mjs', 'fetchDigests: browser.guard.background.digests', 'fetchDigests: browser.guard.lab.digests', '');
-  const runner = 'skills/a11yquest-playwright/assets/journey.spec.mjs.in';
-  edit(runner, '/* interactive */      expectedURL = await guard.begin();', '      guard.lab.expect(plan.fetchDigests);');
-  edit(runner, '/* fetch */      await guard.background.ready(plan.fetchDigests);', '      await guard.background.ready();', '');
+  bindCoverage(insert, edit);
+  discloseCoverage(edit);
 }
 
 const brief = 'Go to Guides, find Alpine Trails and open the article.';
@@ -224,7 +223,9 @@ const listing = '<h1>Guides</h1><a href="/alpine">Alpine Trails</a>';
 const article = '<h1>Alpine Trails</h1>';
 const route = ['/', '/article', '/alpine'];
 
-function documents({ body = home, index = listing, last = article } = {}) {
+function documents({ body = home, index = listing, last = article, forest = false } = {}) {
+  if (forest) return { body, article: listing + '<a href="/forest">Forest Trails</a>',
+    scripts: { '/alpine': { body: article }, '/forest': { body: '<h1>Forest Trails</h1>' } } };
   return { body, article: index, scripts: { '/alpine': { body: last } } };
 }
 
@@ -235,7 +236,7 @@ function checkHost(net, paths) {
 }
 
 async function explore(t, app, options = {}) {
-  const net = Object.assign(transport(t.mock), documents(options));
+  const net = Object.assign(options.net ?? transport(t.mock), documents(options));
   const preview = await app('explorepreview', { url: start, brief });
   assert.equal(preview.problem, undefined);
   assert.deepEqual(net.lookups, []);
@@ -255,6 +256,8 @@ async function explore(t, app, options = {}) {
 }
 
 function completed(result) {
+  assert.deepEqual(result.coverage, limitedCoverage());
+  assert.equal(result.withheldFetches, undefined);
   assert.deepEqual(result.refusal, { pages: 3, denied: 1, failed: 1, network: 1, errors: 1, clicks: 2, anchors: 2 });
   assert.equal(result.idPauses, 3);
   assert.equal(result.idResponses, 3);
@@ -268,14 +271,12 @@ test('the ordinary interactive guest stops at the foreign script before either c
   const result = await explore(t, app, { standard: true, paths: ['/'] });
   assert.deepEqual([result.status, result.reason, result.boundary, result.resource],
     ['interrupted', 'boundary', 'origin', 'script']);
+  assert.equal(result.coverage, undefined);
   assert.deepEqual(result.confirmed, []);
   assert.equal(result.approve, undefined);
 });
 
-async function replay(t, app, saved, options = {}) {
-  const { cwd, contents } = await extract(t, app, await app('export', saved));
-  assert.ok(!contents.includes(external) && !contents.includes(home));
-  assert.ok(contents.includes('"fetchDigests": ['));
+function configureWorker(cwd, options = {}) {
   const site = documents(options);
   simulateDocuments(cwd, site.body, site.article, false, {}, site.scripts);
   // Test-only witness in the worker. No expected refusal address, browser
@@ -291,6 +292,25 @@ async function replay(t, app, saved, options = {}) {
     '  })));',
     '});', '',
   ].join('\n'));
+}
+
+async function replay(t, app, saved, options = {}) {
+  const preview = await app('export', saved);
+  assert.deepEqual(preview.coverage, limitedCoverage());
+  assert.ok(preview.filename.startsWith('limited-journey-revision-' + saved.revision + '-'));
+  const { cwd, contents } = await extract(t, app, preview);
+  assert.ok(!contents.includes(external) && !contents.includes(home));
+  assert.ok(!contents.includes('"fetchDigests": ['));
+  const manifest = JSON.parse(readFileSync(join(cwd, 'replay.json')));
+  const receipt = JSON.parse(readFileSync(join(cwd, 'coverage.json')));
+  assert.deepEqual(receipt, { reviewKey: saved.key, coverage: limitedCoverage(), refusalDigest: manifest.plan.refusalDigest });
+  assert.match(receipt.refusalDigest, /^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify([preview, app.handoff(saved.key)]).includes(receipt.refusalDigest));
+  assert.deepEqual(manifest.plan.coverage, receipt.coverage);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'progress.json'))).map(a => [a.outcome, a.coverage]),
+    saved.attempts.map(a => [a.outcome, a.coverage]));
+  assert.ok(readFileSync(join(cwd, 'README.txt')).includes(limitedCoverage().notice));
+  configureWorker(cwd, options);
   let result;
   try { result = await replayExtraction(cwd); }
   catch (error) {
@@ -315,6 +335,8 @@ test('one inert declaration and three refusal reports precede two independently 
     ['Alpine Trails', start + 'alpine', 'Alpine Trails'],
   ]);
   const saved = await app('approve', { token: result.approve });
+  assert.deepEqual(saved.coverage, limitedCoverage());
+  assert.deepEqual(app.handoff(saved.key).coverage, limitedCoverage());
   for (const step of app.handoff(saved.key).steps) {
     assert.equal(step.observed.verifiedInput, 'click');
     assert.equal(step.observed.keyboardActivation, 'unmeasured');
@@ -322,7 +344,7 @@ test('one inert declaration and three refusal reports precede two independently 
   }
   const fresh = await replay(t, app, saved);
   completed(fresh);
-  assert.deepEqual(fresh.unassisted, { outcome: 'completed', confirmed: ['step-1', 'step-2'] });
+  assert.deepEqual(fresh.unassisted, { outcome: 'limited', confirmed: ['step-1', 'step-2'] });
 });
 
 // Drop one report without changing the network decision. The late
@@ -358,6 +380,7 @@ test('refusal uncertainty, independent errors and changed links stop before navi
     assert.equal(result.status, 'interrupted');
     assert.equal(result.reason, 'boundary');
     assert.equal(result.refusal.stop ?? result.boundary, why);
+    if (why === 'incomplete' || !result.refusal.pages) assert.equal(result.coverage, undefined);
     assert.deepEqual(result.confirmed, []);
     assert.equal(result.approve, undefined);
   });
@@ -382,6 +405,8 @@ test('each fresh extraction verifies the refusal, target, address and arrival ag
     assert.equal(run.unassisted.outcome, 'indeterminate');
     assert.deepEqual(run.unassisted.confirmed, confirmed);
     if (why) assert.equal(run.refusal.stop ?? run.boundary, why);
+    if (why === 'review' || why === 'incomplete' || !run.refusal.pages) assert.equal(run.coverage, undefined);
+    if (confirmed.length) assert.deepEqual(run.coverage, limitedCoverage());
   });
 });
 
@@ -434,4 +459,163 @@ for (const [scenario, behavior, input, arrival] of [
   }
   assert.equal(counts.blockedRequests, 0);
   checkHost(net, ['/', ...(behavior ? ['/behavior.js'] : []), ...(arrival ? [arrival] : [])]);
+});
+
+// Embed in the disposable browser suite so only this copy can arm the
+// simulated guest. Reuse the ordinary narrow viewport and keyboard checks.
+async function reviewWithVirtual(t, site, request) {
+  const { net, page, input, brief, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page, 230);
+  Object.assign(net, site);
+  await input.fill(start);
+  await brief.fill(request);
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow exploration'), /Limited coverage exercise[\s\S]*Allow exploration/);
+  assert.deepEqual(net.lookups, []);
+  process.once('trial-withheld', () => {});
+  await press('Allow exploration');
+  for (const [title, action] of [
+    ['Review your new plan', 'Approve and save plan'],
+    ['Revision 1 saved', 'Review export'],
+    ['Review your export', 'Download journey ZIP'],
+  ]) {
+    await heading(title);
+    const text = await read(action);
+    assert.match(text, /Limited coverage[\s\S]*blocked one script[\s\S]*effect on any step is unknown[\s\S]*screen reader access were not tested/);
+    assert(text.indexOf(action) > text.indexOf('access were not tested'));
+    if (action !== 'Download journey ZIP') await press(action);
+  }
+  assert.deepEqual(net.requests, ['/', '/article', '/alpine']);
+}
+
+test('limited coverage precedes the existing decisions by keyboard and Virtual', async t => {
+  const { dir } = await trialGuest(t, (insert, edit) => {
+    configure(insert, edit);
+    edit('web/browser.test.mjs', "'../references/playwright/document-transport.mjs'",
+      JSON.stringify(new URL('../playwright/document-transport.mjs', import.meta.url).href), '');
+    edit('web/browser.test.mjs', 'async function reader(page, limit = 110) {', [
+      reviewWithVirtual,
+      "test('limited coverage', t => reviewWithVirtual(t, " + JSON.stringify(documents()) + ', ' + JSON.stringify(brief) + '));',
+    ].join('\n'));
+  });
+  const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;
+  const out = execFileSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=^limited coverage$',
+    join(dir, 'web/browser.test.mjs')], { encoding: 'utf8', timeout: 30000,
+    env: { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } });
+  assert.match(out, /# pass 1\b/);
+});
+
+test('limited coverage survives reopening, a local attempt, a fresh edit and both ZIPs', async t => {
+  const make = await trialGuest(t, configure);
+  const root = temporary(t);
+  const first = make(t, root);
+  const net = transport(t.mock);
+  const visit = await explore(t, first, { net, forest: true });
+  const saved = await first('approve', { token: visit.approve });
+  first.close();
+  const app = make(t, root);
+  const original = await app('open', saved);
+  assert.deepEqual(original.coverage, limitedCoverage());
+  const packet = app.handoff(saved.key);
+  assert.equal(packet.format, 3);
+  assert.deepEqual(packet.assumptions, [limitedCoverage().notice]);
+  assert.ok(!JSON.stringify(packet).includes(external));
+  for (const coverage of [undefined, { ...packet.coverage, blocked: [] },
+    { ...packet.coverage, actualImpact: 'none' }, { ...packet.coverage, keyboard: 'verified' }]) {
+    assert.throws(() => app.handoff(saved.key, { ...packet, coverage }), /handoff mismatch/);
+  }
+  let worker;
+  process.once('limited-worker', dir => {
+    worker = dir;
+    configureWorker(dir, { forest: true });
+  });
+  const tested = await app('run', { token: original.run });
+  assert.equal(tested.attempts.length, 1);
+  assert.equal(tested.attempts[0].outcome, 'limited');
+  assert.deepEqual(tested.attempts[0].coverage, limitedCoverage());
+  checkHost(JSON.parse(readFileSync(join(worker, 'observed.json'))), route);
+  await assert.rejects(app('run', { token: original.run }));
+  // A new attempt missing the browser failure cannot borrow the saved
+  // refusal. Only the revision's own coverage and first attempt keep it.
+  process.once('limited-worker', dir => {
+    worker = dir;
+    configureWorker(dir, { forest: true, omit: 'network' });
+  });
+  const interrupted = await app('run', { token: tested.run });
+  assert.deepEqual(interrupted.coverage, limitedCoverage());
+  assert.deepEqual(interrupted.attempts.map(a => [a.outcome, a.confirmed, a.coverage]),
+    [['limited', 2, limitedCoverage()], ['indeterminate', 0, undefined]]);
+  checkHost(JSON.parse(readFileSync(join(worker, 'observed.json'))), ['/']);
+  const change = await app('revise', { key: saved.key, request: 'Open Forest Trails instead' });
+  assert.deepEqual(change.tasks, [brief.replace('Alpine', 'Forest')]);
+  checkHost(net, route);
+  const revisedRoute = ['/', '/article', '/forest'];
+  process.once('trial-withheld', () => {});
+  const next = await app('exploreallow', { token: change.token });
+  completed(next);
+  checkHost(net, [...route, ...revisedRoute]);
+  const revised = await app('approve', { token: next.approve });
+  assert.equal(revised.revision, 2);
+  assert.deepEqual(revised.coverage, limitedCoverage());
+  assert.deepEqual(revised.attempts, []);
+  assert.deepEqual(app.handoff(saved.key), packet);
+  assert.equal(app.handoff(revised.key).steps[1].control.name, 'Forest Trails');
+  completed(await replay(t, app, interrupted, { forest: true }));
+  completed(await replay(t, app, revised, { forest: true, paths: revisedRoute }));
+
+  // An edited history file cannot erase the limitation in portable progress
+  // or smuggle an external address into the archive.
+  const path = join(root, original.key, '000001-browser', 'summary.json');
+  const summary = JSON.parse(readFileSync(path));
+  summary.coverage.notice = external;
+  writeFileSync(path, JSON.stringify(summary));
+  const { contents, cwd } = await extract(t, app, await app('export', original));
+  assert.ok(!contents.includes(external));
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'progress.json')))[0],
+    { target: 'browser', outcome: 'unknown' });
+});
+
+test('limited coverage cannot be removed or contradicted in a record or extraction', async t => {
+  const make = await trialGuest(t, configure);
+  const root = temporary(t);
+  const app = make(t, root);
+  const result = await explore(t, app);
+  const saved = await app('approve', { token: result.approve });
+  const { cwd } = await extract(t, app, await app('export', saved));
+  const path = join(cwd, 'replay.json');
+  const manifest = JSON.parse(readFileSync(path));
+  // No packages installed, no network. Every mismatch must stop before
+  // creating a grant, even when the inventory omits the coverage file.
+  for (const change of [
+    m => { delete m.files['coverage.json']; },
+    m => { delete m.plan.coverage; },
+    m => { m.plan.coverage.blocked.push(m.plan.coverage.blocked[0]); },
+    m => { m.plan.coverage.actualImpact = 'none'; },
+    m => { m.plan.refusalDigest = '0'.repeat(64); },
+    m => { m.plan.steps.pop(); },
+    m => {
+      // A matching file checksum alone cannot change the reviewed decision.
+      const bytes = JSON.stringify({ reviewKey: saved.key, coverage: { ...limitedCoverage(), level: 'full' },
+        refusalDigest: m.plan.refusalDigest });
+      writeFileSync(join(cwd, 'coverage.json'), bytes);
+      m.files['coverage.json'] = hash('sha256', bytes);
+    },
+  ]) {
+    const copy = structuredClone(manifest);
+    change(copy);
+    writeFileSync(path, JSON.stringify(copy));
+    assert.throws(() => execFileSync(process.execPath, ['replay.mjs', '--allow-once', 'browser'],
+      { cwd, env: {}, stdio: 'pipe' }), /AssertionError/);
+    assert.equal(existsSync(join(cwd, 'runs')), false);
+  }
+  const file = join(root, readdirSync(root).find(name => name.startsWith('d-' + saved.key)));
+  const record = JSON.parse(readFileSync(file));
+  delete record.plan.coverage;
+  writeFileSync(file, JSON.stringify(record));
+  const blocked = await app('open', saved);
+  assert.ok(blocked.blocked);
+  assert.equal(blocked.run, undefined);
+  assert.throws(() => app.handoff(saved.key));
+  await assert.rejects(app('export', saved));
 });

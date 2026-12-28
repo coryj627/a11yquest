@@ -24,11 +24,12 @@ export async function trialGuest(t, configure) {
   const insert = (name, ...args) => edit('skills/a11yquest-playwright/scripts/' + name + '.mjs', ...args);
   configure(insert, edit);
   const { workspace } = await import(pathToFileURL(join(dir, 'web/workspace.mjs')));
-  return run => {
-    const app = workspace(temporary(run), { allowDiscovery: true, prepared: [] });
+  function create(run, root = temporary(run)) {
+    const app = workspace(root, { allowDiscovery: true, prepared: [] });
     run.after(app.close);
     return app;
-  };
+  }
+  return Object.assign(create, { dir });
 }
 
 export function nativeDelivery(insert, { stylesheets = false, timing = false, extra = '' } = {}) {

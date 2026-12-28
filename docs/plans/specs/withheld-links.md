@@ -41,6 +41,8 @@ The controls demonstrate possible differences. They do not identify what the scr
 
 The unmodified guest stopped first. The first experimental exploration lost a parser field on the second document and failed before the second click. After that correction the first ZIP stopped during setup because the generator omitted the field on a different path. Both copies now use the same full-document inspection independently of stylesheet features. One early negative test expected a query parameter to fail during parsing. The address check refused it before delivery, so the test now checks that reason. These development attempts are outside the five measured pairs.
 
+The [limited coverage follow-up](limited-coverage.md) replaces the experimental background digest list with a dedicated refusal record. The findings above describe the original comparison. The same tests now require the coverage warning as well.
+
 ## Reproduce
 
 With the pinned packages cached, run from the repository root.
