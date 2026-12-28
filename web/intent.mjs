@@ -206,19 +206,24 @@ export function dialogAction(source) {
   if (/^(?:close|dismiss|done|cancel|ok|continue|proceed)$/i.test(name)) return { kind: 'dialogAction', name };
 }
 
-// A location outside the quoted label constrains the action. Do not
-// treat an unrecognized method or a second location as part of the name.
-const sidebarLocation = /\s+(?:in|within|inside) (?:the )?side[ -]?bar\b(?!["”])/i;
+const pointAction = /^(?:focus (?:on )?|hover (?:over )?)(?:the )?(.+)$/i;
 
-function sidebarRequest(part) {
-  const location = sidebarLocation.exec(part);
-  if (!location || location.index + location[0].length !== part.length) return;
-  const source = part.slice(0, location.index);
-  const [intent] = interactiveClause(source);
-  if (!['focus', 'hover'].includes(intent?.kind) || intent.section || intent.top ||
-      !intent.name || /^(?:on|over|the)$/i.test(intent.name) ||
-      /\b(?:under|in|within|inside|using|via|instead|then|also|or|and|not|without|unless|stop|focus|hover|click|activate)\b/i.test(intent.name)) return;
-  return { ...intent, navigation: { area: 'sidebar' } };
+// Mask complete quoted names without shifting the location's offset.
+// The same words can appear inside the name and again as a constraint.
+function sidebarLocation(part) {
+  const outside = part.replace(/"[^"]*"|“[^”]*”/g, label => '_'.repeat(label.length));
+  return /\s+(?:in|within|inside)\s+(?:the\s+)?side(?:\s+|-)?bar\b/i.exec(outside);
+}
+
+function sidebarRequest(part, location) {
+  if (location.index + location[0].length !== part.length) return;
+  const source = part.slice(0, location.index).replace(/\s+/g, ' ').replace(/^please /i, '');
+  const point = pointAction.exec(source);
+  if (!point) return;
+  const name = unquote(point[1]);
+  if (name === point[1] && (/^(?:on|over|the)$/i.test(name) || /["“”]/.test(name) ||
+      /\b(?:under|in|within|inside|using|via|instead|then|also|or|and|not|without|unless|stop|focus|hover|click|activate)\b/i.test(name))) return;
+  return { kind: /^focus/i.test(source) ? 'focus' : 'hover', name, navigation: { area: 'sidebar' } };
 }
 
 function interactiveClause(part) {
@@ -232,7 +237,7 @@ function interactiveClause(part) {
   const section = / under (?:the )?(.+)$/i.exec(words);
   const source = words.replace(/ in (?:the )?top nav(?:igation)?$/i, '').replace(/ under (?:the )?.+$/i, '');
   const place = { ...(top && { top }), ...(section && { section: unquote(section[1]) }) };
-  const point = /^(?:focus (?:on )?|hover (?:over )?)(?:the )?(.+)$/i.exec(source);
+  const point = pointAction.exec(source);
   if (point) return [{ kind: /^focus/i.test(source) ? 'focus' : 'hover', name: unquote(point[1]), ...place }];
   const box = /^(check|uncheck) (?:the )?(?:(?:check ?box|box) for (.+)|(.+) check ?box)$/i.exec(source);
   if (box) return [{ kind: lower(box[1]), name: unquote(box[2] ?? box[3]), ...place }];
@@ -279,8 +284,8 @@ export function requirements(brief, interactiveStart) {
       const never = /(?:^|,\s*(?:(?:and|but) )?|\s+(?:and|then|but)\s+)(?:never|do not|don['’]t)\s+(.+)$/i.exec(phrase);
       const positive = never ? phrase.slice(0, never.index) : phrase;
       for (const part of interactiveStart ? positive.split(reviewSeparator) : clauses(positive)) {
-        const located = interactiveStart && sidebarLocation.test(part);
-        const sidebar = located && sidebarRequest(part);
+        const located = interactiveStart && sidebarLocation(part);
+        const sidebar = located && sidebarRequest(part, located);
         if (located && !sidebar) issue ??= { problem: 'sidebar', problemLine: line + 1 };
         const link = interactiveStart && navigationRequest(part);
         if (interactiveStart && !link && /^(?:please )?go to /i.test(part)) {
