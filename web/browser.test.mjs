@@ -385,15 +385,15 @@ test('a lost preview retains the choice, and a later edit clears the superseded 
   await expect(page.locator('.route')).toContainText('Product question');
 });
 
-async function reader(page) {
+async function reader(page, limit = 110) {
   const require = createRequire(new URL('../references/ilts-04/package.json', import.meta.url));
   const path = require.resolve('@guidepup/virtual-screen-reader/browser.js');
   // Instrument the app only inside this isolated test browser.
   await page.route('**/test-reader.js', route => route.fulfill({ path, contentType: 'text/javascript' }));
-  return (until = 'Review plan') => page.evaluate(async until => {
+  return (until = 'Review plan') => page.evaluate(async ({ until, limit }) => {
     const { virtual } = await import('/test-reader.js');
     await virtual.start({ container: document.body });
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < limit; i++) {
       const phrase = await virtual.lastSpokenPhrase();
       if (phrase.includes(until) && phrase.includes('button')) break;
       await virtual.next();
@@ -401,7 +401,7 @@ async function reader(page) {
     const phrases = await virtual.spokenPhraseLog();
     await virtual.stop();
     return phrases.join('\n');
-  }, until);
+  }, { until, limit });
 }
 
 async function guestEditor(t, saves = 0, host) {
@@ -1715,4 +1715,29 @@ test('keyboard and Virtual review a named page link before an independent visit 
   await press('Return without visiting');
   assert.equal(await brief.inputValue(), request);
   assert.deepEqual(net.lookups, []);
+});
+
+test('keyboard and Virtual review a terminal disclosure and hear its boundary before allowing any visit', async t => {
+  const { net, page, input, brief, press, heading } = await guestEditor(t, 1, {});
+  const read = await reader(page, 175);
+  net.body = '<a href="/article">Exhibits</a>';
+  net.article = '<h1>Exhibits</h1><a href="/arctic">Arctic</a>';
+  net.scripts = {
+    '/arctic': { body: '<h1>Arctic</h1><a href="/polar">Polar Guide</a>' },
+    '/polar': { body: '<h1>Polar Guide</h1><button type="button" id="label" aria-controls="details" aria-expanded="false" ' +
+      'onclick="this.ariaExpanded=\'true\';details.hidden=false">Billing details</button>' +
+      '<div role="region" hidden id="details" aria-labelledby="label">Past statements</div>' }
+  };
+  await input.fill(start);
+  await brief.fill('Go to Exhibits, activate Arctic, open the Polar Guide, then expand Billing details.');
+  await press('Review new site');
+  await heading('Allow this guest journey?');
+  assert.match(await read('Allow guest journey'), /Follow the link “Exhibits”[\s\S]*Arctic[\s\S]*Polar Guide[\s\S]*Expand “Billing details”[\s\S]*Block further requests[\s\S]*then stop/);
+  assert.deepEqual(net.lookups, []);
+  await press('Allow guest journey');
+  await heading('Review your new plan');
+  assert.match(await read('Approve and save plan'), /Expand “Billing details” with further requests blocked[\s\S]*labelled section becomes visible/);
+  await press('Approve and save plan');
+  await heading('Revision 1 saved');
+  assert.deepEqual(net.requests, ['/', '/article', '/arctic', '/polar']);
 });

@@ -1,3 +1,4 @@
+import { panelGuards } from './sealed-panel.mjs';
 import { hash, randomUUID } from 'node:crypto';
 import { destination, documentBytes, publicAddress } from './public-guest.mjs';
 import { inlineFileProblem } from './inline-disposition.mjs';
@@ -39,6 +40,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   let pending, expected, first, origin, attempts = 0, bytes = 0;
 /* dismiss */  let native;
 /* passive */  let sealedDocument;
+/* panel */  const panelGuard = { pending: 0 };
+/* panel */  panelGuards.set(page, panelGuard);
   counts.requests = 0;
   function stop() {
     if (stopped.aborted) return;
@@ -98,6 +101,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
   for (const event of ['download', 'dialog', 'frameattached', 'worker']) page.once(event, () => stopOperation(event));
   page.on('framenavigated', frame => {
 /* author */    evidence.policy = undefined;
+/* panel */    if (panelGuard.pin) return stopOperation('navigation');
     if (frame !== page.mainFrame() || frame.url() !== expected) stopOperation('navigation');
 /* passive */    // Keep the old page sealed while its approved successor is in flight.
 /* passive */    else if (!pending && sealedDocument !== expected) sealedDocument = undefined;
@@ -178,6 +182,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
 
   async function read(url, kind, initial = false, resourceProgress) {
     stopped.throwIfAborted();
+/* panel */    requireScope(!panelGuard.pin, 'request', kind);
+/* panel */    panelGuard.pending++;
     requireScope(++attempts <= 64, 'limit', kind);
 /* author */    diagnosePath(counts, requireScope, kind, url, null, () => {
     requireScope(!unsafeGuestAction(url.pathname), 'path', kind);
@@ -254,6 +260,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
         parts.push(chunk);
       }
       checkOperation('incomplete', response.complete);
+/* panel */      panelGuard.pending--;
 /* author */      if (resourceProgress) resourceProgress.stage = 'verification';
       const safe = { 'content-type': type, 'x-content-type-options': 'nosniff',
         'x-dns-prefetch-control': 'off', 'referrer-policy': 'no-referrer' };
@@ -287,6 +294,7 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       const request = route.request();
       const kind = request.resourceType();
 /* settle */      requireScope(!evaluation?.waiting, 'evaluationRequest', kind);
+/* panel */      requireScope(!panelGuard.pin, 'request', kind);
 /* dismiss */      requireScope(!native?.locked, 'request', kind);
       if (['document', 'script', 'stylesheet'].includes(kind)) resource = kind;
 /* author */      if (kind === 'stylesheet' || kind === 'script') resourceProgress = { stage: 'unknown' };
@@ -396,6 +404,8 @@ export async function protectInteractive(page, start, counts, signal, landing) {
       first = await read(address, 'document', true);
       const target = first.redirect ?? address;
       checkOperation('landing', !landing || landing === target.href);
+/* panel */      // documentBytes has disposed of this redirect without reading its body.
+/* panel */      if (first.redirect) panelGuard.pending--;
       if (first.redirect) first = await read(target, 'document');
       origin = target.origin;
       pending = expected = target.href;

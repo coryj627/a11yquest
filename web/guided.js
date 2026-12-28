@@ -28,6 +28,7 @@ export function actionText(step) {
     const type = choiceType[control.role];
     return 'Select the ' + type + ' “' + control.name + '” under the “' + step.choice.heading + '” heading';
   }
+  if (step.sealedPanel) return 'Expand ' + target + ' with further requests blocked';
   if (input === 'focus') return 'Move focus to ' + target;
   if (input === 'hover') return 'Hover over ' + target;
   if (input === 'check') return 'Check ' + target;
@@ -78,7 +79,9 @@ export function checkText(step) {
       if (step.filterList) return 'The checkbox changes to checked. Every matching item in the visible list stays and all other items disappear.';
       if (step.filterList === null) return 'The checkbox changes to checked. This verifies only the selection. The effect on results is unknown.';
       return 'The checkbox changes to ' + (step.input === 'check' ? 'checked.' : 'unchecked.');
-    case 'disclosure': return 'The button changes from collapsed to expanded.';
+    case 'disclosure': return step.sealedPanel
+      ? 'The same button expands and its labelled section becomes visible. The journey ends here.'
+      : 'The button changes from collapsed to expanded.';
     case 'destination': return 'Check that the destination opens and its main heading identifies the requested page.';
     case 'results': return 'Check that the results page names the search term.';
     case 'value': return 'The value of “' + step.control.name + '” is “' + step.value + '”.';
@@ -117,7 +120,10 @@ export function requirement(intent) {
       break;
     case 'query': text = 'Enter “' + intent.value + '” in the search field'; break;
     case 'search': text = 'Activate the “' + intent.name + '” button'; break;
-    case 'expand': text = 'Expand “' + intent.name + '”'; break;
+    case 'expand':
+      text = 'Expand “' + intent.name + '”';
+      if (intent.sealedPanel) text += ' only if one button controls a hidden section. Block further requests before pressing it. Check that the section appears, then stop.';
+      break;
     case 'link':
       if (intent.menu) text = 'Follow “' + intent.name + '” in “' + intent.menu + '”';
       if (intent.navigation) {

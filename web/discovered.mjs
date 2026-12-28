@@ -222,6 +222,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
       if (step.menu) check.menu = step.menu;
       if (step.anchor) check.anchor = step.anchor;
       if (step.protectedAnchor) check.protectedAnchor = true;
+      if (step.sealedPanel) check.sealedPanel = step.sealedPanel;
       if (step.filterList !== undefined) check.filterList = step.filterList;
       if (step.cardFilter) check.cardFilter = step.cardFilter;
     }

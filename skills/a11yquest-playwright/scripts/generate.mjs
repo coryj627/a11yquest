@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { restrictRequests } from './network.mjs';
 import { consequential, destinationOnly } from './consequential.mjs';
 import { unsafeGuestAction, wwwStart } from './interactive.mjs';
+import { panelSubject } from './sealed-panel.mjs';
 import { choiceRoles } from './heading-choice.mjs';
 import { navigationBase, navigationCandidate, interactiveTarget, prepareInteractive, verifyInteractive } from './interactive-actions.mjs';
 import { menuTarget } from './menu-links.mjs';
@@ -182,7 +183,13 @@ function validateGuest(plan) {
     assert(landing.href === plan.landing && (plan.landing === plan.start || plan.landing === wwwStart(plan.start)));
     for (const step of plan.steps) {
       const { input, control, check, url, anchor, scopePath } = step;
-      assert(!unsafeGuestAction(control.name) && !step.effect && (!step.hides || check === 'dismiss') && step.value === undefined);
+      assert(!step.effect && (!step.hides || check === 'dismiss') && step.value === undefined);
+      if (Object.hasOwn(step, 'sealedPanel')) {
+        assert(step === plan.steps.at(-1) && panelSubject(control.name) && control.role === 'button' &&
+          check === 'disclosure' && input === 'click' && typeof step.sealedPanel === 'string' &&
+          /^[0-9a-f]{64}$/.test(step.sealedPanel) && !step.menu && !step.navigation && !step.choice &&
+          !scopePath.some(s => unsafeGuestAction(s.name)));
+      } else assert(!unsafeGuestAction(control.name));
       assert(Array.isArray(scopePath) && scopePath.every(s => observedContainers.includes(s.role) && typeof s.name === 'string'));
       if (plan.withheldBag || step.protectedAnchor) assert(!scopePath.some(scope => unsafeGuestAction(scope.name)));
       if (Object.hasOwn(step, 'protectedAnchor')) assert(step.protectedAnchor === true && control.role === 'link');
@@ -385,6 +392,8 @@ export function render(plan) {
   // validated opener and document index or validateGuest rejects the plan.
   const dismiss = interactive && plan.steps.at(-1)?.check === 'dismiss';
   const withDismiss = source => source.replace(/^\/\* dismiss \*\/([^\n]*\n)/gm, (_, line) => dismiss ? line : '');
+  const panel = interactive && plan.steps.at(-1)?.sealedPanel;
+  const withPanel = source => source.replace(/^\/\* panel \*\/([^\n]*\n)/gm, (_, line) => panel ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
   const pageLink = interactive && plan.steps.some(step => step.navigation?.area === 'page');
   const withPageLink = source => source.replace(/^\/\* page link \*\/([^\n]*\n)/gm, (_, line) => pageLink ? line : '');
@@ -428,7 +437,7 @@ export function render(plan) {
         .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
         .replace(/^import .+\n/gm, ''));
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
-      let guard = withRecovery(withPassive(withFetch(withStorage(embed('interactive.mjs')))))
+      let guard = withPanel(withRecovery(withPassive(withFetch(withStorage(embed('interactive.mjs'))))))
         .replace(/^\/\* settle \*\/([^\n]*\n)/gm, (_, line) => settle ? line : '')
         .replace('evaluation?.seal(stopped)', settle ? 'evaluation?.seal(stopped)' : 'evaluation?.seal()')
         .replace('}, digest, initiators);', '}, digest);')
@@ -514,10 +523,11 @@ export function render(plan) {
       if (choices) network += embed('heading-choice.mjs');
       const modal = plan.steps.some(step => step.check === 'dialog');
       const sidebar = plan.steps.some(step => step.navigation?.area === 'sidebar');
-      if (!choices && (modal || sidebar || pageLink)) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
+      if (!choices && (modal || sidebar || pageLink || panel)) network += 'const choiceRoles = new Set(' + JSON.stringify([...choiceRoles]) + ');\n';
+      if (panel) network += embed('sealed-panel.mjs');
       if (modal) network += embed('dialog-launcher.mjs');
       if (dismiss) network += embed('dialog-action.mjs');
-      const actions = withDismiss(withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n')))
+      const actions = withPanel(withDismiss(withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'))))
         .replace(/^\/\* modal \*\/([^\n]*\n)/gm, (_, line) => modal ? line : '')
         .replace(/^\/\* choice \*\/([^\n]*\n)/gm, (_, line) => choices ? line : '');
       if (sections || modal) network += navigationBase + '\n';

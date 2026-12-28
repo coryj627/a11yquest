@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
+import dns from 'node:dns/promises';
 import { EventEmitter } from 'node:events';
 import { mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { chromium } from '../references/ilts-04/node_modules/@playwright/test/index.mjs';
 import { blockedEvaluation } from '../skills/a11yquest-playwright/scripts/blocked-evaluation.mjs';
+import { prepareInteractive } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 import { protectInteractive } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { extract, replayExtraction, replayResult } from '../references/playwright/zip.mjs';
 import { run } from './artifacts.mjs';
@@ -3481,4 +3483,170 @@ test('a named page link requires unique evidence through a fresh ZIP and changed
     assert.equal(stopped.approve, undefined);
     assert.deepEqual(net.requests, ['/']);
   }
+});
+
+const panelRequest = 'Expand Billing history';
+const panelExample = '<h1>Archive</h1><h2><button type="button" id="toggle" aria-expanded="false" aria-controls="panel" ' +
+  'onclick="this.ariaExpanded=\'true\';panel.hidden=false">Billing history</button></h2>' +
+  '<div role="region" aria-labelledby="toggle" id="panel" hidden>Past statements</div>';
+
+test('terminal disclosure requires a final explicit expansion and keeps other protections', async t => {
+  const { net, preview, allow } = setup(t);
+  const review = await preview('Go to Exhibits, activate Arctic, open the Polar Guide, then expand Billing history.');
+  assert.equal(review.problem, undefined);
+  assert.deepEqual(review.remaining.map(s => s.kind), ['link', 'open', 'open', 'expand']);
+  assert.equal(review.remaining.at(-1).sealedPanel, true);
+  for (const text of ['Activate Billing history', 'Open Billing history', 'Follow Billing history',
+    'Expand payment', 'Expand Billing', 'Expand Billing subscription', 'Expand Billing update',
+    'Expand Billing details and submit', 'Expand Billing history under Orders', 'Expand Account',
+    panelRequest + '. Open News', panelRequest + '. Never open Billing history', 'Open Billing history menu',
+    'Activate Billing history button', 'Expand Submit billing history', 'Activate payment then ' + panelRequest]) {
+    const refused = await preview(text);
+    assert.ok(refused.problem, text);
+    assert.equal((await allow(refused)).status, 'interrupted');
+  }
+  assert.deepEqual(net.lookups, []);
+});
+
+test('terminal disclosure pins the collapsed button and its labelled panel through ZIP replay', async t => {
+  const { net, app, explore, root } = setup(t);
+  net.body = '<a href="/article">Archive</a>';
+  net.article = panelExample;
+  const result = await explore('Go to Archive, then expand Billing history.');
+  assert.equal(result.status, 'complete', result.reason);
+  const last = result.confirmed.at(-1);
+  assert.equal(last.check, 'disclosure');
+  assert.match(last.sealedPanel, /^[0-9a-f]{64}$/);
+  assert.deepEqual(net.requests, ['/', '/article']);
+  const saved = await app('approve', { token: result.approve });
+  const {plan} = JSON.parse(readFileSync(join(root, readdirSync(root).find(f => f.startsWith('d-')))));
+  const wrong = structuredClone(plan);
+  delete wrong.steps.at(-1).sealedPanel;
+  assert.throws(() => render(wrong));
+  const earlier = structuredClone(plan);
+  earlier.steps.reverse();
+  assert.throws(() => render(earlier));
+  for (const doc of [panelExample, panelExample.replaceAll('toggle', 'other'),
+    panelExample.replace('role="region"', ''), panelExample.replace('panel.hidden=false', ''),
+    panelExample.replace('type="button"', 'type="submit"'),
+    panelExample.replace('panel.hidden=false', 'panel.hidden=false;location.href=\'/other\'')]) {
+    const { cwd } = await extract(t, app, await app('export', saved));
+    simulateDocuments(cwd, net.body, doc);
+    if (doc === panelExample) {
+      const replay = await replayExtraction(cwd);
+      assert.equal(replay.unassisted.outcome, 'completed');
+      assert.equal(replay.requests, 2);
+      assert.equal(replay.modelCalls, 0);
+    } else {
+      await assert.rejects(replayExtraction(cwd));
+      const stopped = replayResult(cwd);
+      assert.equal(stopped.unassisted.confirmed.length, 1);
+      assert.equal(stopped.requests, 2);
+    }
+  }
+});
+
+test('terminal disclosure accepts an allowed starting redirect through fresh ZIP replay', async t => {
+  const { net, app, explore } = setup(t);
+  function redirect(state) {
+    state.onRequest = () => {
+      const first = state.requests.length === 1;
+      state.status = first ? 302 : 200;
+      state.headers = first ? { location: 'https://www.field-station.example.org/' } : {};
+    };
+  }
+  redirect(net);
+  net.body = panelExample.replace('Billing history', '<span>Billing history</span>');
+  const result = await explore(panelRequest);
+  assert.equal(result.status, 'complete', result.reason);
+  const saved = await app('approve', { token: result.approve });
+  const { cwd } = await extract(t, app, await app('export', saved));
+  simulateDocuments(cwd, net.body, '');
+  writeFileSync(join(cwd, 'playwright.config.mjs'), '\n(' + redirect.toString() + ')(state);\n', { flag: 'a' });
+  const replay = await replayExtraction(cwd);
+  assert.equal(replay.unassisted.outcome, 'completed');
+  assert.equal(replay.requests, 2);
+});
+
+test('terminal disclosure requires visible nested label and result text', async t => {
+  const { net, explore } = setup(t);
+  const results = [];
+  for (const text of ['Billing history', 'Past statements']) {
+    net.body = panelExample.replace(text, '<span style="opacity:0">' + text + '</span>');
+    results.push((await explore(panelRequest)).status);
+  }
+  assert.deepEqual(results, ['interrupted', 'interrupted']);
+});
+
+test('terminal disclosure stops on missing proof, competing controls, form actions and unexpected requests', async t => {
+  const { net, explore } = setup(t);
+  const change = code => panelExample.replace('panel.hidden=false', 'panel.hidden=false;' + code);
+  for (const body of [panelExample.replace('aria-expanded="false"', 'aria-expanded="true"'),
+    panelExample.replace('type="button"', 'type="submit"'), panelExample.replace(' hidden', ''),
+    panelExample.replace('id="panel"', 'id="wrong"'), panelExample.replace('aria-labelledby="toggle"', ''),
+    panelExample.replace('aria-controls="panel"', 'aria-controls="panel other"'),
+    panelExample.replace('Past statements', ''), panelExample.replace('panel.hidden=false', ''),
+    panelExample.replace('Billing history', '<span aria-hidden="true">Pay</span>Billing history'),
+    panelExample + '<a href="/article">Billing history</a>', panelExample + '<div id="panel"></div>',
+    '<a href="/checkout">Billing history</a>', '<form>' + change('this.form.requestSubmit()') + '</form>',
+    change("location.href='/checkout'"), change("fetch('/more')"),
+    change("document.head.appendChild(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/more.css'}))"),
+    change('panel.replaceWith(panel.cloneNode(true))'), change('this.replaceWith(this.cloneNode(true))')]) {
+    net.requests.length = 0;
+    net.body = body;
+    const result = await explore(panelRequest);
+    assert.equal(result.status, 'interrupted', body);
+    assert.deepEqual(result.confirmed, []);
+    assert.equal(result.approve, undefined);
+    assert.deepEqual(net.requests, ['/'], body);
+  }
+});
+
+test('terminal disclosure refuses transparent controls and a second owner after activation', async t => {
+  const { net, explore } = setup(t);
+  const results = [];
+  for (const body of [panelExample.replace('<button', '<button style="opacity:0"'),
+    panelExample.replace('panel.hidden=false', 'panel.hidden=false;second.setAttribute(\'aria-controls\',\'panel\')') +
+      '<button id="second" type="button">Other</button>']) {
+    net.body = body;
+    results.push((await explore(panelRequest)).status);
+  }
+  assert.deepEqual(results, ['interrupted', 'interrupted']);
+});
+
+for (const stage of ['lookup', 'connection']) test('terminal disclosure cannot be armed during an outstanding ' + stage, { timeout: 12000 }, async t => {
+  const net = transport(t.mock);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true, serviceWorkers: 'block', acceptDownloads: false });
+  net.body = panelExample;
+  const guard = await protectInteractive(page, start, { blockedRequests: 0 });
+  await page.goto(await guard.begin());
+  guard.confirm();
+  const pending = Promise.withResolvers();
+  const held = Promise.withResolvers();
+  t.after(() => held.resolve([]));
+  if (stage === 'lookup') {
+    t.mock.method(dns, 'lookup', async () => {
+      pending.resolve();
+      return held.promise;
+    });
+  } else {
+    Object.defineProperty(net, 'connecting', { get() { pending.resolve(); return '/held.js'; } });
+  }
+  await page.evaluate(() => {
+    const script = document.createElement('script');
+    script.src = '/held.js';
+    document.head.appendChild(script);
+  });
+  await pending.promise;
+  const control = { role: 'button', name: 'Billing history' };
+  const target = page.getByRole(control.role, { name: control.name, exact: true });
+  await assert.rejects(prepareInteractive(page, target, { control, input: 'click', check: 'disclosure', sealedPanel: true }));
+  assert.equal(await target.getAttribute('aria-expanded'), 'false');
+  guard.stop();
+  held.resolve([{ address: net.answers[0], family: 4 }]);
+  await page.context().close();
+  assert.equal(net.connections.length, stage === 'lookup' ? 1 : 2);
+  assert.deepEqual(net.requests, ['/']);
 });

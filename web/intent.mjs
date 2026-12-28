@@ -1,6 +1,7 @@
 import { briefSteps, Problem } from './author.mjs';
 import { text } from '../skills/a11yquest-interview/scripts/route.mjs';
 import { consequential, destinationOnly } from '../skills/a11yquest-playwright/scripts/consequential.mjs';
+import { panelSubject } from '../skills/a11yquest-playwright/scripts/sealed-panel.mjs';
 import { menuPair } from '../skills/a11yquest-playwright/scripts/menu-evidence.mjs';
 import { unsafeGuestAction } from '../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { navigationBase, navigationCandidate } from '../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
@@ -380,6 +381,11 @@ export function requirements(brief, interactiveStart) {
       issue ??= { problem: 'stop', problemLine: stopLine };
     }
   }
+  if (interactiveStart && last === actions.at(-1) && last?.kind === 'expand' && panelSubject(last.name) &&
+      !last.top && !last.section && !stop && !arrivalLine && !issue) {
+    const request = /^(?:please )?expand (?:the )?(.+)$/i.exec(last.wording);
+    if (request && unquote(request[1]) === last.name) last.sealedPanel = true;
+  }
   const cart = actions.filter(a => ['quantity', 'add'].includes(a.kind));
   if (cart.length && (cart.length !== 2 || actions.at(-2)?.kind !== 'quantity' || last?.endpoint !== 'cart' ||
       forbid.some(rule => /\b(?:cart|basket|add|quantity)\b/i.test(rule)))) {
@@ -413,7 +419,8 @@ export function capability(route, environment, simulateCart, interactive) {
       }
       if (!['focus', 'hover', 'check', 'uncheck', 'open', 'link', 'button', 'expand', 'choice', 'launcher', 'dialogAction'].includes(item.kind) ||
           item.results || !item.name) return { problem: 'wording', problemLine: item.line };
-      if (blockedGuestAction(item, route.forbid)) {
+      const panel = item === route.actions.at(-1) && item.kind === 'expand' && item.sealedPanel && panelSubject(item.name);
+      if (panel ? forbidden(item, route.forbid) : blockedGuestAction(item, route.forbid)) {
         return { problem: 'permission', problemLine: item.line };
       }
     }
@@ -494,7 +501,11 @@ export function resolve(intent, observation, route, environment, previous, conte
     if (scope.role !== 'page') return { reason: 'scope' };
     if (options.length !== 1) return { reason: 'indistinguishable' };
     const [item] = options;
-    if (unsafeGuestAction(item.name)) return { reason: 'permission' };
+    if (intent.sealedPanel) {
+      if (intent !== route.actions.at(-1) || kind !== 'expand' || !panelSubject(item.name) ||
+          item.role !== 'button' || item.within.some(s => unsafeGuestAction(s.name)) ||
+          controls.filter(c => c.name && lower(c.name) === lower(name)).length !== 1) return { reason: 'permission' };
+    } else if (unsafeGuestAction(item.name)) return { reason: 'permission' };
     if (selection) {
       if (item.within.some(s => s.name && unsafeGuestAction(s.name))) return { reason: 'permission' };
       if ((item.role === 'tab' ? item.selected : item.checked) !== false) return { reason: 'choiceState' };
@@ -607,6 +618,7 @@ export function proposal(intent, decision, choice) {
     step.check = item.role === 'checkbox' ? 'checked' : step.input;
   } else if (decision.interactive && item.role === 'button') {
     step.check = 'disclosure';
+    if (intent.sealedPanel) step.sealedPanel = true;
   } else if (input === 'fill' || input === 'selectOption') {
     Object.assign(step, { value: intent.value, change: input === 'selectOption', check: 'value' });
   } else if (decision.effect) {
