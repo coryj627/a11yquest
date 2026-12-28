@@ -471,4 +471,12 @@ This establishes recovery on the simulated task. [#56](https://github.com/coryj6
 
 The author chose a new public site and supplied a four-action goal in their own words. During the keyboard-only Chrome check the author reported being blocked at the first review. The app asked whether the opening phrase named a starting address or a link. It said no page had been requested. We did not measure time, help or comprehension.
 
-The local host recorded a stop on line 1 with zero guest launches, address lookups or page requests. Visits, AI transfers, saving and downloads were disabled. The temporary workspace was removed. The [separate technical retest](specs/guided-discovery.md#named-links-on-the-current-page) preserves the first interruption. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) remain open.
+The local host recorded a stop on line 1 with zero guest launches, address lookups or page requests. Visits, AI transfers, saving and downloads were disabled. The temporary workspace was removed. The [separate technical retest](specs/guided-discovery.md#named-links-on-the-current-page) preserves the first interruption.
+
+### Keyboard retry through visit review
+
+**The author reported reaching the visit review with the original wording and the keyboard alone.** They confirmed that all four steps matched their goal and that they understood no visit had happened.
+
+This was a recovery check on [the same task](#keyboard-review-of-an-unfamiliar-goal) after [#338](https://github.com/coryj627/a11yquest/pull/338) and [#339](https://github.com/coryj627/a11yquest/pull/339). The facilitator opened a fresh local Chrome session on [the merged build](https://github.com/coryj627/a11yquest/commit/f956e2fea20954d9521a97c9cd7f162a43a114ea) and repeated the author's own address and sentence for reference. The host recorded a ready review on the first preview of this session with zero address lookups, site requests or guest launches. The temporary workspace was removed. No study log, exact input, timing, zoom setting or use of in-app help was recorded.
+
+The initial block stands. This retry ended before permission to visit. It did not test site behavior, save, revision or ZIP receipt. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) remain open.
