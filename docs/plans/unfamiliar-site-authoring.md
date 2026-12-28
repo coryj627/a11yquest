@@ -310,7 +310,7 @@ For [#333](https://github.com/coryj627/a11yquest/issues/333), an automated pilot
 
 For [#335](https://github.com/coryj627/a11yquest/issues/335), the [keyboard review](unfamiliar-site-sessions.md#keyboard-review-of-an-unfamiliar-goal) stopped before a visit. The [local retest](specs/guided-discovery.md#named-links-on-the-current-page) preserved the brief and reached the separate disclosure restriction in [#336](https://github.com/coryj627/a11yquest/issues/336).
 
-For [#336](https://github.com/coryj627/a11yquest/issues/336), the automated local retest reached the visit decision. [Isolated checks](specs/guided-discovery.md#final-expansion-with-requests-blocked) separately tested blocking requests during the last expansion and verifying the button and panel in a fresh guest. No public journey was attempted.
+For [#336](https://github.com/coryj627/a11yquest/issues/336), the automated local retest reached the visit decision. On a [separate keyboard retry](unfamiliar-site-sessions.md#keyboard-retry-through-visit-review), the author confirmed the four steps were correct and understood no visit had happened. [Isolated checks](specs/guided-discovery.md#final-expansion-with-requests-blocked) separately tested blocking requests during the last expansion and verifying the button and panel in a fresh guest. No public journey was attempted.
 
 For [#118](https://github.com/coryj627/a11yquest/issues/118), the author reported [saving the simulated journey with VoiceOver and the keyboard](unfamiliar-site-sessions.md#offline-voiceover-save-with-the-original-wording) and understanding what ran. The original public site and independent authoring from a fresh goal under [#56](https://github.com/coryj627/a11yquest/issues/56) remain open.
 
