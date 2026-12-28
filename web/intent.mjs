@@ -144,8 +144,20 @@ export function unavailableInteraction(source) {
 // existing parsing of labels, values and saved evidence.
 const verbs = 'open|follow|choose|activate|click|change|enter|expand|stop|use|search';
 const separator = new RegExp(String.raw`(?:,\s*|\s+(?:and|then)\s+)(?=(?:${verbs})\s)`, 'i');
-const reviewSeparator = new RegExp(String.raw`(?:,\s*(?:(?:and|then) )?|\s+(?:and|then)\s+)` +
+const reviewBoundary = String.raw`(?:,\s*(?:(?:and|then) )?|\s+(?:and|then)\s+)`;
+const reviewSeparator = new RegExp(reviewBoundary +
   String.raw`(?=(?:please )?(?:${verbs}|${checkboxVerbs}|pick|go to|focus|(?:move|set) (?:the )?focus|hover)\s)`, 'i');
+// Keep the title and its reference together. “Find” alone never grants
+// permission to open a link or submit a search.
+const findArticle = /^(?:please )?find (.+) and open the article$/i;
+const beforeFind = new RegExp(reviewBoundary + '(?=(?:please )?find )', 'i');
+function interactiveClauses(positive) {
+  const start = beforeFind.exec(positive);
+  const last = start ? positive.slice(start.index + start[0].length) : positive;
+  if (!findArticle.test(last)) return positive.split(reviewSeparator);
+  return start ? [...positive.slice(0, start.index).split(reviewSeparator), last] : [last];
+}
+
 function clauses(positive) {
   const review = positive.split(reviewSeparator);
   return review.some(part => !pageResult.test(part) && unavailableInteraction(part)) ? review : positive.split(separator);
@@ -159,7 +171,10 @@ export function navigationRequest(part, allowPage = false) {
   const match = /^(?:please )?(?:go to|open|follow|activate|click) (.+?) (?:using|in|via) (?:the )?(header|side) nav(?:igation)?$/i.exec(part);
   // A plain destination is only a proposed link on this page. Never use
   // it as an address or guess a landmark that the author did not name.
-  const plain = !match && allowPage && /^(?:please )?go to (.+)$/i.exec(part);
+  const article = allowPage && findArticle.exec(part);
+  if (article && (/\b(?:find|search|results?|before|after|except|only|skip|ignore|visit)\b/i.test(article[1]) ||
+      /^(?:it|that|this|(?:(?:the|an?) )?(?:first |last |next )?(?:one|article))$/i.test(unquote(article[1])))) return;
+  const plain = article || (!match && allowPage && /^(?:please )?go to (.+)$/i.exec(part));
   if (!match && !plain) return;
   const area = match ? lower(match[2]) : 'page';
   const [label, group, extra] = (match || plain)[1].split(/ under /i);
@@ -291,7 +306,7 @@ export function requirements(brief, interactiveStart, retainPanel = false) {
       // verb out of a negative clause and treat it as an approved action.
       const never = /(?:^|,\s*(?:(?:and|but) )?|\s+(?:and|then|but)\s+)(?:never|do not|don['’]t)\s+(.+)$/i.exec(phrase);
       const positive = never ? phrase.slice(0, never.index) : phrase;
-      for (const part of interactiveStart ? positive.split(reviewSeparator) : clauses(positive)) {
+      for (const part of interactiveStart ? interactiveClauses(positive) : clauses(positive)) {
         const located = interactiveStart && sidebarLocation(part);
         const sidebar = located && sidebarRequest(part, located);
         if (located && !sidebar) issue ??= { problem: 'sidebar', problemLine: line + 1 };
