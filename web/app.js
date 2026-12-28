@@ -104,7 +104,7 @@ function problem(message, field, step, recovery) {
     const link = el('a', field === 'choice' ? 'Go to choices' : 'Go to ' + input.labels[0].textContent);
     link.href = '#' + field;
     if (step) {
-      link.textContent = 'Go to step ' + step + ' in ' + input.labels[0].textContent;
+      link.textContent = (field === 'change' ? 'Go to line ' : 'Go to step ') + step + ' in ' + input.labels[0].textContent;
       link.onclick = event => {
         event.preventDefault();
         focusStep(input, step - 1);
@@ -636,7 +636,7 @@ function explore(draft, interpretation) {
     }
     display(2, state.problem ? 'Check your instructions' : state.interactive ? 'Allow this guest journey?' : 'Allow the starting visit?');
     work.append(el('p', state.url, 'lead'));
-    if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change),
+    if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change, 'briefCopy'),
       el('p', state.interactive ? 'The original stays saved.' : 'The browser needs a fresh visit to reach and check the changed steps. You decide before each action. The original stays saved.'));
     if (state.problem) {
       work.append(el('p', 'Line ' + state.problemLine + ' — ' + explanation[state.problem]),
@@ -1021,7 +1021,7 @@ function explore(draft, interpretation) {
       if (state.unreached?.length) work.append(el('h2', 'Not reached'), list(state.unreached.map(requirement)));
     }
     if (previous) {
-      work.append(el('h2', 'Your requested change'), el('p', draft.change));
+      work.append(el('h2', 'Your requested change'), el('p', draft.change, 'briefCopy'));
       if (state.changes) work.append(el('h2', 'Changes from revision ' + previous.revision +
         ' to revision ' + (previous.revision + 1)), list(state.changes),
       el('p', 'The other steps and restrictions stay the same. Your original and its results are kept.'));
@@ -1216,7 +1216,7 @@ function revisionEditor(previous, change) {
   const options = previous.steps.filter(s => s.selectedOption);
   const close = previous.steps.at(-1)?.closeButton;
   const lead = options.length && close
-    ? 'You can change a choice and the last dialog button together.'
+    ? 'You can change a choice and the last dialog button together. You can put each change on its own line.'
     : 'Describe one change.';
   work.append(el('p', lead + ' The original journey and its results stay saved.', 'lead'));
   if (options.length) {
@@ -1226,8 +1226,8 @@ function revisionEditor(previous, change) {
   const label = el('label', 'What should change?');
   label.htmlFor = 'change';
   const example = options.length
-    ? 'Name the current and new choices. For example, “Instead of picking Compact pick Wide' +
-      (close ? ', and instead of Proceed as the last step, activate Close' : '') + '.”'
+    ? 'Name both the new and current choices. For example, “Select Wide instead of Compact.”' +
+      (close ? ' On the next line you can add “Activate Close instead of Proceed.”' : '')
     : previous.steps.some(s => s.role === 'searchbox')
       ? 'For a search, give the new term and title. For example, “Search for mugs instead and use the title of Blue mug.”'
       : previous.steps.some(s => s.role === 'combobox')

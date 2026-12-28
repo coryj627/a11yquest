@@ -270,7 +270,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     const prior = revision.parent.draft.definition;
     assert.deepEqual(definition.sequences, prior.sequences);
     assert.deepEqual(definition.journey.stop, prior.journey.stop);
-    draft.clarifications = ['Requested change — ' + revision.request, ...(draft.clarifications ?? [])];
+    const requested = revision.request.split('\n').map(line => 'Requested change — ' + line);
+    draft.clarifications = [...requested, ...(draft.clarifications ?? [])];
   }
   if (start.interpretation) {
     const original = start.interpretation;
