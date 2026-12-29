@@ -26,7 +26,10 @@ export async function declarations(parser, bytes, extended = false) {
     });
     const links = [...root.querySelectorAll('a[href^="/"]')].map(el => el.getAttribute('href'));
     const result = { scripts, styles, preloads, fonts, images, links };
-    if (extended === 'router') {
+    if (extended === 'router' || extended === 'host') {
+      if (extended === 'host') {
+        result.header = [...root.querySelectorAll('header nav a[href]')].map(el => el.getAttribute('href'));
+      }
       result.pushes = [...root.querySelectorAll('script:not([src]):not([nomodule])')]
         .filter(el => el instanceof HTMLScriptElement && !el.closest('noscript') &&
           !el.hasAttribute('language') && ['', 'text/javascript', 'application/javascript'].includes(el.type) &&

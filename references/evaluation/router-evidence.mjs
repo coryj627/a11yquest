@@ -9,7 +9,7 @@ const script = /^\/_next\/static\/chunks\/[\w-]+\.js$/;
 
 // Follow the single children chain from record zero. A path-like string
 // elsewhere in the payload cannot supply a route or an import.
-export function routeRecord(body, path, page = false) {
+export function routeRecord(body, path, page = false, articles) {
   assert(body.length && body.length <= 1024 ** 2);
   const parsed = records(decoder.decode(body), true, true);
   const root = parsed.rows.get('0');
@@ -60,10 +60,25 @@ export function routeRecord(body, path, page = false) {
   const declarations = new Set();
   let count = 0;
   while (render.length) {
-    const item = render.pop();
+    let item = render.pop();
     assert(++count <= 16384);
+    // The public host also checks Blog article links against Home. Follow
+    // only direct article elements and references to those elements.
+    if (articles && typeof item === 'string' && /^\$L[0-9a-f]{1,8}$/.test(item)) {
+      const ref = parsed.rows.get(item.slice(2));
+      if (Array.isArray(ref) && ref[0] === '$' && ref[1] === 'article') item = ref;
+    }
     if (!Array.isArray(item)) continue;
     if (item[0] === '$') {
+      if (articles && item[1] === 'article') {
+        const headings = item[3].children.filter(child => child?.[0] === '$' && child[1] === 'h3');
+        assert.equal(headings.length, 1);
+        const link = headings[0][3].children;
+        assert(link[0] === '$' && /^\$L[0-9a-f]{1,8}$/.test(link[1]));
+        const path = link[3].href;
+        assert(typeof path === 'string' && path === '/blog/' + item[2] && !articles.has(path));
+        articles.add(path);
+      }
       if (item[1] === 'script') {
         const src = item[3].src;
         assert(typeof src === 'string' && script.test(src));

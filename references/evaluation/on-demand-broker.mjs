@@ -186,6 +186,12 @@ export function broker(resources, load, expected, signal, policy) {
         if (entry.pin) assert(digest(body) === entry.pin, 'Deployment changed');
         const pin = receipt(key, response.headers, body);
         if (prior) assert(prior.get(key) === pin, 'Response changed');
+        // Only the public host experiment learns new requirements here.
+        // A parsed child still needs this parent's completed receipt.
+        if (policy.discover) {
+          await policy.discover(key, entry.request, body, required);
+          active.throwIfAborted();
+        }
         receipts.set(key, pin);
         stats.verified++;
         return response;
@@ -201,6 +207,16 @@ export function broker(resources, load, expected, signal, policy) {
       if (prior) assert.deepEqual(record, expected.receipts);
       return { receipts: record, stages };
     },
+  };
+}
+
+// Share the same one-use lifetime with the pinned replay experiment.
+export function oneVisit() {
+  const deadline = Date.now() + 300000;
+  let spent = false;
+  return () => {
+    assert(!spent && Date.now() < deadline, 'Expired grant');
+    spent = true;
   };
 }
 
@@ -222,11 +238,9 @@ export function approve(owner, input, previous) {
     assert.deepEqual(new Set(pins.keys()), complete);
     for (const [key, pin] of pins) assert(resources.has(key) && /^[a-f0-9]{64}$/.test(pin));
   }
-  const deadline = Date.now() + 300000;
-  let spent = false;
+  const spend = oneVisit();
   return async (t, run, signal = new AbortController().signal) => {
-    assert(!spent && Date.now() < deadline, 'Expired grant');
-    spent = true;
+    spend();
     signal.throwIfAborted();
     return withSite(t, build, async (origin, child) => {
       const port = Number(new URL(origin).port);
