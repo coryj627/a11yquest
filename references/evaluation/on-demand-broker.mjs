@@ -99,7 +99,11 @@ export function localRead(port, entry, signal, reserve) {
         for (const [name, values] of Object.entries(fields)) {
           assert(values.length === 1 || (name === 'x-nextjs-prerender' && values.join(',') === '1,1'), 'Duplicate header');
         }
-        assert(/^[\w-]+\/[\w-]+(?:; charset=utf-8)?$/i.test(response.headers['content-type'] ?? ''), 'Media refused');
+        const mime = response.headers['content-type'];
+        if (entry.svgImage === true) {
+          assert(request.type === 'image' && request.path.endsWith('.svg') && mime === 'image/svg+xml' &&
+            response.headers['x-content-type-options'] === 'nosniff', 'Media refused');
+        } else assert(/^[\w-]+\/[\w-]+(?:; charset=utf-8)?$/i.test(mime ?? ''), 'Media refused');
         const declared = fields['content-length']?.[0];
         if (declared) assert(Number(declared) <= 2 * MiB, 'Response limit');
         const parts = [];

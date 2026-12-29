@@ -13,7 +13,7 @@ const build = process.env.A11YQUEST_COMPARISON_BUILD;
 
 // Count actual host HTTP starts independently from the broker's counters.
 // Only the parent emits these events, never the Next process or Chromium.
-export async function observed(expected, run, inspect) {
+export async function observed(expected, run, inspect, start = '/') {
   const reads = [];
   const events = channel('http.client.request.start');
   const record = ({ request }) => reads.push({
@@ -30,7 +30,7 @@ export async function observed(expected, run, inspect) {
     inspect?.(reads);
     if (expected !== undefined) assert.equal(reads.length, expected);
     if (reads.length) {
-      assert.equal(reads[0].url, '/');
+      assert.equal(reads[0].url, start);
       assert.equal(new Set(reads.map(read => read.port)).size, 1);
       for (const { method, host, headers } of reads) {
         assert.equal(method, 'GET');
@@ -97,7 +97,7 @@ export async function prepareZip(t, journey) {
   const zip = onDemandBundle(journey);
   const { cwd, contents } = await extract(t, () => zip, zip);
   for (const text of ['node:http', 'route.continue(', 'on-demand-broker.mjs', 'comparison-site.mjs', build,
-    process.env.A11YQUEST_CONTEXT_BUILD,
+    process.env.A11YQUEST_CONTEXT_BUILD, process.env.A11YQUEST_BOOK_BUILD, 'multipage-host.mjs',
     'next-router-state-tree=', 'chromium.launchPersistentContext', 'data:image/', 'broker-requirements.mjs',
     'deployed-assets.mjs', 'segmentChunks', 'next/dist/', '.segment.rsc',
     'public-host.mjs', 'public-host-lab.mjs', 'return-witness.mjs', 'untrusted-visit.mjs'].filter(Boolean)) {
