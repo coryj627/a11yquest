@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { execFileSync, fork } from 'node:child_process';
+import { channel } from 'node:diagnostics_channel';
+import { once } from 'node:events';
+import { extract } from '../playwright/zip.mjs';
+import { onDemandBundle } from './application-guest.mjs';
+
+const build = process.env.A11YQUEST_COMPARISON_BUILD;
+
+// Count actual host HTTP starts independently from the broker's counters.
+// Only the parent emits these events, never the Next process or Chromium.
+export async function observed(expected, run, inspect) {
+  const reads = [];
+  const events = channel('http.client.request.start');
+  const record = ({ request }) => reads.push({
+    method: request.method, host: request.host, port: request.getHeader('host'),
+    url: request.path, headers: request.getHeaderNames(),
+  });
+  events.subscribe(record);
+  try {
+    const result = await run();
+    if (expected === undefined) expected = result.receipts.length;
+    return result;
+  } finally {
+    events.unsubscribe(record);
+    inspect?.(reads);
+    if (expected !== undefined) assert.equal(reads.length, expected);
+    if (reads.length) {
+      assert.equal(reads[0].url, '/');
+      assert.equal(new Set(reads.map(read => read.port)).size, 1);
+      for (const { method, host, headers } of reads) {
+        assert.equal(method, 'GET');
+        assert.equal(host, '127.0.0.1');
+        assert(headers.every(key => ['host', 'accept', 'rsc', 'next-router-prefetch',
+          'next-router-segment-prefetch', 'next-url'].includes(key)));
+      }
+    }
+  }
+}
+
+// Host process. Only a reviewed package with the matching grant may request
+// identifiers. The child never learns which local port serves the deployment.
+export async function runZip(cwd, review, session, options = {}) {
+  const { PATH, HOME, TMPDIR, A11YQUEST_TEST_SECCOMP } = process.env;
+  const child = fork('references/evaluation/on-demand-replay.mjs',
+    ['--allow-once', options.key ?? review], {
+      cwd, execArgv: [], timeout: 45000, env: { PATH, HOME, TMPDIR, A11YQUEST_TEST_SECCOMP },
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    });
+  child.stderr.resume();
+  let ready = false, stopped = false, observation;
+  const stop = () => {
+    stopped = true;
+    session.cancel();
+    if (child.connected) child.disconnect();
+  };
+  child.on('message', async message => {
+    if (stopped) return;
+    try {
+      if (!ready) {
+        assert.deepEqual(message, { review });
+        ready = true;
+      } else if (observation || message === 'cancel') stop();
+      else if (message === 'arrive') session.arrive();
+      else if (Array.isArray(message?.links)) {
+        const response = session.predict(message.links);
+        options.alterKeys?.(response);
+        child.send({ key: 'prediction', response }, error => { if (error) stop(); });
+      } else if (typeof message === 'string' && /^[a-f0-9]{64}$/.test(message)) {
+        const response = await session.read(message);
+        options.alter?.(response, message);
+        if (!stopped) child.send({ key: message, response }, error => { if (error) stop(); });
+      } else {
+        assert(typeof message?.observation === 'string' && /^[a-f0-9]{64}$/.test(message.observation));
+        observation = message.observation;
+      }
+    } catch { stop(); }
+  });
+  const [code] = await once(child, 'exit');
+  assert(code === 0 && !stopped && ready && observation, 'ZIP stopped');
+  return observation;
+}
+
+export async function prepareZip(t, journey) {
+  const zip = onDemandBundle(journey);
+  const { cwd, contents } = await extract(t, () => zip, zip);
+  for (const text of ['node:http', 'route.continue(', 'on-demand-broker.mjs', 'comparison-site.mjs', build,
+    'next-router-state-tree=', 'chromium.launchPersistentContext', 'data:image/', 'broker-requirements.mjs',
+    'deployed-assets.mjs', 'segmentChunks', 'next/dist/', '.segment.rsc']) {
+    assert(!contents.includes(text));
+  }
+  const { PATH, HOME, TMPDIR } = process.env;
+  execFileSync('npm', ['ci', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'],
+    { cwd, env: { PATH, HOME, TMPDIR }, timeout: 45000, stdio: 'pipe' });
+  return { cwd, review: zip.review };
+}

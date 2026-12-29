@@ -20,7 +20,7 @@ async function visible(session, arrived) {
   return [...new Set(view.links.map(url => {
     const { pathname } = new URL(url);
     assert.equal(url, virtual + pathname);
-    return fingerprint(pathname);
+    return pathname;
   }))].sort();
 }
 
@@ -32,13 +32,17 @@ export async function visit(chromium, plan, scope, channel, expected) {
   try {
     const { evidence } = await isolated(chromium, false, async (context, page) => {
       await page.setViewportSize({ width: 1280, height: scope.height });
+      const study = scope.study && (await import('./public-requirements.mjs')).comparison(context.browser(), scope.study);
       let links;
-      return measure(page, virtual, scope.external, plan.input, {
+      const result = await measure(page, virtual, scope.external, plan.input, {
         async predict(session, arrived) {
           await page.evaluate(() => document.fonts.ready.then(() => true));
-          links = await visible(session, arrived);
+          const paths = await visible(session, arrived);
+          const compare = await study?.predict(session, paths, arrived);
+          links = paths.map(fingerprint).sort();
           if (prior) assert.deepEqual(links, expected.stages[Number(arrived)]);
           const keys = await channel.predict(links);
+          compare?.(keys);
           if (prior) {
             assert(keys.every(key => prior.has(key)));
             if (arrived) assert.deepEqual(keys, [...prior.keys()].sort());
@@ -46,22 +50,28 @@ export async function visit(chromium, plan, scope, channel, expected) {
           return keys;
         },
         async confirm(session, arrived) {
-          assert.deepEqual(await visible(session, arrived), links, 'Changed visible links');
+          const paths = await visible(session, arrived);
+          assert.deepEqual(paths.map(fingerprint).sort(), links, 'Changed visible links');
         },
         cancel: channel.cancel,
         arrive: channel.arrive,
         async deliver(route, key, request) {
           if (prior) assert(prior.has(key));
+          if (study && request.type === 'script') await study.beforeRead(key, request.path);
           const { data, headers } = await channel.read(key);
           const body = validate({ request, data, headers });
           bytes += body.length;
           assert(bytes <= 12 * 1024 ** 2);
           const pin = receipt(key, headers, body);
           if (prior) assert(prior.get(key) === pin);
+          if (study && request.type === 'document') await study.document(body);
+          else if (study && ['script', 'stylesheet'].includes(request.type)) study.source(key, body);
           await route.fulfill({ status: 200, headers, body });
           delivered.set(key, pin);
         },
       });
+      if (study) result.evidence.publicComparison = study.finish();
+      return result;
     });
     if (prior) assert.deepEqual([...delivered].sort(), expected.receipts);
     return evidence;
