@@ -24,7 +24,8 @@ export function checked(host, external, compare) {
   let expected, complete = false;
   const commitments = [];
   return {
-    predict(visible) {
+    async predict(visible, proof) {
+      if (proof !== undefined) await host.verifyReturn(visible, proof);
       host.predict(visible);
       expected = compare.predict(visible);
       return expected;
@@ -64,7 +65,7 @@ export function pinnedGrant(record, journey, zip, options) {
   const spend = oneVisit();
   return async (parser, port, signal) => {
     spend();
-    const host = publicHost(parser, localRead.bind(null, port), record.publicRecord, signal, record.task);
+    const host = publicHost(parser, localRead.bind(null, port), record.publicRecord, signal, record.task, record.clientReturn);
     let index = 0;
     const channel = checked(host, record.external, { predict: () => record.commitments[index++] });
     let refusal;

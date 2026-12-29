@@ -67,7 +67,7 @@ export async function runZip(cwd, review, session, options = {}) {
       } else if (observation || message === 'cancel') stop();
       else if (message === 'arrive') session.arrive();
       else if (Array.isArray(message?.links)) {
-        const response = session.predict(message.links);
+        const response = await session.predict(message.links, message.proof);
         options.alterKeys?.(response);
         child.send({ key: 'prediction', response }, error => { if (error) stop(); });
       } else if (typeof message === 'string' && /^[a-f0-9]{64}$/.test(message)) {
@@ -100,7 +100,7 @@ export async function prepareZip(t, journey) {
     process.env.A11YQUEST_CONTEXT_BUILD,
     'next-router-state-tree=', 'chromium.launchPersistentContext', 'data:image/', 'broker-requirements.mjs',
     'deployed-assets.mjs', 'segmentChunks', 'next/dist/', '.segment.rsc',
-    'public-host.mjs', 'public-host-lab.mjs', 'untrusted-visit.mjs'].filter(Boolean)) {
+    'public-host.mjs', 'public-host-lab.mjs', 'return-witness.mjs', 'untrusted-visit.mjs'].filter(Boolean)) {
     assert(!contents.includes(text));
   }
   const { PATH, HOME, TMPDIR } = process.env;
