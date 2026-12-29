@@ -55,9 +55,9 @@ export function modelContext(input, provider) {
 export function reportSummary(run) {
   const result = run.unassisted;
   assert(run.target === 'playwright' && run.format === 1 && Array.isArray(run.events) &&
-    ['completed', 'indeterminate'].includes(result?.outcome) && Array.isArray(result.confirmed),
+    [run.coverage?.level === 'limited' ? 'limited' : 'completed', 'indeterminate'].includes(result?.outcome) && Array.isArray(result.confirmed),
     'Use a Playwright guest result.');
-  const complete = result.outcome === 'completed';
+  const complete = result.outcome !== 'indeterminate';
   assert(complete || Array.isArray(result.unreached), 'Include the unreached steps.');
   const channels = {};
   for (const key of ['browserState', 'domFocus', 'commands', 'readerOutput', 'readerPosition']) {

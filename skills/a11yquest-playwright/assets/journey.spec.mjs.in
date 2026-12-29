@@ -117,6 +117,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
       playwright: info.config.version, locale: info.project.use.locale, viewport: page.viewportSize() },
     sources: { browserState: 'Screened Playwright ariaSnapshotJSON projection',
       domFocus: 'Screened document.activeElement', commands: 'Playwright' },
+/* article */    coverage: plan.coverage,
     events: [], commandCount: 0, blockedRequests: 0,
   };
   const confirmed = [];
@@ -204,6 +205,7 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     const origin = new URL(plan.start).origin;
 /* prepared */    await restrictRequests(page, origin, run);
 /* classic *//* public */    guard = await protectGuest(page, plan.start, run, restrictRequests);
+/* article */    guard = await watchArticle(page, guard, run);
 /* interactive */    guard = await protectInteractive(page, plan.start, run, undefined, plan.landing);
 /* dismiss */    guard.forDialog(plan.steps.at(-2).nativeFrom);
 /* xhr */    guard.background.forOutcome(plan.xhrDigest);
@@ -266,7 +268,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
 /* classic */        if (step.within) await expect(scope).toBeVisible();
 /* standard */        const target = byRole(scope, step.control);
 /* discovered */        stage = 'identity';
-/* classic *//* discovered */        const target = discoveredTarget(page, scope, step, byRole);
+/* ordinary *//* classic *//* discovered */        const target = discoveredTarget(page, scope, step, byRole);
+/* article */        const target = await interactiveTarget(page, step, byRole, observedContainers);
 /* interactive */        const target = await interactiveTarget(page, step, byRole, observedContainers);
 /* discovered */        if (await target.count() !== 1) throw new Error();
 /* standard */        if (await target.count() > 1) {
@@ -368,7 +371,8 @@ test('Reviewed journey', async ({ page, browser }, info) => {
     run.elapsedMs = elapsed();
     if (!complete && (timedOut || run.elapsedMs >= limits.timeoutMs)) stage = 'timeout';
     if (plan.repairOf) run.revalidation = complete ? 'completed' : 'incomplete';
-    run.unassisted = complete ? { outcome: 'completed', confirmed } : {
+/* ordinary */    run.unassisted = complete ? { outcome: 'completed', confirmed } : {
+/* article */    run.unassisted = complete ? { outcome: 'limited', confirmed } : {
       outcome: 'indeterminate', confirmed, stoppedAt: current?.path ?? 'setup', reason: stage,
       unreached: plan.steps.slice(confirmed.length + (current ? 1 : 0)).map(step => step.path),
     };

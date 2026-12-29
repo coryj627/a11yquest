@@ -424,8 +424,16 @@ export function blockedGuestAction(item, rules) {
 }
 
 // Only an operator supplies the isolated host and its separate cart opt-in.
-export function capability(route, environment, simulateCart, interactive) {
-  if (interactive) {
+export function capability(route, environment, simulateCart, interactive, article = false) {
+  if (article) {
+    const [index, target] = route.actions;
+    if (interactive || environment !== 'Public' || simulateCart || route.actions.length !== 2 ||
+        !route.actions.every(a => a.kind === 'link' && a.navigation?.area === 'page') ||
+        !findArticle.test(target.wording) || lower(index.name) === lower(target.name)) {
+      return { problem: 'article', problemLine: target?.line ?? 1 };
+    }
+  }
+  if (interactive || article) {
     let launched = false;
     for (const item of route.actions) {
       if (launched && item.kind !== 'dialogAction') return { problem: 'afterDialog', problemLine: item.line };
@@ -513,7 +521,7 @@ export function resolve(intent, observation, route, environment, previous, conte
   if (!matches.length) return { reason: 'missing' };
   const options = matches.map(({ ref, ...control }) => control);
   const decision = { scope, url, headings: headings.filter(h => h.level === 1), options };
-  if (context?.interactive) {
+  if (context?.interactive || context?.article) {
     if (scope.role !== 'page') return { reason: 'scope' };
     if (options.length !== 1) return { reason: 'indistinguishable' };
     const [item] = options;

@@ -12,6 +12,7 @@ import { pinEffect } from '../skills/a11yquest-playwright/scripts/outcomes.mjs';
 import { byRole, observe } from './observations.mjs';
 import { capability, menuRequest, openingMenu, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { confirmedStep, dispatch, filterEvidence, observeEffect, verifyTransition } from './interaction.mjs';
+import { restriction } from '../skills/a11yquest-playwright/scripts/restricted-article.mjs';
 import { actionText } from './guided.js';
 
 const expired = 'This decision is no longer available. Review the current step.';
@@ -25,18 +26,27 @@ export function exploration(root, { address, open, environment, simulateCart, in
 
   async function handle(action, data, disconnect, revision, interpretation) {
     if (action === 'explorepreview') {
-      if (Object.keys(data).length !== 2) throw new Problem(expired);
+      // The author may narrow a new public visit. An edit inherits its
+      // original policy. No brief, provider or fixture can switch it.
+      const selected = Object.hasOwn(data, 'restrictedArticle');
+      if (Object.keys(data).length !== (selected ? 3 : 2) ||
+          (selected && (data.restrictedArticle !== true || revision || interpretation || environment !== 'Public'))) {
+        throw new Problem(expired);
+      }
+      const article = selected || revision?.parent.plan.articlePolicy === 1;
+      if (article && interpretation) throw new Problem(expired);
       const url = address(data.url);
-      const interactive = enabled && (!revision || revision.parent.plan.guestPolicy === 2);
+      if (article && unsafeGuestAction(new URL(url).pathname)) throw new Problem('Choose a public starting page.', 'url');
+      const interactive = !article && enabled && (!revision || revision.parent.plan.guestPolicy === 2);
       if (revision?.parent.plan.guestPolicy === 2 && !interactive) throw new Problem('This revision needs interactive guest mode.');
-      const route = requirements(data.brief, interactive ? url : undefined, revision?.retainPanel);
-      if (!route.problem) Object.assign(route, capability(route, environment, simulateCart, interactive));
+      const route = requirements(data.brief, interactive || article ? url : undefined, revision?.retainPanel);
+      if (!route.problem) Object.assign(route, capability(route, environment, simulateCart, interactive, article));
       // A lost preview response must not strand the draft for five minutes.
       // Only a local, unused preview may be replaced without an explicit stop.
       if (session?.unused()) await session.stop('cancelled');
       if (session) throw new Problem('Stop this exploration before starting another.');
       onObservation();
-      session = start(url, route, revision, interpretation, interactive);
+      session = start(url, route, revision, interpretation, interactive, article);
       return session.view();
     }
     if (['explorestatus', 'explorestop'].includes(action) && last && data.id === last.id) return structuredClone(last);
@@ -44,7 +54,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     return session.handle(action, data, disconnect);
   }
 
-  function start(url, route, revision, interpretation, interactive) {
+  function start(url, route, revision, interpretation, interactive, article) {
     const edit = revision && { key: revision.parent.key, request: revision.request, digest: revision.digest };
     const id = randomUUID();
     const folder = join(root, 'exploration-' + id);
@@ -58,7 +68,8 @@ export function exploration(root, { address, open, environment, simulateCart, in
       styles = new Map([...stylesheetRules].filter(([address]) => origins.has(new URL(address).origin)));
     }
     const mode = interactive ? { interactive: true, fetchPolicy: 1, storagePolicy: 1, scriptPolicy: 2, stylePolicy: styles?.size ? 2 : 1 } : {};
-    if (interactive) {
+    if (article) Object.assign(mode, { articlePolicy: 1, coverage: restriction });
+    if (interactive || article) {
       if (route.actions.some(a => a.kind === 'choice' || a.kind === 'launcher' || a.navigation?.area === 'page' || a.sealedPanel)) options.choices = true;
       options.requested = route.actions.map(a => a.name).filter(Boolean);
       for (const action of route.actions) {
@@ -96,7 +107,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
     const counts = { requests: 0, blockedRequests: 0 };
     const steps = [], answers = [];
     const filterCounts = {};
-    const context = { steps, simulateCart, interactive };
+    const context = { steps, simulateCart, interactive, article };
     const until = Date.now() + limits.sessionMs;
     let pending, busy, browser, evidence, parent, cause, alternatives, browserMs = 0, commands = 0;
     const timer = setTimeout(() => stop('expired'), limits.sessionMs);
@@ -215,7 +226,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
       const repeat = route.actions.slice(0, cursor).some(a =>
         a.wording.toLowerCase() === intent.wording.toLowerCase() && (a.kind === intent.kind || a.line !== intent.line));
       if (!answer && (choices.length > 1 || repeat)) {
-        if (interactive) return finish('indistinguishable');
+        if (interactive || article) return finish('indistinguishable');
         const question = repeat && choices.length === 1 ? 'Repeat this action?' : 'Which control did you mean?';
         // Keep the question's evidence separate from the rest of the visit.
         // Never carry a field value or a destination over from a prior step.
@@ -292,7 +303,7 @@ export function exploration(root, { address, open, environment, simulateCart, in
           mkdirSync(folder, { mode: 0o700 });
           record('started', { permission, ...mode, menuData, environment, url, route, limits, until, edit, interpretation });
           commands++;
-          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy, menuData, route.actions.at(-2)?.nativeFrom, mode.evaluationPolicy);
+          browser = await open(url, counts, signal, interactive, landing, styles, mode.xhrPolicy, menuData, route.actions.at(-2)?.nativeFrom, mode.evaluationPolicy, article);
           evidence = await observe(browser.page, options);
           browser.guard.confirm();
           context.initial = evidence.browserState.value;

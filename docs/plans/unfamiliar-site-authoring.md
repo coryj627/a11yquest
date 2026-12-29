@@ -141,6 +141,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#363](https://github.com/coryj627/a11yquest/issues/363) | [Verify multiple blocked scripts and stylesheets across pages](specs/external-refusals.md) with separate evidence for each refusal and fresh ZIP replay. | [#361](specs/declared-coverage.md) |
 | [#365](https://github.com/coryj627/a11yquest/issues/365) | [Assess the original article route against the experimental guest](specs/document-compatibility.md) using public documents and isolated parsing. | [#363](specs/external-refusals.md) |
 | [#367](https://github.com/coryj627/a11yquest/issues/367) | [Evaluate the article route in restricted mode](specs/restricted-article.md) with explicit limited coverage and independent verification of both destinations in a fresh ZIP. | [#365](specs/document-compatibility.md) |
+| [#369](https://github.com/coryj627/a11yquest/issues/369) | [Offer restricted article navigation and revisions](specs/restricted-article-authoring.md) with visible limits and independent ZIP checks. | [#367](specs/restricted-article.md) |
 | [#120](https://github.com/coryj627/a11yquest/issues/120) | [Accept a domain at local review](specs/guest-permissions.md#entering-a-domain) and show the exact HTTPS address before a guest visit. | #56 findings |
 | [#121](https://github.com/coryj627/a11yquest/issues/121) | [Show unsupported interactions in order](specs/guided-discovery.md#reviewing-an-unavailable-interaction) and prevent substitution of a link for an explicit method. | #56 findings |
 | [#123](https://github.com/coryj627/a11yquest/issues/123) | Use [one authorization per interactive guest journey](specs/guest-permissions.md#interactive-guest-journeys). Verify navigation, named sections and filter state again during replay. [Reassess the original separately](specs/independent-authoring.md#follow-up-after-the-directed-exercises). | #56 findings, #121 |
@@ -412,6 +413,8 @@ The [multiple-refusal comparison](specs/external-refusals.md) verified up to eig
 The [read-only assessment](specs/document-compatibility.md) found both requested links and matching headings in three public documents. The experiment rejects the language attribute on the first page before it can verify a blocked file. The file declarations also exceed its limits. A separate local preview in restricted mode lost the article title. The original guest interruption and both author checks remain open.
 
 The [restricted article experiment](specs/restricted-article.md) verified both links, clicks, addresses and headings in one public exploration and one fresh ZIP replay. Both results have limited coverage. The experiment ran in a disposable copy. The earlier interactive stop and the two independent author sessions remain open.
+
+The [authoring app](web-authoring.md#follow-two-links-to-an-article) now offers [restricted article navigation](specs/restricted-article-authoring.md) as an explicit choice. Simulated original and revised journeys retained limited coverage through separate ZIP replays. The operator’s automated checks leave the author sessions open. A repeat of the earlier task can measure recovery. It cannot establish independent transfer to a new site.
 
 ## When to close the milestone
 

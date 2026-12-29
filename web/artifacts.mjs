@@ -5,9 +5,10 @@ import { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { archive } from '../references/ilts-04/export/archive.js';
 import { reportSummary } from '../skills/a11yquest-interview/scripts/share.mjs';
+import { articleTemplate, restriction } from '../skills/a11yquest-playwright/scripts/restricted-article.mjs';
 import { render } from '../skills/a11yquest-playwright/scripts/generate.mjs';
 import { Problem } from './author.mjs';
 import { actionText } from './guided.js';
@@ -25,13 +26,19 @@ const cart = plan => plan.discovered === 1 && plan.steps.at(-1)?.check === 'cart
 export function payload({ plan, reader, reviewed }) {
   const pkg = JSON.parse(readFileSync(new URL('package.json', pilot)));
   delete pkg.scripts;
+  let launcher = articleTemplate(source('replay.mjs').toString(), plan)
+    .replace(/^\/\* simulation \*\/([^\n]*\n)/m, cart(plan) ? '$1' : '');
+  if (plan.articlePolicy === 1) {
+    launcher = launcher.replace('/* RESTRICTION */', () => JSON.stringify(restriction))
+      .replace("result.unassisted.outcome === 'completed'", "result.unassisted.outcome === 'limited'");
+  }
   const files = {
     'package.json': json(pkg),
     'journey.spec.mjs': render(plan),
     'definition.json': json(reviewed.draft.definition),
-    // Preserve the existing launcher bytes and fingerprints on all other journeys.
-    'replay.mjs': source('replay.mjs').toString().replace(/^\/\* simulation \*\/([^\n]*\n)/m, cart(plan) ? '$1' : ''),
+    'replay.mjs': launcher,
   };
+  if (plan.articlePolicy === 1) files['coverage.json'] = json({ reviewKey: plan.reviewKey, coverage: plan.coverage });
   if (reader) {
     files['reader.mjs'] = source('reader.mjs');
     files['network.mjs'] = source('../skills/a11yquest-playwright/scripts/network.mjs');
@@ -78,16 +85,18 @@ export async function run(revision, target, dir, bindings, simulateCart) {
   assert.equal(result.reviewKey, revision.reviewed.review.key);
   return { ...reportSummary(result), target, elapsedMs: result.elapsedMs, commands: result.commandCount,
     ...(result.boundary === 'scriptChanged' && result.scriptRule && { scriptRule: result.scriptRule }),
+    ...(result.coverage && { coverage: result.coverage }),
     reason: result.unassisted.reason };
 }
 
 // A saved summary is private input. Bound counts and reconstruct channel
 // states from the fixed vocabulary before allowing them into a guest ZIP.
-function guestProgress(attempt, length) {
+function guestProgress(attempt, length, coverage) {
   const { target, outcome, confirmed, unreached, channels } = attempt;
-  if (target !== 'browser' || !['completed', 'indeterminate'].includes(outcome) ||
+  const success = coverage ? 'limited' : 'completed';
+  if (target !== 'browser' || ![success, 'indeterminate'].includes(outcome) ||
       ![confirmed, unreached].every(n => Number.isSafeInteger(n) && n >= 0) || confirmed + unreached > length ||
-      (outcome === 'completed' ? confirmed !== length : confirmed === length)) {
+      (outcome === success ? confirmed !== length : confirmed === length)) {
     return { target: 'browser', outcome: 'unknown' };
   }
   const safe = {};
@@ -96,7 +105,10 @@ function guestProgress(attempt, length) {
     safe[name] = Array.isArray(states) && states.length && states.every(s =>
       ['withheld', 'missing', 'notApplicable'].includes(s)) ? [...new Set(states)] : ['missing'];
   }
-  return { target, outcome, confirmed, unreached, channels: safe };
+  if ((outcome === 'limited' || attempt.coverage !== undefined) && !isDeepStrictEqual(attempt.coverage, coverage)) {
+    return { target: 'browser', outcome: 'unknown' };
+  }
+  return { target, outcome, confirmed, unreached, channels: safe, ...(attempt.coverage && { coverage }) };
 }
 
 export async function bundle(revision, attempts, exportLabel) {
@@ -105,11 +117,11 @@ export async function bundle(revision, attempts, exportLabel) {
   // distinguishes separate journeys on one site and stays stable across edits.
   const label = typeof exportLabel === 'string' && exportLabel.length <= 40 && /^[a-z]+(?:-[a-z]+)*$/.test(exportLabel)
     ? exportLabel : 'journey';
-  const filename = label + '-revision-' + plan.journey.revision + '-' + digest(plan.journey.id).slice(0, 10) + '.zip';
+  const filename = (plan.coverage ? 'limited-' : '') + label + '-revision-' + plan.journey.revision + '-' + digest(plan.journey.id).slice(0, 10) + '.zip';
   const files = payload(revision);
   files['package-lock.json'] = readFileSync(new URL('package-lock.json', pilot));
   files.LICENSE = source('../LICENSE');
-  files['progress.json'] = json(plan.discovered ? attempts.map(a => guestProgress(a, plan.steps.length)) :
+  files['progress.json'] = json(plan.discovered ? attempts.map(a => guestProgress(a, plan.steps.length, plan.coverage)) :
     attempts.map(({ target, outcome, confirmed, unreached, channels }) => ({ target, outcome, confirmed, unreached, channels })));
   const manual = plan.steps.map((s, i) => (i + 1) + '. ' +
     (plan.discovered ? actionText(s) + '.' : s.instruction) + ' ' + s.outcome).join('\n');
@@ -126,6 +138,8 @@ export async function bundle(revision, attempts, exportLabel) {
       }
     }
     files['README.txt'] = [
+      plan.articlePolicy === 1 && 'Limited coverage. ' + restriction.notice,
+      plan.articlePolicy === 1 && 'See coverage.json. Replay checks each link, click, address and main heading again.',
       'Review the source and authorize the visit before replay. Use a fresh folder for each person.',
       'Start at ' + plan.start + ' in ' + plan.environment + '. ' + plan.conditions.join('. '),
       plan.guestPolicy === 2 && 'The first page must open at ' + plan.landing +

@@ -136,6 +136,7 @@ export function requirement(intent) {
 }
 
 export const explanation = {
+  article: 'Restricted article mode needs two link names. For example, “Go to Guides, find Alpine Trails and open the article.” For another task, edit your brief and clear the restricted mode option.',
   ambiguousOutcome: 'Which result should appear? Name one result in your stopping point and review the change.',
   arrival: 'Which link should the journey end on? Name the link, then say what to avoid there. For example, “Open News. Do not interact with that page.” Keep any other restrictions you need.',
   cancelled: 'You stopped exploring. No further actions will run.',

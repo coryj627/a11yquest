@@ -1918,3 +1918,61 @@ test('keyboard and Virtual review a section edit with the same request block and
   await heading('Revision 2 saved');
   assert.deepEqual(net.requests, ['/', '/']);
 });
+
+test('keyboard and Virtual hear limited coverage before each restricted article decision and revision', async t => {
+  const { net, page, key, button, input, brief, press, heading } = await guestEditor(t, 2, {});
+  const read = await reader(page, 230);
+  Object.assign(net, {
+    body: '<h1>Home</h1><a href="/article">Guides</a>',
+    article: '<h1>Guides</h1><a href="/alpine">Alpine Trails</a><a href="/forest">Forest Trails</a>',
+    scripts: { '/alpine': { body: '<h1>Alpine Trails</h1>' }, '/forest': { body: '<h1>Forest Trails</h1>' } },
+  });
+  const option = page.getByRole('checkbox', { name: 'Use restricted mode for an article' });
+  const wording = 'Go to Guides, find Alpine Trails and open the article.';
+  await expect(option).toBeHidden();
+  await input.fill(start);
+  await brief.fill(wording);
+  await expect(option).not.toBeChecked();
+  await key('Tab');
+  await expect(page.getByLabel('Journey name (optional)')).toBeFocused();
+  await key('Tab');
+  await expect(option).toBeFocused();
+  await key('Space');
+  await expect(button('Review AI interpretation')).toBeHidden();
+  await press('Review new site');
+  await heading('Allow the starting visit?');
+  await press('Return without visiting');
+  await expect(option).toBeChecked();
+  await expect(brief).toHaveValue(wording);
+  await input.fill('');
+  await input.fill(start);
+  await expect(option).toBeChecked();
+  assert.deepEqual(net.lookups, []);
+  await press('Review new site');
+  for (const version of [1, 2]) {
+    if (version === 2) {
+      await heading('Revise your journey');
+      await expect(button('Review AI interpretation')).toBeHidden();
+      assert.match(await read('Review change'), /Limited coverage[\s\S]*first link and restricted mode stay the same/);
+      await page.locator('#change').fill('Open Forest Trails instead.');
+      await press('Review change');
+    }
+    for (const [title, action, count] of [
+      ['Allow the starting visit?', 'Allow starting visit', 0],
+      ['Allow action 1?', 'Allow this action', 1],
+      ['Allow action 2?', 'Allow this action', 2],
+      ['Review your new plan', 'Approve and save plan', 3],
+      ['Revision ' + version + ' saved', 'Review Playwright run', 3],
+      ['Allow one Playwright run?', 'Back to saved journey', 3],
+      ['Revision ' + version + ' saved', version === 1 ? 'Revise journey' : 'Review export', 3],
+      ...(version === 2 ? [['Review your export', 'Download journey ZIP', 3]] : []),
+    ]) {
+      await heading(title);
+      const spoken = await read(action);
+      assert.match(spoken, /Limited coverage[\s\S]*blocks page scripts and linked stylesheets[\s\S]*effect on each step is unknown[\s\S]*screen reader access were not tested/);
+      assert(spoken.indexOf(action) > spoken.indexOf('access were not tested'));
+      assert.deepEqual(net.requests, ['/', '/article', '/alpine', '/', '/article', '/forest'].slice(0, 3 * (version - 1) + count));
+      if (action !== 'Download journey ZIP') await press(action);
+    }
+  }
+});
