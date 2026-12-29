@@ -6,6 +6,7 @@ import { boundary, fingerprint, isolated } from './application-runtime.mjs';
 import { localRead, oneVisit } from './on-demand-broker.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { bytes, documents, resource } from './multipage-assets.mjs';
+import { articleGuard, coveragePage, inventory, warning } from './article-dependencies.mjs';
 import { offline } from './public-host-lab.mjs';
 import { reviewedZip, runZip } from './on-demand-lab.mjs';
 import { chapterLink, observer, visit } from './multipage-guest.mjs';
@@ -17,7 +18,7 @@ const approved = new WeakMap();
 
 // Parse in a separate disconnected, script-disabled context. Use Chromium's
 // CSS parser for font faces rather than treating arbitrary text as URLs.
-async function declarations(parser, file, body) {
+async function declarations(parser, file, body, limited, response) {
   if (!['document', 'stylesheet'].includes(file.type)) return [];
   const content = new TextDecoder('utf-8', { fatal: true }).decode(body);
   const entries = await parser.evaluate(({ content, type }) => {
@@ -49,10 +50,17 @@ async function declarations(parser, file, body) {
     }
     return entries;
   }, { content, type: file.type });
-  return entries.map(([value, type]) => {
+  if (limited && file.type === 'document') {
+    response.dependencies = inventory(entries, source);
+  }
+  return entries.flatMap(([value, type]) => {
+    if (limited && ['script', 'stylesheet'].includes(type)) {
+      if (value.startsWith('https://')) return []; // Validated by inventory. No broker permission.
+      return resource(value, type, true);
+    }
     const parent = type === 'font' && value.startsWith('../') && file.path.lastIndexOf('/') > 0;
     const path = parent ? value.slice(3) : value.replace(/^\//, '');
-    assert(/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*(\.min)?\.[a-z0-9]+$/.test(path));
+    assert(/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*(\.min)?\.[a-z0-9]+$/.test(path), 'Invalid declaration');
     const url = new URL(value, source + file.path);
     assert.equal(url.origin, source);
     return resource(url.pathname, type);
@@ -66,10 +74,11 @@ async function corroborate(document, entries, name, area) {
   for (const [file, response, pin] of entries) {
     const body = bytes(file, response);
     assert.equal(receipt(file.id, response.headers, body), pin);
-    files.set(source + file.path, { ...file, body });
+    files.set(source + file.path, { ...file, body, dependencies: response.dependencies });
   }
   return isolated(chromium, false, async (context, page) => {
-    const guard = boundary(context, page, files);
+    const blocks = files.get(source + document.path).dependencies && articleGuard(source, files);
+    const guard = boundary(context, page, files, undefined, undefined, blocks);
     const witness = await observer(await guard.install());
     const url = source + document.path;
     guard.arm(url);
@@ -84,7 +93,7 @@ async function corroborate(document, entries, name, area) {
 function broker(parser, port, plan, prior) {
   const docs = documents(plan);
   const pins = new Map(prior?.receipts);
-  const destinations = [];
+  const destinations = [], coverage = [];
   const cached = new Map(), receipts = new Map(), stages = [];
   const pending = new Set(), allowed = new Map(), required = new Set(), used = new Set();
   const controller = new AbortController();
@@ -121,7 +130,12 @@ function broker(parser, port, plan, prior) {
         if (cached.has(key)) reserve(body.length);
         const pin = receipt(key, response.headers, body);
         if (prior) assert.equal(pin, pins.get(key), 'Response changed');
-        for (const entry of await declarations(parser, file, body)) allow(entry);
+        for (const entry of await declarations(parser, file, body, plan.limited, response)) allow(entry);
+        if (response.dependencies) {
+          const blocked = coveragePage(response.dependencies, pin);
+          if (prior) assert.deepEqual(blocked, prior.coverage.pages[stages.length]);
+          coverage.push(blocked);
+        }
         signal.throwIfAborted();
         cached.set(key, response);
         receipts.set(key, pin);
@@ -142,7 +156,7 @@ function broker(parser, port, plan, prior) {
         const keys = [...used].sort();
         assert.deepEqual(stage, keys);
         if (prior) assert.deepEqual(keys, prior.stages[index]);
-        const digest = fingerprint([...receipts].sort());
+        const digest = fingerprint(plan.limited ? [[...receipts].sort(), coverage[index]] : [...receipts].sort());
         if (plan.names?.[index]) {
           const entries = keys.map(key => [allowed.get(key), cached.get(key), receipts.get(key)]);
           const link = await corroborate(docs[index], entries, plan.names[index], plan.areas?.[index]);
@@ -174,7 +188,9 @@ function broker(parser, port, plan, prior) {
       if (plan.names) assert.equal(destinations.length, 2);
       const record = [...receipts].sort();
       if (prior) assert.deepEqual(record, prior.receipts);
-      return { receipts: record, stages, ...(plan.names && { destinations }) };
+      if (plan.limited) assert.equal(coverage.length, stages.length);
+      return { receipts: record, stages, ...(plan.names && { destinations }),
+        ...(plan.limited && { coverage: { level: 'limited', notice: warning, pages: coverage } }) };
     },
   };
 }
@@ -193,14 +209,16 @@ function requested(brief, start, discovery = false) {
 
 // The grant knows only the approved starting address and the two link
 // names with any requested areas. A revision retains the first verified link.
-export function discover(start, brief, input, original) {
+export function discover(start, brief, input, original, { limited = false } = {}) {
+  assert.equal(typeof limited, 'boolean');
   const path = new URL(start).pathname;
   assert.equal(start, source + path);
-  const plan = { start: path, ...requested(brief, start, true), input };
+  const plan = { start: path, ...requested(brief, start, true), input, ...(limited && { limited }) };
   documents(plan);
   if (original) {
     assert.equal(approved.get(original), fingerprint(original));
     assert.equal(original.plan.start, path);
+    assert.equal(original.plan.limited, plan.limited, 'Changed coverage');
     assert.equal(original.plan.input, input);
     assert.equal(original.plan.names[0], plan.names[0]);
     assert.deepEqual(original.plan.areas, plan.areas, 'Changed area instructions');

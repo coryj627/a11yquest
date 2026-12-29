@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { start } from '../playwright/document-transport.mjs';
 import { bindCoverage, discloseCoverage } from './limited-coverage.mjs';
 import { concurrent, trialGuest } from './guest-trial.mjs';
-import { externalRefusals } from './external-refusals.mjs';
-import { activeDocument, firstParty, observeAssets } from './active-coverage.mjs';
+import { externalRefusals, observeAssets, observeDocument } from './external-refusals.mjs';
+import { activeDocument, firstParty } from './active-coverage.mjs';
 
 // Embedded in the existing offline, scriptless Chromium parse. Only the
 // active trial supplies an inventory for the script and stylesheet nodes.
@@ -33,66 +33,6 @@ export function simpleDocument(html, inventory) {
   return inventory ? inventory(parsed) : source;
 }
 
-// Allow only trusted errors on the exact refused elements. The host
-// independently checks the original declarations and the network failures.
-function observeDocument(key, inventory, multiple) {
-  const say = inventory ? (...parts) => globalThis[key](key + ' ' + parts.join(' ')) : console.warn.bind(console, key);
-  const stop = () => say('stop');
-  let refused;
-  const loaded = new Map();
-  let atReady;
-  addEventListener('error', event => {
-    const el = event.target;
-    if (multiple && (el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) {
-      const js = el instanceof HTMLScriptElement;
-      const url = js ? el.src : el.href;
-      if (!event.isTrusted || !el.isConnected || el.parentElement !== document.head || loaded.has(el) ||
-          url !== el.getAttribute(js ? 'src' : 'href') || (atReady && atReady.get(el) !== url)) return stop();
-      loaded.set(el, url);
-      return say('error', js ? 'script' : 'stylesheet', url);
-    }
-    if (!(el instanceof HTMLScriptElement)) return;
-    if (!event.isTrusted || refused || document.scripts.length !== 1 ||
-        el !== document.scripts[0] || !el.isConnected || el.src !== el.getAttribute('src')) return stop();
-    refused = el;
-    say('error', 'script', el.src);
-  }, true);
-  // Matching URLs alone would also accept a clone substituted after load.
-  if (inventory) document.addEventListener('load', event => {
-    const el = event.target;
-    if (!(el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) return;
-    if (!event.isTrusted || !el.isConnected || el.parentElement !== document.head || loaded.has(el)) return stop();
-    const url = el.src || el.href;
-    if (atReady && atReady.get(el) !== url) return stop();
-    loaded.set(el, url);
-    say('load', el instanceof HTMLScriptElement ? 'script' : 'stylesheet', url);
-  }, true);
-  addEventListener('DOMContentLoaded', event => {
-    if (!event.isTrusted || event.target !== document) return stop();
-    let current;
-    try { current = inventory?.(document, multiple); }
-    catch { return stop(); }
-    if (!multiple && (document.scripts.length !== Number(!!refused) + (current?.script.length ?? 0) ||
-        (refused && refused !== document.scripts[0]))) return stop();
-    if (current) {
-      // A stylesheet can report its load after DOMContentLoaded. Pin the
-      // exact elements now and require every load at the normal guard cutoff.
-      atReady = new Map();
-      for (const el of document.querySelectorAll('script,link')) atReady.set(el, el.src || el.href);
-      for (const [el, url] of loaded) if (atReady.get(el) !== url) return stop();
-      say('ready', JSON.stringify(current));
-    }
-    new MutationObserver(stop).observe(document, {
-      subtree: true, childList: true, attributes: true, characterData: true,
-    });
-  }, { once: true });
-  addEventListener('click', event => {
-    const link = event.target.closest('a');
-    if (!event.isTrusted || !link || event.defaultPrevented) return stop();
-    say('click', link.href);
-  }, true);
-}
-
 async function refusalTrial(page, native, counts, outside, signal, active, multiple) {
   const { default: dns } = await import('node:dns/promises');
   const { default: https } = await import('node:https');
@@ -111,7 +51,7 @@ async function refusalTrial(page, native, counts, outside, signal, active, multi
   const refusals = externalRefusals(native, probe, stop, testOnly, multiple);
   const assets = active && firstParty(native, counts, stop, testOnly);
   await session.send('Page.enable');
-  if (active) await observeAssets({ session, current: () => doc }, observeDocument, nonce, report, stop, multiple);
+  if (active) await observeAssets({ session, current: () => doc }, observeDocument, nonce, report, stop, multiple, activeDocument);
   else await page.addInitScript(observeDocument, nonce);
   await testOnly.prepare?.(page);
   session.on('Network.requestWillBeSent', event => {
