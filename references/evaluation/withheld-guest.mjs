@@ -1,4 +1,4 @@
-// Shared disposable guest for #353, #355 and #357.
+// Shared disposable guest for #353, #355, #357 and #359.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -44,19 +44,32 @@ function observeDocument(key, inventory) {
     refused = el;
     say('error', el.src);
   }, true);
+  // Matching URLs alone would also accept a clone substituted after load.
+  const loaded = new Map();
+  let atReady;
   if (inventory) document.addEventListener('load', event => {
     const el = event.target;
     if (!(el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) return;
-    if (!event.isTrusted || !el.isConnected) return stop();
-    say('load', el.src || el.href);
+    if (!event.isTrusted || !el.isConnected || el.parentElement !== document.head || loaded.has(el)) return stop();
+    const url = el.src || el.href;
+    if (atReady && atReady.get(el) !== url) return stop();
+    loaded.set(el, url);
+    say('load', el instanceof HTMLScriptElement ? 'script' : 'stylesheet', url);
   }, true);
   addEventListener('DOMContentLoaded', event => {
     if (!event.isTrusted || event.target !== document) return stop();
-    if (document.scripts.length !== Number(!!refused) + Number(!!inventory) ||
+    let current;
+    try { current = inventory?.(document); }
+    catch { return stop(); }
+    if (document.scripts.length !== Number(!!refused) + (current?.script.length ?? 0) ||
         (refused && refused !== document.scripts[0])) return stop();
-    if (inventory) {
-      try { say('ready', JSON.stringify(inventory(document))); }
-      catch { return stop(); }
+    if (current) {
+      // A stylesheet can report its load after DOMContentLoaded. Pin the
+      // exact elements now and require every load at the normal guard cutoff.
+      atReady = new Map();
+      for (const el of document.querySelectorAll('script[defer],link')) atReady.set(el, el.src || el.href);
+      for (const [el, url] of loaded) if (atReady.get(el) !== url) return stop();
+      say('ready', JSON.stringify(current));
     }
     new MutationObserver(stop).observe(document, {
       subtree: true, childList: true, attributes: true, characterData: true,
@@ -197,8 +210,13 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
 
 // The guard and generator edits apply before author review in a disposable
 // checkout. No exported script or permission is edited after approval.
-export function configure(insert, edit, active = false) {
+export function configure(insert, edit, perKind = 0) {
+  assert([0, 1, 2, 3].includes(perKind));
+  const active = perKind > 0;
   concurrent(insert);
+  if (perKind > 1) insert('interactive',
+    '        session.emit("trial-delivery", event.resourceType, event.request.url);',
+    '        session.emit("trial-delivery", event.resourceType, event.request.url, hash("sha256", body));', '');
   insert('interactive', "    ({ resourceType, requestStage: 'Response' })) });",
     "    ({ resourceType, requestStage: 'Response', urlPattern: '" + start + "*' })) });", '');
   // Reuse the scriptless parser and its cancellation in both copies,
@@ -233,13 +251,13 @@ export function configure(insert, edit, active = false) {
   insert('interactive', '      ids.confirm();', '      lab.confirm();');
   insert('interactive', '    arm(address) {', '    arm(address) {\n      lab.arm(address);', '');
   insert('interactive', '    async begin() {', '    lab,');
-  bindCoverage(insert, edit, active);
-  discloseCoverage(edit, active);
+  bindCoverage(insert, edit, perKind);
+  discloseCoverage(edit, perKind);
 }
 
 // Embed in the disposable browser suite so only this copy can arm the
 // simulated guest. Reuse the ordinary narrow viewport and keyboard checks.
-async function reviewWithVirtual(t, site, request) {
+async function reviewWithVirtual(t, site, request, perKind) {
   const { net, page, input, brief, press, heading } = await guestEditor(t, 1, {});
   const read = await reader(page, 230);
   Object.assign(net, site);
@@ -259,25 +277,25 @@ async function reviewWithVirtual(t, site, request) {
     await heading(title);
     const text = await read(action);
     assert.match(text, /Limited coverage[\s\S]*blocked one script[\s\S]*effect on any step is unknown[\s\S]*screen reader access were not tested/);
-    if (site.styles) assert.match(text, /one script and one stylesheet from the site on each page/);
+    if (perKind === 1) assert.match(text, /one script and one stylesheet from the site on each page/);
+    if (perKind > 1) assert(text.includes(perKind + ' scripts and ' + perKind + ' stylesheets from the site on each page'));
     assert(text.indexOf(action) > text.indexOf('access were not tested'));
     if (action !== 'Download journey ZIP') await press(action);
   }
   const paths = ['/', '/article', '/alpine'];
-  if (site.styles) {
-    assert.equal(net.requests.length, 9);
-    assert.deepEqual(net.requests.filter((_, i) => i % 3 === 0), paths);
-  } else assert.deepEqual(net.requests, paths);
+  const width = 1 + 2 * perKind;
+  assert.equal(net.requests.length, paths.length * width);
+  assert.deepEqual(net.requests.filter((_, i) => i % width === 0), paths);
 }
 
-export async function reviewCoverage(t, site, brief, active = false) {
+export async function reviewCoverage(t, site, brief, perKind = 0) {
   const { dir } = await trialGuest(t, (insert, edit) => {
-    configure(insert, edit, active);
+    configure(insert, edit, perKind);
     edit('web/browser.test.mjs', "'../references/playwright/document-transport.mjs'",
       JSON.stringify(new URL('../playwright/document-transport.mjs', import.meta.url).href), '');
     edit('web/browser.test.mjs', 'async function reader(page, limit = 110) {', [
       reviewWithVirtual,
-      "test('limited coverage', t => reviewWithVirtual(t, " + JSON.stringify(site) + ', ' + JSON.stringify(brief) + '));',
+      "test('limited coverage', t => reviewWithVirtual(t, " + JSON.stringify(site) + ', ' + JSON.stringify(brief) + ', ' + perKind + '));',
     ].join('\n'));
   });
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;

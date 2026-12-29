@@ -1,16 +1,21 @@
-// #355 and #357. Fixed experiments in the disposable #353 guest. No operator
+// #355, #357 and #359. Fixed experiments in the disposable #353 guest. No operator
 // switch, live transport or fallback from ordinary exploration.
-export function limitedCoverage(active = false) {
+function fileScope(perKind) {
+  const files = perKind === 1 ? 'one script and one stylesheet' : perKind + ' scripts and ' + perKind + ' stylesheets';
+  return files + ' from the site on each page. ';
+}
+
+export function limitedCoverage(perKind = 0) {
   return {
     version: 1, level: 'limited',
-    ...(active && { firstPartyPerPage: { scripts: 1, stylesheets: 1 } }),
+    ...(perKind && { firstPartyPerPage: { scripts: perKind, stylesheets: perKind } }),
     blocked: [{ resource: 'script', origin: 'external', stage: 'startingPage',
       decision: 'withheldBeforeLookup', count: 1 }],
     possiblyAffected: 'allSteps', possibleEffects: ['linkDestination', 'keyboardActivation'],
     actualImpact: 'unknown', keyboard: 'unmeasured', screenReader: 'unmeasured',
     notice: 'On the first page, the browser blocked one script from another site. It sent no request for that script. ' +
       'This could change where links go or how Enter works. The effect on any step is unknown. ' +
-      (active ? 'The browser also checks one script and one stylesheet from the site on each page. ' : '') +
+      (perKind ? 'The browser also checks ' + fileScope(perKind) : '') +
       'Keyboard and screen reader access were not tested.',
   };
 }
@@ -22,11 +27,11 @@ function verifyCoverage(record, steps) {
   assert.deepEqual(record.refusal, { pages: steps + 1, denied: 1, failed: 1,
     network: 1, errors: 1, clicks: steps, anchors: steps });
   const pages = steps + 1;
-  const active = Boolean(record.coverage.firstPartyPerPage);
-  if (active) assert.deepEqual(record.firstParty, {
-    documents: pages, parsed: pages, scriptLoads: pages, styleLoads: pages,
+  const { scripts = 0, stylesheets = 0 } = record.coverage.firstPartyPerPage ?? {};
+  if (scripts) assert.deepEqual(record.firstParty, {
+    documents: pages, parsed: scripts * pages, scriptLoads: scripts * pages, styleLoads: stylesheets * pages,
   });
-  assert.equal(record.requests, active ? 3 * pages : pages);
+  assert.equal(record.requests, (1 + scripts + stylesheets) * pages);
   assert.equal(record.idPauses, record.requests);
   assert.equal(record.idResponses, record.requests);
   assert.equal(record.blockedRequests, 0);
@@ -37,16 +42,23 @@ function verifyCoverage(record, steps) {
 }
 
 function verifyAssets(record, pages) {
-  if (!limitedCoverage().firstPartyPerPage) return assert.equal(record.assetDigests, undefined);
+  const files = limitedCoverage().firstPartyPerPage;
+  if (!files) return assert.equal(record.assetDigests, undefined);
   assert(Array.isArray(record.assetDigests) && record.assetDigests.length === pages);
   for (const pin of record.assetDigests) {
     assert.deepEqual(Object.keys(pin).sort(), ['document', 'script', 'stylesheet']);
-    for (const value of Object.values(pin)) assert.match(value, /^[a-f0-9]{64}$/);
+    assert.match(pin.document, /^[a-f0-9]{64}$/);
+    for (const kind of ['script', 'stylesheet']) {
+      const entries = pin[kind];
+      assert(Array.isArray(entries) && entries.length === files[kind + 's']);
+      assert.equal(new Set(entries).size, entries.length);
+      for (const value of entries) assert.match(value, /^[a-f0-9]{64}$/);
+    }
   }
 }
 
-export function bindCoverage(insert, edit, active = false) {
-  const record = JSON.stringify(limitedCoverage(active));
+export function bindCoverage(insert, edit, perKind) {
+  const record = JSON.stringify(limitedCoverage(perKind));
   const model = 'function limitedCoverage() { return ' + record + '; }';
   insert('interactive', 'export async function protectInteractive', model);
   const verify = [model, verifyCoverage, verifyAssets].join('\n');
@@ -82,7 +94,7 @@ export function bindCoverage(insert, edit, active = false) {
   edit(runner, '/* fetch */      await guard.background.ready(plan.fetchDigests);',
     '/* fetch */      await guard.background.ready([]);', '');
   edit(runner, '/* interactive */      expectedURL = await guard.begin();', '      guard.lab.expect(plan.refusalDigest);');
-  if (active) edit(runner, '      guard.lab.expect(plan.refusalDigest);', '      guard.lab.assets.expect(plan.assetDigests);');
+  if (perKind) edit(runner, '      guard.lab.expect(plan.refusalDigest);', '      guard.lab.assets.expect(plan.assetDigests);');
   edit(runner, "    run.unassisted = complete ? { outcome: 'completed', confirmed } : {",
     "    run.unassisted = complete ? { outcome: 'limited', confirmed } : {", '');
   const artifacts = 'web/artifacts.mjs';
@@ -134,9 +146,9 @@ export function bindCoverage(insert, edit, active = false) {
 
 // Include the limitation before the existing decisions, without adding
 // another confirmation. Every revision in this copy uses the same trial.
-export function discloseCoverage(edit, active) {
+export function discloseCoverage(edit, perKind) {
   const page = 'web/app.js';
-  const scope = active ? 'It will check one script and one stylesheet from the site on each page. ' : '';
+  const scope = perKind ? 'It will check ' + fileScope(perKind) : '';
   edit(page, "    if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change, 'briefCopy'),",
     "    if (!state.problem) work.append(el('p', 'Limited coverage exercise. The browser must block one script on the first page. " + scope + "Clicks and destinations may differ from the full site.'));");
   edit(page, 'function resourceNotice(data) {', [
