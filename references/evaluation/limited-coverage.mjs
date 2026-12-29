@@ -1,37 +1,51 @@
-// #355, #357 and #359. Fixed experiments in the disposable #353 guest. No operator
+// #355, #357, #359 and #361. Fixed experiments in the disposable #353 guest. No operator
 // switch, live transport or fallback from ordinary exploration.
 function fileScope(perKind) {
+  if (perKind === 'declared') return 'up to three scripts and three stylesheets from the site on each page. ';
   const files = perKind === 1 ? 'one script and one stylesheet' : perKind + ' scripts and ' + perKind + ' stylesheets';
   return files + ' from the site on each page. ';
 }
 
-export function limitedCoverage(perKind = 0) {
+export function limitedCoverage(perKind = 0, pins = []) {
+  const firstPartyByPage = perKind === 'declared' && pins.map(pin => ({
+    scripts: pin.script.length, stylesheets: pin.stylesheet.length,
+  }));
+  const summary = firstPartyByPage ? firstPartyByPage.map(({ scripts, stylesheets }, i) =>
+    'Page ' + (i + 1) + ' has ' + scripts + (scripts === 1 ? ' script' : ' scripts') +
+    ' and ' + stylesheets + (stylesheets === 1 ? ' stylesheet. ' : ' stylesheets. ')).join('') : '';
   return {
     version: 1, level: 'limited',
-    ...(perKind && { firstPartyPerPage: { scripts: perKind, stylesheets: perKind } }),
+    ...(firstPartyByPage ? { firstPartyByPage } : perKind && { firstPartyPerPage: { scripts: perKind, stylesheets: perKind } }),
     blocked: [{ resource: 'script', origin: 'external', stage: 'startingPage',
       decision: 'withheldBeforeLookup', count: 1 }],
     possiblyAffected: 'allSteps', possibleEffects: ['linkDestination', 'keyboardActivation'],
     actualImpact: 'unknown', keyboard: 'unmeasured', screenReader: 'unmeasured',
     notice: 'On the first page, the browser blocked one script from another site. It sent no request for that script. ' +
       'This could change where links go or how Enter works. The effect on any step is unknown. ' +
-      (perKind ? 'The browser also checks ' + fileScope(perKind) : '') +
+      (firstPartyByPage ? 'Reviewed files from this site. ' + summary : perKind ? 'The browser also checks ' + fileScope(perKind) : '') +
       'Keyboard and screen reader access were not tested.',
   };
 }
 
 // Compare the measured refusal with the reviewed scope. Neither the
 // declaration fingerprint nor a previous coverage label proves a new block.
-function verifyCoverage(record, steps) {
-  assert.deepEqual(record.coverage, limitedCoverage());
+function verifyCoverage(record, steps, pins) {
+  assert.deepEqual(record.coverage, limitedCoverage(pins));
   assert.deepEqual(record.refusal, { pages: steps + 1, denied: 1, failed: 1,
     network: 1, errors: 1, clicks: steps, anchors: steps });
   const pages = steps + 1;
-  const { scripts = 0, stylesheets = 0 } = record.coverage.firstPartyPerPage ?? {};
-  if (scripts) assert.deepEqual(record.firstParty, {
-    documents: pages, parsed: scripts * pages, scriptLoads: scripts * pages, styleLoads: stylesheets * pages,
-  });
-  assert.equal(record.requests, (1 + scripts + stylesheets) * pages);
+  let scripts = 0, stylesheets = 0;
+  if (pins) {
+    assert.equal(pins.length, pages);
+    for (const pin of pins) {
+      scripts += pin.script.length;
+      stylesheets += pin.stylesheet.length;
+    }
+    const byPage = record.coverage.firstPartyByPage;
+    assert.deepEqual(record.firstParty, { documents: pages, parsed: scripts, scriptLoads: scripts,
+      styleLoads: stylesheets, ...(byPage && { byPage }) });
+  }
+  assert.equal(record.requests, pages + scripts + stylesheets);
   assert.equal(record.idPauses, record.requests);
   assert.equal(record.idResponses, record.requests);
   assert.equal(record.blockedRequests, 0);
@@ -42,15 +56,16 @@ function verifyCoverage(record, steps) {
 }
 
 function verifyAssets(record, pages) {
-  const files = limitedCoverage().firstPartyPerPage;
-  if (!files) return assert.equal(record.assetDigests, undefined);
+  const { firstPartyPerPage: fixed, firstPartyByPage } = limitedCoverage();
+  if (!fixed && !firstPartyByPage) return assert.equal(record.assetDigests, undefined);
   assert(Array.isArray(record.assetDigests) && record.assetDigests.length === pages);
   for (const pin of record.assetDigests) {
     assert.deepEqual(Object.keys(pin).sort(), ['document', 'script', 'stylesheet']);
     assert.match(pin.document, /^[a-f0-9]{64}$/);
     for (const kind of ['script', 'stylesheet']) {
       const entries = pin[kind];
-      assert(Array.isArray(entries) && entries.length === files[kind + 's']);
+      assert(Array.isArray(entries) && entries.length <= 3);
+      if (fixed) assert.equal(entries.length, fixed[kind + 's']);
       assert.equal(new Set(entries).size, entries.length);
       for (const value of entries) assert.match(value, /^[a-f0-9]{64}$/);
     }
@@ -58,8 +73,9 @@ function verifyAssets(record, pages) {
 }
 
 export function bindCoverage(insert, edit, perKind) {
-  const record = JSON.stringify(limitedCoverage(perKind));
-  const model = 'function limitedCoverage() { return ' + record + '; }';
+  const model = [fileScope,
+    'const limitedCoverage = (' + limitedCoverage + ').bind(null, ' + JSON.stringify(perKind) + ');',
+  ].join('\n');
   insert('interactive', 'export async function protectInteractive', model);
   const verify = [model, verifyCoverage, verifyAssets].join('\n');
   const runner = 'skills/a11yquest-playwright/assets/journey.spec.mjs.in';
@@ -75,8 +91,8 @@ export function bindCoverage(insert, edit, perKind) {
     verify, "  const finish = receipt('finished');",
     '  assert(interactive && actions.every(action => action.kind === "link"));',
     '  assert.match(finish.refusalDigest, /^[a-f0-9]{64}$/);',
-    '  verifyCoverage(finish, actions.length);',
     '  verifyAssets(finish, actions.length + 1);',
+    '  verifyCoverage(finish, actions.length, finish.assetDigests);',
   ].join('\n'), '');
   edit(discovery, '  const draft = { environment, tasks, assumptions: [], questions: [], definition,',
     '  const draft = { environment, tasks, assumptions: [finish.coverage.notice], questions: [], definition,', '');
@@ -109,8 +125,8 @@ export function bindCoverage(insert, edit, perKind) {
   ].join('\n'), '');
   edit('web/replay.mjs', '  const id = randomUUID();', [
     verify, "  assert(target === 'browser' && !reader && files['coverage.json']);",
-    '  assert.deepEqual(plan.coverage, limitedCoverage());',
     '  verifyAssets(plan, plan.steps.length + 1);',
+    '  assert.deepEqual(plan.coverage, limitedCoverage(plan.assetDigests));',
     '  assert.match(plan.refusalDigest, /^[a-f0-9]{64}$/);',
     "  assert.deepEqual(JSON.parse(read('coverage.json')), { reviewKey: plan.reviewKey,",
     '    coverage: plan.coverage, refusalDigest: plan.refusalDigest });',
@@ -120,7 +136,7 @@ export function bindCoverage(insert, edit, perKind) {
   edit('web/replay.mjs', "    const completed = result.unassisted.outcome === 'completed';", [
     "    assert(['limited', 'indeterminate'].includes(result.unassisted.outcome));",
     "    const completed = result.unassisted.outcome === 'limited';",
-    '    if (completed) verifyCoverage(result, plan.steps.length);',
+    '    if (completed) verifyCoverage(result, plan.steps.length, plan.assetDigests);',
     '    if (result.coverage) assert.deepEqual(result.coverage, plan.coverage);',
   ].join('\n'), '');
   edit('web/replay.mjs', '    process.exitCode = exit;', "    if (result.coverage) console.log('Limited coverage.', result.coverage.notice);");
@@ -133,9 +149,12 @@ export function bindCoverage(insert, edit, perKind) {
   edit(artifacts, "      (outcome === 'completed' ? confirmed !== length : confirmed === length)) {",
     "      (outcome === 'limited' ? confirmed !== length : confirmed === length)) {", '');
   edit(artifacts, '    reason: result.unassisted.reason };', '    coverage: result.coverage,');
+  edit(artifacts, 'function guestProgress(attempt, length) {', 'function guestProgress(attempt, length, coverage) {', '');
+  edit(artifacts, 'attempts.map(a => guestProgress(a, plan.steps.length))',
+    'attempts.map(a => guestProgress(a, plan.steps.length, plan.coverage))', '');
   edit(artifacts, '  return { target, outcome, confirmed, unreached, channels: safe };', [
     "  if (outcome === 'limited' || attempt.coverage !== undefined) {",
-    '    try { assert.deepEqual(attempt.coverage, ' + record + '); }',
+    '    try { assert.deepEqual(attempt.coverage, coverage); }',
     "    catch { return { target: 'browser', outcome: 'unknown' }; }",
     '  }',
     '  return { target, outcome, confirmed, unreached, channels: safe, coverage: attempt.coverage };',

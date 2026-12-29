@@ -1,12 +1,11 @@
-// #357 and #359. Only the disposable guest and its reviewed ZIP embed this.
+// #357, #359 and #361. Only the disposable guest and its reviewed ZIP embed this.
 // Compare the offline and live inventories in declaration order, independent
 // of request, delivery, load and script parsing order.
 export function activeDocument(root) {
   const scripts = [...root.scripts];
   const styles = [...root.querySelectorAll('link')];
   const external = scripts[0]?.defer ? undefined : scripts.shift();
-  if (!scripts.length || scripts.length > 3 || styles.length !== scripts.length ||
-      root.querySelectorAll('*').length > 512) throw Error();
+  if (scripts.length > 3 || styles.length > 3 || root.querySelectorAll('*').length > 512) throw Error();
   for (const script of scripts) {
     if (script.parentElement !== root.head || !script.defer || script.attributes.length !== 2 ||
         script.textContent || !script.hasAttribute('src')) throw Error();
@@ -17,10 +16,11 @@ export function activeDocument(root) {
   }
   if (external && (external.parentElement !== root.head || external.attributes.length !== 1 ||
       !external.getAttribute('src') || external.textContent)) throw Error();
+  const order = [...root.querySelectorAll('script,link')].map(el => el.tagName);
   const controls = [...root.querySelectorAll('a,h1,h2,h3,h4,h5,h6')].map(el =>
     [el.tagName, el.getAttribute('href'), el.textContent]);
   return { source: external?.getAttribute('src') ?? null, script: scripts.map(el => el.getAttribute('src')),
-    stylesheet: styles.map(el => el.getAttribute('href')), controls };
+    stylesheet: styles.map(el => el.getAttribute('href')), order, controls };
 }
 
 // Use a browser-only binding instead of reading reports from application
@@ -50,9 +50,10 @@ export async function observeAssets(native, observe, key, report, stop) {
 export function firstParty(native, counts, stop, testOnly) {
   const digest = value => hash('sha256', JSON.stringify(value));
   const pins = [];
-  const { scripts, stylesheets } = limitedCoverage().firstPartyPerPage;
+  const fixed = limitedCoverage().firstPartyPerPage;
   let page, expected;
   const proof = counts.firstParty = { documents: 0, scriptLoads: 0, styleLoads: 0, parsed: 0 };
+  if (!fixed) proof.byPage = [];
   function find(kind, url) {
     if (!page || page.sealed || native.current() !== page.doc) return;
     const item = page.files.get(url);
@@ -62,12 +63,18 @@ export function firstParty(native, counts, stop, testOnly) {
   return {
     pins,
     expect(reviewed) { expected = reviewed; },
+    // During replay the warning describes the reviewed scope. Only the
+    // current guest's confirmed loads contribute to the measured totals.
+    get scope() { return expected ?? pins; },
     open(doc, url, body, inventory) {
       if (page && !page.sealed) return stop('unfinished');
-      if (inventory.script.length !== scripts || inventory.stylesheet.length !== stylesheets) return stop('assetCount');
+      if (fixed && (inventory.script.length !== fixed.scripts || inventory.stylesheet.length !== fixed.stylesheets)) {
+        return stop('assetCount');
+      }
       const pin = { document: digest([url, hash('sha256', body)]), script: [], stylesheet: [] };
       const prior = expected?.[pins.length];
-      if (expected && prior?.document !== pin.document) return stop('pageChanged');
+      if (expected && (prior?.document !== pin.document || prior.script.length !== inventory.script.length ||
+          prior.stylesheet.length !== inventory.stylesheet.length)) return stop('pageChanged');
       page = { doc, inventory, pin, prior, files: new Map() };
       pins.push(pin);
       for (const kind of ['script', 'stylesheet']) {
@@ -134,7 +141,8 @@ export function firstParty(native, counts, stop, testOnly) {
     confirm() {
       if (page?.sealed) return;
       if (!page?.ready) return stop('inventoryMissing');
-      const { doc, files } = page;
+      const { doc, files, inventory } = page;
+      const scripts = inventory.script.length, stylesheets = inventory.stylesheet.length;
       if (native.current() !== doc) return stop('assetDocument');
       if (doc.deliveries.size !== files.size + 1 || doc.scripts.size !== scripts) return stop('assetDelivery');
       const parsed = new Set();
@@ -149,6 +157,7 @@ export function firstParty(native, counts, stop, testOnly) {
         if (!item.loaded) return stop(item.kind === 'script' ? 'scriptLoad' : 'styleLoad');
       }
       page.sealed = true;
+      proof.byPage?.push({ scripts: parsed.size, stylesheets });
       proof.documents++;
       proof.parsed += parsed.size;
       proof.scriptLoads += scripts;
