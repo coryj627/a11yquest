@@ -47,3 +47,5 @@ export A11YQUEST_TEST_SECCOMP="$profile" A11YQUEST_BOOK_BUILD="$book"
 node --test references/evaluation/multipage.test.mjs references/evaluation/article-dependencies.test.mjs references/evaluation/multipage.trial.mjs
 for series in 1 2; do node --test --test-name-pattern='provider delivery matches' references/evaluation/multipage.trial.mjs || exit 1; done
 ```
+
+The [document-only assessment](article-declaration-profile.md) checks which address shapes on the earlier article route fit this experiment.
