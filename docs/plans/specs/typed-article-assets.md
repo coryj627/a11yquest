@@ -57,3 +57,5 @@ for series in 1 2; do node --test --test-name-pattern='typed article preserves' 
 ```
 
 All 17 policy and profile tests and all 18 focused browser checks passed. A wider run split the multipage file into two groups with `--test-name-pattern='article benchmark|provider |typed article'` and its complementary `--test-skip-pattern`. Both groups passed 63 checks each. The wider run used the earlier fixture order for the typed cases. The focused group was rerun with the matching order above. There were no skipped checks in the selected groups. Counts overlap.
+
+The [discovery follow-up](discover-article-files.md) replaces the per-file catalog with provider origins and file types in a separate isolated trial. It tests relocated files and the limits of first-visit evidence.

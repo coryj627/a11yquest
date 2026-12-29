@@ -13,12 +13,13 @@ import { chapterLink, observer, visit } from './multipage-guest.mjs';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { virtual as source } from './comparison-browser.mjs';
 import { requirements } from '../../web/intent.mjs';
+import { publicAddress } from '../../skills/a11yquest-playwright/scripts/public-guest.mjs';
 
 const approved = new WeakMap();
 
 // Parse in a separate disconnected, script-disabled context. Use Chromium's
 // CSS parser for font faces rather than treating arbitrary text as URLs.
-async function declarations(parser, file, body, plan, response) {
+async function declarations(parser, file, body, plan, response, discovery) {
   // External files are leaves. They can never grant a script, font or
   // stylesheet, even if that path would be legal on the primary site.
   if (file.origin) return [];
@@ -55,11 +56,11 @@ async function declarations(parser, file, body, plan, response) {
     return entries;
   }, { content, type: file.type });
   if (article && file.type === 'document') {
-    response.dependencies = inventory(entries, source, plan.external, plan.catalog);
+    response.dependencies = inventory(entries, source, plan.external, plan.catalog, discovery);
   }
   return entries.flatMap(([value, type]) => {
     if (article && ['script', 'stylesheet'].includes(type)) {
-      if (plan.catalog && value.includes('?')) return selectorFile(value, type, source);
+      if ((plan.catalog || plan.fromHTML) && value.includes('?')) return selectorFile(value, type, source);
       if (value.startsWith('https://')) return plan.external ? providerFile(value, source, type) : [];
       return resource(value, type, true);
     }
@@ -107,6 +108,7 @@ function broker(parser, port, plan, prior, providers) {
   const docs = documents(plan);
   const pins = new Map(prior?.receipts);
   const destinations = [], pages = [];
+  const discovery = plan.fromHTML && { providers: prior?.providerSet ?? plan.retainProviders };
   const cached = new Map(), receipts = new Map(), stages = [];
   const pending = new Set(), allowed = new Map(), required = new Set(), used = new Set();
   const controller = new AbortController();
@@ -146,7 +148,7 @@ function broker(parser, port, plan, prior, providers) {
         if (cached.has(key)) reserve(body.length);
         const pin = receipt(key, response.headers, body);
         if (prior) assert.equal(pin, pins.get(key), 'Response changed');
-        for (const entry of await declarations(parser, file, body, plan, response)) allow(entry);
+        for (const entry of await declarations(parser, file, body, plan, response, discovery)) allow(entry);
         if (response.dependencies) {
           const page = coveragePage(response.dependencies, pin);
           if (prior) assert.deepEqual(page, prior.coverage.pages[stages.length]);
@@ -206,6 +208,7 @@ function broker(parser, port, plan, prior, providers) {
       if (prior) assert.deepEqual(record, prior.receipts);
       if (plan.limited || plan.external) assert.equal(pages.length, stages.length);
       return { receipts: record, stages, ...(plan.names && { destinations }),
+        ...(plan.fromHTML && { providerSet: discovery.providers }),
         ...(pages.length && { coverage: coverage(plan, pages) }) };
     },
   };
@@ -225,12 +228,19 @@ function requested(brief, start, discovery = false) {
 
 // Discovery takes the start, two link names and optional areas. The
 // operator can bind a separate provider policy. Retain it on revision.
-export function discover(start, brief, input, original, { limited = false, external, catalog } = {}) {
+export function discover(start, brief, input, original, { limited = false, external, catalog, roles } = {}) {
   assert.equal(typeof limited, 'boolean');
   const path = new URL(start).pathname;
   assert.equal(start, source + path);
   const plan = { start: path, ...requested(brief, start, true), input, ...(limited && { limited }) };
-  if (catalog !== undefined) {
+  if (roles !== undefined) {
+    assert(!limited && external === undefined && catalog === undefined && Array.isArray(roles) && roles.length <= 4);
+    plan.fromHTML = true;
+    plan.external = roles.map(([origin, kind]) => {
+      assert(origin !== source && publicAddress(origin).origin === origin && ['script', 'stylesheet'].includes(kind));
+      return fingerprint([origin, kind]);
+    }).sort();
+  } else if (catalog !== undefined) {
     assert(!limited && external === undefined && Array.isArray(catalog) && catalog.length <= 5);
     const records = catalog.map(([url, kind]) => selectorFile(url, kind, source));
     plan.catalog = records.map(file => file.id).sort();
@@ -244,6 +254,8 @@ export function discover(start, brief, input, original, { limited = false, exter
     assert.equal(approved.get(original), fingerprint(original));
     assert.equal(original.plan.start, path);
     assert.equal(original.plan.limited, plan.limited, 'Changed coverage');
+    assert.equal(original.plan.fromHTML, plan.fromHTML, 'Changed file policy');
+    if (plan.fromHTML) plan.retainProviders = original.providerSet;
     assert.deepEqual(original.plan.external, plan.external, 'Changed provider scope');
     assert.deepEqual(original.plan.catalog, plan.catalog, 'Changed selector scope');
     assert.equal(original.plan.input, input);

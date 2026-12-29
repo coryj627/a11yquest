@@ -161,6 +161,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#404](https://github.com/coryj627/a11yquest/issues/404) | [Deliver declared third-party article assets in isolation](specs/article-third-party-delivery.md) and compare keyboard and click effects with ordinary Chromium and fresh ZIP replay. | [#402](specs/article-dependency-benchmark.md) |
 | [#405](https://github.com/coryj627/a11yquest/issues/405) | [Assess the current article declarations](specs/article-declaration-profile.md) against the isolated provider policy without downloading assets. | [#404](specs/article-third-party-delivery.md) |
 | [#406](https://github.com/coryj627/a11yquest/issues/406) | [Verify exact addresses and types for query-bearing assets](specs/typed-article-assets.md) in isolation, including changed selectors, keyboard, click and fresh ZIPs. | [#405](specs/article-declaration-profile.md) |
+| [#410](https://github.com/coryj627/a11yquest/issues/410) | [Discover asset addresses from the original documents](specs/discover-article-files.md) under fixed provider permissions and verify independent ZIP replay. | [#406](specs/typed-article-assets.md) |
 | [#120](https://github.com/coryj627/a11yquest/issues/120) | [Accept a domain at local review](specs/guest-permissions.md#entering-a-domain) and show the exact HTTPS address before a guest visit. | #56 findings |
 | [#121](https://github.com/coryj627/a11yquest/issues/121) | [Show unsupported interactions in order](specs/guided-discovery.md#reviewing-an-unavailable-interaction) and prevent substitution of a link for an explicit method. | #56 findings |
 | [#123](https://github.com/coryj627/a11yquest/issues/123) | Use [one authorization per interactive guest journey](specs/guest-permissions.md#interactive-guest-journeys). Verify navigation, named sections and filter state again during replay. [Reassess the original separately](specs/independent-authoring.md#follow-up-after-the-directed-exercises). | #56 findings, #121 |
@@ -472,6 +473,8 @@ In the [isolated third-party trial](specs/article-third-party-delivery.md), the 
 The [declaration assessment](specs/article-declaration-profile.md) found that all four external files on each document used queries and had paths outside the lab rules. The public documents were readable. No asset was requested. The local comparison does not establish live compatibility.
 
 The [typed asset comparison](specs/typed-article-assets.md) verified external scripts and stylesheets at addresses without filename extensions. The broker required a preconfigured address and type for every selected asset. The public guest and independent author sessions are unchanged.
+
+The [discovery trial](specs/discover-article-files.md) verified two file layouts on the same isolated publication with identical provider permissions. A separate first visit also accepted a different eligible script. Keep discovery confined to local comparisons. The public guest and independent session requirements remain unchanged.
 
 ## When to close the milestone
 
