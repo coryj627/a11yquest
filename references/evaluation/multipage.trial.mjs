@@ -1,5 +1,5 @@
-// #394. Use only the installed, public, static documentation. Never send
-// these files, host paths or the loopback address to the replay package.
+// #394, #396 and #398. Only installed public documentation and a local
+// journal fixture. Neither site nor its host address enters the ZIP.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { receipt } from './on-demand-guest.mjs';
 import { measure } from './multipage-guest.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { discover, replay, review } from './multipage-host.mjs';
+import { forest, guides, home, island, journal } from './multipage-areas.fixture.mjs';
 
 const build = process.env.A11YQUEST_BOOK_BUILD;
 const options = { skip: !build, timeout: 90000 };
@@ -24,10 +25,22 @@ const revised = { heading: 'Foreword', path: '/foreword.html' };
 const navigation = 'Table of contents';
 const brief = end => 'Go to Getting Started, find ' + end.heading + ' and open the article.';
 
-async function server(run, change) {
+async function server(run, change, fixture) {
   const root = realpathSync(build);
   // Static public corpus, independent of which journey is requested.
   const documents = new Set([start.path, middle.path, original.path, revised.path]);
+  function read(file) {
+    if (fixture && file.type !== 'font') {
+      assert(fixture.has(file.path));
+      return Buffer.from(fixture.get(file.path));
+    }
+    if (file.type === 'document') assert(documents.has(file.path));
+    const path = join(root, file.path);
+    assert.equal(realpathSync(path), path);
+    const stat = lstatSync(path);
+    assert(stat.isFile() && stat.size <= 2 * 1024 ** 2);
+    return readFileSync(path);
+  }
   const reads = [];
   const site = createServer((request, response) => {
     try {
@@ -36,12 +49,7 @@ async function server(run, change) {
       assert(request.method === 'GET' && !headers.authorization && !headers['proxy-authorization'] &&
         !headers.cookie && !headers['content-length'] && !headers['transfer-encoding'] && reads.length < 96);
       const file = resource(url);
-      if (file.type === 'document') assert(documents.has(url));
-      const path = join(root, url);
-      assert.equal(realpathSync(path), path);
-      const stat = lstatSync(path);
-      assert(stat.isFile() && stat.size <= 2 * 1024 ** 2);
-      const body = readFileSync(path);
+      const body = read(file);
       reads.push({ ...file, pin: receipt(file.id, file.headers, body) });
       response.writeHead(200, file.headers);
       response.end(change?.(file, body) ?? body);
@@ -59,7 +67,7 @@ async function server(run, change) {
   }
 }
 
-async function attempt(end, grant, change, inspect, route = [start.path, middle.path, end.path]) {
+async function attempt(end, grant, change, inspect, route = [start.path, middle.path, end.path], fixture) {
   try {
     return await server((origin, files) => observed(undefined, async () => {
       const result = await grant(Number(new URL(origin).port));
@@ -71,11 +79,11 @@ async function attempt(end, grant, change, inspect, route = [start.path, middle.
       assert.equal(new Set(reads.map(r => r.url)).size, reads.length);
       assert(reads.every(r => r.headers.length === 1 && r.headers[0] === 'host'));
       inspect?.(reads.map(r => r.url));
-    }, start.path), change);
+    }, route[0]), change, fixture);
   } finally { await assert.rejects(grant(), /Expired grant/); }
 }
 
-async function ordinary({ plan, receipts }) {
+async function ordinary({ plan, receipts }, fixture) {
   return server(async (origin, reads) => {
     const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     try {
@@ -86,7 +94,7 @@ async function ordinary({ plan, receipts }) {
       assert.deepEqual([...new Map(reads.map(file => [file.id, file.pin]))].sort(), receipts);
       return evidence;
     } finally { await browser.close(); }
-  });
+  }, undefined, fixture);
 }
 
 // Compare every value. Keep exact dimensions and ring colors in the
@@ -99,7 +107,7 @@ function compare(t, guest, ordinary) {
     const { width: reference, ...other } = ordinary.views[i];
     assert.deepEqual(view, other);
     assert.deepEqual(view.viewport, [1280, 800]);
-    assert(view.styles && view.fonts.length && view.links);
+    assert(view.styles && view.fonts.length);
     if (width !== reference) {
       assert(view.scrollable && [width, reference].every(w => w === 1265 || w === 1280));
       widths.push([i, width, reference]);
@@ -320,4 +328,132 @@ test('discovery follows relocated chapters and replays the newly observed order'
   const zip = await prepareZip(t, journey);
   const fresh = await attempt(original, replay(journey, zip), move, undefined, route);
   assert.deepEqual(fresh.destinations, journey.destinations);
+});
+
+const scoped = end => 'Go to Guides using the header navigation, open ' + end.heading + ' in the main content.';
+const unqualified = end => 'Go to Guides, find ' + end.heading + ' and open the article.';
+const journalVisit = (fixture, end, grant, inspect) =>
+  attempt(end, grant, undefined, inspect, [home.path, guides.path, end.path], fixture);
+
+for (const input of ['keyboard', 'click']) {
+  test('header to main, revision and fresh ZIP by ' + input, options, async t => {
+    const site = journal({ duplicates: true });
+    let parent;
+    for (const end of [forest, island]) {
+      const grant = discover(virtual + home.path, scoped(end), input, parent);
+      const { journey, evidence } = await journalVisit(site, end, grant);
+      assert.deepEqual(journey.plan.areas, ['header', 'main']);
+      assert.deepEqual(journey.destinations.map(link => [link.area, link.navigation, link.path]),
+        [['header', 'Primary', guides.path], ['main', null, end.path]]);
+      assert.deepEqual(evidence.views.map(v => v.heading), [home.heading, guides.heading, end.heading]);
+      assert.equal(evidence.views.at(-1).links, 0);
+      assert.deepEqual(evidence.controls.map(c => c.tabs.length),
+        input === 'keyboard' ? [1, end === forest ? 4 : 5] : [0, 0]);
+      if (parent) {
+        assert.equal(fingerprint(parent), journey.plan.parent);
+        assert.deepEqual(parent.destinations[0], journey.destinations[0]);
+      }
+      const zip = await prepareZip(t, journey);
+      const fresh = await journalVisit(site, end, replay(journey, zip));
+      assert.deepEqual(fresh.destinations, journey.destinations);
+      assert.deepEqual(fresh.receipts, journey.receipts);
+      assert.deepEqual(fresh.stages, journey.stages);
+      compare(t, evidence, await ordinary(journey, site));
+      t.diagnostic(JSON.stringify({ input, revision: !!parent, reads: journey.receipts.length,
+        pages: evidence.stages.map(stage => stage.length), tabs: evidence.controls.map(c => c.tabs.length) }));
+      parent = journey;
+    }
+  });
+}
+
+for (const header of [false, true]) test('different areas with ' +
+  (header ? 'only a header instruction' : 'unqualified links'), options, async t => {
+  const site = journal();
+  const text = header ? 'Go to Guides using the header navigation, find Forest trails and open the article.' : unqualified(forest);
+  const grant = discover(virtual + home.path, text, 'keyboard');
+  const { journey, evidence } = await journalVisit(site, forest, grant);
+  assert.deepEqual(journey.plan.areas, header ? ['header', 'page'] : undefined);
+  assert.deepEqual(journey.destinations.map(link => link.area), ['header', 'main']);
+  const zip = await prepareZip(t, journey);
+  const fresh = await journalVisit(site, forest, replay(journey, zip));
+  assert.deepEqual(fresh.destinations, journey.destinations);
+  compare(t, evidence, await ordinary(journey, site));
+});
+
+test('area checks stop before the next host read', options, async t => {
+  const cases = [
+    ['unqualified duplicate', { duplicates: true }, unqualified, 1, /Ambiguous chapter/],
+    ['wrong first area', { first: "document.querySelector('main').append(a)" }, scoped, 1, /Missing link in requested area/],
+    ['two header matches', { first: 'a.after(a.cloneNode(true))' }, scoped, 1, /Ambiguous chapter/],
+    ['same name outside main only', { duplicates: true, second: 'a.remove()' }, scoped, 2, /Missing link in requested area/],
+    ['two main matches', { second: 'a.after(a.cloneNode(true))' }, scoped, 2, /Ambiguous chapter/],
+    ['nested navigation within main', { second: "a.parentNode.innerHTML = '<nav>' + a.outerHTML + '</nav>'" },
+      scoped, 2, /Unverified chapter link/],
+    ['changed landmark on focus', { first: "a.onfocus = () => a.parentNode.setAttribute('aria-label','Other')" },
+      scoped, 1, /Link changed before activation/],
+    ['independent render sees the same link in a different area', { second:
+      "if (!document.referrer) document.querySelector('header nav').append(a)" },
+      unqualified, 2, /Independent destination mismatch/],
+    ['wrong final heading', { heading: 'Other guide' }, scoped, 3, /Missing chapter heading/],
+  ];
+  for (const [name, fixture, instructions, count, reason] of cases) {
+    await t.test(name, async () => {
+      const grant = discover(virtual + home.path, instructions(forest), 'keyboard');
+      await assert.rejects(journalVisit(journal(fixture), forest, grant, paths => {
+        assert.deepEqual(paths.filter(path => path.endsWith('.html')),
+          [home.path, guides.path, forest.path].slice(0, count));
+      }), reason);
+    });
+  }
+});
+
+test('area changes invalidate revision and ZIP authority', options, async t => {
+  const site = journal();
+  const grant = discover(virtual + home.path, scoped(forest), 'keyboard');
+  const { journey } = await journalVisit(site, forest, grant);
+  const zip = await prepareZip(t, journey);
+  assert.throws(() => discover(virtual + home.path, unqualified(island), 'keyboard', journey),
+    /Changed area instructions/);
+  // Change only the listing page. No article read may follow.
+  const moved = journal();
+  moved.set(guides.path, moved.get(guides.path).replace('<ul></ul>', '').replace('</nav>', '<ul></ul></nav>'));
+  await assert.rejects(journalVisit(moved, forest, replay(journey, zip), paths => {
+    assert.deepEqual(paths.filter(path => path.endsWith('.html')), [home.path, guides.path]);
+  }), /Response changed/);
+  journey.destinations[1].area = 'header';
+  assert.throws(() => replay(journey, zip), /Unknown review/);
+});
+
+test('different areas can be independently named navigation landmarks', options, async t => {
+  const site = journal({
+    first: "document.querySelector('header').replaceWith(a.parentNode)",
+    second: "const topics = document.createElement('nav'); topics.setAttribute('aria-label', 'Topics');" +
+      "document.body.append(topics); topics.append(list)",
+  });
+  const grant = discover(virtual + home.path, unqualified(island), 'click');
+  const { journey, evidence } = await journalVisit(site, island, grant);
+  assert.deepEqual(journey.destinations.map(link => [link.area, link.navigation]),
+    [['navigation', 'Primary'], ['navigation', 'Topics']]);
+  const zip = await prepareZip(t, journey);
+  const fresh = await journalVisit(site, island, replay(journey, zip));
+  assert.deepEqual(fresh.destinations, journey.destinations);
+  compare(t, evidence, await ordinary(journey, site));
+});
+
+
+// The fixed-path control predates area discovery. Its one approved named
+// index may be in a header and must still include each current document.
+test('fixed-path named chapter index remains valid inside a header', options, async t => {
+  const site = journal();
+  const index = '<header><nav aria-label="Index">' + [home, guides, forest].map(page =>
+    '<a href="' + page.path + '">' + page.heading + '</a>').join(' ') + '</nav></header>';
+  for (const page of [home, guides, forest]) {
+    site.set(page.path, site.get(page.path).replace(/<header>.*?<\/header>/, '').replace('<main>', index + '<main>'));
+  }
+  const grant = review(unqualified(forest), [home, guides, forest], 'Index', 'keyboard');
+  const { journey, evidence } = await journalVisit(site, forest, grant);
+  const zip = await prepareZip(t, journey);
+  const fresh = await journalVisit(site, forest, replay(journey, zip));
+  assert.deepEqual(fresh.receipts, journey.receipts);
+  compare(t, evidence, await ordinary(journey, site));
 });

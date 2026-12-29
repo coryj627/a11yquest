@@ -45,6 +45,10 @@ export function documents(plan) {
   if (plan.names) {
     assert(Array.isArray(plan.names) && plan.names.length === 2 && plan.names.every(label));
     assert(plan.names[0] !== plan.names[1] && !plan.pages && !plan.navigation);
+    if (plan.areas !== undefined) {
+      assert(Array.isArray(plan.areas) && plan.areas.length === 2 &&
+        plan.areas.every(area => ['page', 'header', 'main'].includes(area)));
+    }
     return [resource(plan.start, 'document')];
   }
   assert(Array.isArray(plan.pages) && plan.pages.length === 3 && new Set(plan.pages.map(p => p.path)).size === 3);

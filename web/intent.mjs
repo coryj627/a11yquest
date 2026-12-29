@@ -292,7 +292,17 @@ export function openingMenu(request, policy, requireClosed, initial, opener) {
   if (!exposed) return request;
 }
 
-export function requirements(brief, interactiveStart, retainPanel = false) {
+// The isolated multipage trial can verify a main-content link. Keep
+// that interpretation opt-in until other runners can enforce the area.
+function mainContentLink(part) {
+  const direct = /^(?:please )?(?:go to|open|follow|activate|click) (.+) in (?:the )?main content$/i.exec(part);
+  const article = /^(?:please )?find (.+) in (?:the )?main content and open the article$/i.exec(part);
+  if (!direct && !article) return;
+  const link = navigationRequest(direct ? 'Go to ' + direct[1] : 'Find ' + article[1] + ' and open the article', true);
+  if (link?.navigation.area === 'page') return { ...link, navigation: { area: 'main' } };
+}
+
+export function requirements(brief, interactiveStart, retainPanel = false, { mainContent = false } = {}) {
   const tasks = briefSteps(brief);
   const actions = [], forbid = [];
   let stop, stopLine, arrivalLine, issue;
@@ -310,7 +320,7 @@ export function requirements(brief, interactiveStart, retainPanel = false) {
         const located = interactiveStart && sidebarLocation(part);
         const sidebar = located && sidebarRequest(part, located);
         if (located && !sidebar) issue ??= { problem: 'sidebar', problemLine: line + 1 };
-        const link = interactiveStart && navigationRequest(part, true);
+        const link = interactiveStart && (navigationRequest(part, true) || (mainContent && mainContentLink(part)));
         if (interactiveStart && !link && /^(?:please )?go to /i.test(part)) {
           const address = startingAddress(part.replace(/^(?:please )?go to /i, ''));
           if (!actions.length && (address === interactiveStart || address + '/' === interactiveStart)) continue;
