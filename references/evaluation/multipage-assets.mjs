@@ -1,4 +1,4 @@
-// #394. Static lab resources only. Request identity is independent of
+// #394 and #400. Static lab resources only. Request identity is independent of
 // the serving port. Which page used it is checked separately on every visit.
 import assert from 'node:assert/strict';
 import { fingerprint } from './application-runtime.mjs';
@@ -10,10 +10,14 @@ const media = {
 };
 
 export function resource(path, expected) {
-  assert(typeof path === 'string' && path.length <= 200 &&
-    /^\/(?:[a-z0-9_-]+\/){0,3}[a-z0-9_-]+(?:\.min)?\.(?:js|css|svg|woff2|html)$/.test(path) &&
-    allowed(path.replaceAll('_', '-')), 'Outside static policy');
-  const [type, mime] = media[path.split('.').at(-1)];
+  assert(typeof path === 'string' && path.length <= 200 && allowed(path.replaceAll('_', '-')), 'Outside static policy');
+  // Only a document grant can give an extensionless path an HTML type.
+  // Preserve the literal slash in the request, receipt and next URL base.
+  const article = expected === 'document' && (path === '/' ||
+    /^\/(?:[a-z0-9][a-z0-9_-]*\/){0,3}[a-z0-9][a-z0-9_-]*\/?$/.test(path));
+  const suffix = /^\/(?:[a-z0-9_-]+\/){0,3}[a-z0-9_-]+(?:\.min)?\.(js|css|svg|woff2|html)$/.exec(path)?.[1];
+  assert(article || suffix, 'Outside static policy');
+  const [type, mime] = media[article ? 'html' : suffix];
   if (expected) assert.equal(type, expected);
   return { path, type, id: fingerprint({ path, type }),
     headers: { 'content-type': mime, 'x-content-type-options': 'nosniff' } };
@@ -29,10 +33,10 @@ export function bytes(file, response) {
 
 export const label = value => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9 -]{0,79}$/.test(value) && allowed(value);
 
-// Only a literal static chapter under the current directory. Reject
+// Only a literal article under the current URL directory. Reject
 // credentials, queries, fragments and traversal before URL normalization.
 export function destination(current, raw) {
-  assert(typeof raw === 'string' && raw.length <= 200 && /^\/?(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.html$/.test(raw),
+  assert(typeof raw === 'string' && raw.length <= 200 && /^\/?(?:[a-z0-9_-]+\/)*[a-z0-9_-]+(?:\.html|\/)?$/.test(raw),
     'Invalid chapter address');
   const target = new URL(raw, current);
   const directory = new URL('.', current);
@@ -55,7 +59,8 @@ export function documents(plan) {
   assert(label(plan.navigation));
   for (const page of plan.pages) {
     assert.deepEqual(Object.keys(page).sort(), ['heading', 'path']);
-    assert(label(page.heading));
+    // Keep the fixed-path comparison limited to its original HTML files.
+    assert(page.path.endsWith('.html') && label(page.heading));
   }
   return plan.pages.map(({ path }) => resource(path, 'document'));
 }

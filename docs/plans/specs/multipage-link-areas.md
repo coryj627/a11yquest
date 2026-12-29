@@ -48,7 +48,7 @@ The controls stopped on a duplicate without an area, a wrong first area, two cop
 
 ## Scope
 
-The conventional book site remains the regression control. The journal is a four-document fixture with generated links and a local font from the same installed book. It exercises the same static HTML policy, two-link limit, native link and keyboard checks. A unique main region and a named standalone navigation or a header navigation are supported. These checks do not establish support for arbitrary ARIA widgets, menu hierarchies or public network delivery.
+The conventional book site remains the regression control. The journal is a four-document fixture with generated links and a local font from the same installed book. It exercises the same static HTML policy, two-link limit, native link and keyboard checks. [Issue #400](https://github.com/coryj627/a11yquest/issues/400) extends this comparison to [article paths without a file extension](extensionless-article-paths.md). A unique main region and a named standalone navigation or a header navigation are supported. These checks do not establish support for arbitrary ARIA widgets, menu hierarchies or public network delivery.
 
 The authoring app and public browser have no new execution permissions. No external site visit, AI call or screen reader run took place. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) still require the [two independent author sessions](independent-authoring.md#follow-up-after-the-directed-exercises).
 

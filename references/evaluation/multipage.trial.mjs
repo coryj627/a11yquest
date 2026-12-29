@@ -1,4 +1,4 @@
-// #394, #396 and #398. Only installed public documentation and a local
+// #394, #396, #398 and #400. Only installed public documentation and a local
 // journal fixture. Neither site nor its host address enters the ZIP.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -14,7 +14,7 @@ import { receipt } from './on-demand-guest.mjs';
 import { measure } from './multipage-guest.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { discover, replay, review } from './multipage-host.mjs';
-import { forest, guides, home, island, journal } from './multipage-areas.fixture.mjs';
+import { forest, guides, home, island, journal, journalFont } from './multipage-areas.fixture.mjs';
 
 const build = process.env.A11YQUEST_BOOK_BUILD;
 const options = { skip: !build, timeout: 90000 };
@@ -48,7 +48,8 @@ async function server(run, change, fixture) {
       assert.equal(headers.host, site.address().address + ':' + site.address().port);
       assert(request.method === 'GET' && !headers.authorization && !headers['proxy-authorization'] &&
         !headers.cookie && !headers['content-length'] && !headers['transfer-encoding'] && reads.length < 96);
-      const file = resource(url);
+      // Use the fixture's own document inventory, independent of the guest's observed links.
+      const file = resource(url, fixture?.get(url)?.startsWith('<!doctype html>') ? 'document' : undefined);
       const body = read(file);
       reads.push({ ...file, pin: receipt(file.id, file.headers, body) });
       response.writeHead(200, file.headers);
@@ -456,4 +457,96 @@ test('fixed-path named chapter index remains valid inside a header', options, as
   const fresh = await journalVisit(site, forest, replay(journey, zip));
   assert.deepEqual(fresh.receipts, journey.receipts);
   compare(t, evidence, await ordinary(journey, site));
+});
+
+// Serve both exact spellings directly. No index lookup or canonical redirect.
+// A slash on the index makes its relative links resolve within the directory.
+function articleRoutes(slash) {
+  return {
+    home: { ...home, path: '/' },
+    guides: { ...guides, path: '/guides' + slash },
+    forest: { ...forest, path: '/guides/forest-trails' + slash, href: slash ? 'forest-trails/' : '/guides/forest-trails' },
+    island: { ...island, path: '/guides/island-walks' + slash, href: slash ? 'island-walks/' : 'guides/island-walks' },
+  };
+}
+
+for (const slash of ['/', '']) {
+  const routes = articleRoutes(slash);
+  for (const input of ['keyboard', 'click']) {
+    test('extensionless ' + routes.guides.path + ' to article, revision and fresh ZIP by ' + input, options, async t => {
+      const site = journal({ duplicates: true, routes });
+      let parent;
+      for (const end of [routes.forest, routes.island]) {
+        const paths = ['/', routes.guides.path, end.path];
+        const run = grant => attempt(end, grant, undefined, undefined, paths, site);
+        const { journey, evidence } = await run(discover(virtual + '/', scoped(end), input, parent));
+        assert.deepEqual(journey.destinations.map(link => [link.from, link.area, link.raw, link.path]), [
+          ['/', 'header', paths[1], paths[1]], [paths[1], 'main', end.href, end.path],
+        ]);
+        assert.deepEqual(evidence.views.map(view => view.heading), [home.heading, guides.heading, end.heading]);
+        assert.deepEqual(evidence.controls.map(control => control.tabs.length),
+          input === 'keyboard' ? [1, parent ? 5 : 4] : [0, 0]);
+        assert.equal(journey.receipts.length, 6);
+        if (parent) {
+          assert.equal(journey.plan.parent, fingerprint(parent));
+          assert.deepEqual(journey.destinations[0], parent.destinations[0]);
+        }
+        const zip = await prepareZip(t, journey);
+        const fresh = await run(replay(journey, zip));
+        assert.deepEqual(fresh, { receipts: journey.receipts, stages: journey.stages, destinations: journey.destinations });
+        compare(t, evidence, await ordinary(journey, site));
+        parent = journey;
+      }
+    });
+  }
+}
+
+test('extensionless refusals keep host reads within the verified steps', options, async t => {
+  const routes = articleRoutes('/');
+  const paths = ['/', routes.guides.path, routes.forest.path];
+  const request = parent => discover(virtual + '/', scoped(parent ? island : forest), 'keyboard', parent);
+  // Count actual HTTP starts, including requests the fixture could not serve.
+  const assets = new Set(['/journal.css', '/journal.js', journalFont]);
+  const until = count => reads => assert.deepEqual(reads.filter(path => !assets.has(path)), paths.slice(0, count));
+  for (const [name, changes, count, reason] of [
+    ['protected action', { first: "a.href = '/checkout/'" }, 1, /Outside static policy/],
+    ['unexpected script', { first: "document.head.append(Object.assign(document.createElement('script')," +
+      "{src:'/guides/'}))" }, 1, /Request refused/],
+    ['outside the section', { second: "a.href = '/other/story'" }, 2, /Outside chapter directory/],
+    ['off site', { second: "a.href = 'https://outside.invalid/story/'" }, 2, /Invalid chapter address/],
+    ['different slash in the independent render', { second: "if (!document.referrer) a.href = 'forest-trails'" },
+      2, /Independent destination mismatch/],
+    ['same URL but different literal on focus', { second: "a.onfocus = () => a.href = '/guides/forest-trails/'" },
+      2, /Link changed before activation/],
+    ['different slash during activation', { second: "a.addEventListener('click', () => a.href = 'forest-trails')" },
+      2, /Unexpected navigation|Request refused/],
+    ['wrong heading on arrival', { heading: 'Another guide' }, 3, /Missing chapter heading/],
+  ]) {
+    await t.test(name, async () => {
+      await assert.rejects(attempt(forest, request(), undefined, until(count), paths, journal({ routes, ...changes })), reason);
+    });
+  }
+
+  const site = journal({ routes });
+  const { journey } = await attempt(forest, request(), undefined, until(3), paths, site);
+  const zip = await prepareZip(t, journey);
+  await t.test('a changed section slash invalidates a revision and blocks ZIP replay', async () => {
+    const changed = new Map(site);
+    changed.set('/', site.get('/').replace('href="/guides/"', 'href="/guides"'));
+    await assert.rejects(attempt(island, request(journey), undefined, until(1), paths, changed), /First link changed/);
+    await assert.rejects(attempt(forest, replay(journey, zip), undefined, until(1), paths, changed), /Response changed/);
+  });
+  await t.test('ZIP independently checks the listing after host verification', async () => {
+    let altered = false;
+    const grant = replay(journey, zip, {
+      alter(response, key) {
+        if (key === resource(paths[1], 'document').id) {
+          response.data = Buffer.from('<main>Changed</main>').toString('base64');
+          altered = true;
+        }
+      },
+    });
+    await assert.rejects(attempt(forest, grant, undefined, until(2), paths, site), /ZIP stopped/);
+    assert(altered);
+  });
 });

@@ -23,7 +23,7 @@ test('bind both instructions to the approved documents without accepting new per
     brief + ' Stop when the dialog opens.',
   ]) assert.throws(() => open(change));
   for (const page of [{ ...pages[2], path: pages[0].path }, { ...pages[2], path: '/checkout.html' },
-    { ...pages[2], path: '/image.svg' }, { ...pages[2], headers: {} }]) {
+    { ...pages[2], path: '/travel/' }, { ...pages[2], path: '/image.svg' }, { ...pages[2], headers: {} }]) {
     assert.throws(() => open(brief, [pages[0], pages[1], page]));
   }
   assert.throws(() => open(brief, pages, 'submit'));
@@ -110,4 +110,61 @@ test('area instructions are opt-in, separate for each link and never silently dr
   for (const areas of [['main'], ['main', 'side'], ['footer', 'main'], ['page', 'page', 'main'], null]) {
     assert.throws(() => documents({ start: '/start.html', names: ['Chapters', 'Travel'], input: 'click', areas }));
   }
+});
+
+test('extensionless documents keep their exact path, directory and review identity', () => {
+  for (const path of ['/', '/guides', '/guides/', '/guides/route-2/', '/field/trails/new_pages/intro']) {
+    assert.equal(typeof discover(virtual + path, brief, 'keyboard'), 'function');
+    const file = resource(path, 'document');
+    assert.equal(file.type, 'document');
+    assert.equal(file.headers['content-type'], 'text/html');
+    assert.equal(file.path, path);
+    for (const type of [undefined, 'script', 'stylesheet', 'image', 'font']) assert.throws(() => resource(path, type));
+  }
+  const directory = virtual + '/guides/';
+  const leaf = virtual + '/guides';
+  assert.equal(destination(directory, 'forest-trails/').path, '/guides/forest-trails/');
+  assert.equal(destination(leaf, 'forest-trails').path, '/forest-trails');
+  assert.equal(destination(leaf, '/guides/forest-trails').path, '/guides/forest-trails');
+  assert.equal(destination(directory, 'forest.html').path, '/guides/forest.html');
+  const ids = ['forest', 'forest/', 'forest.html'].map(raw => destination(directory, raw).id);
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(destination(directory, '/guides/forest').id, ids[0]);
+});
+
+test('extensionless paths cannot widen a directory, cross origins or grant a protected action', () => {
+  const current = virtual + '/guides/';
+  for (const raw of ['/', '/guides/', '/guides', '/guides-extra/story', '/other', 'story?x', 'story#x',
+    'story?', 'story#', '../story', 'a/../story', './story', 'story//', 'a//story', '%2e%2e/story',
+    'story%2f', 'story\\extra', ' story', 'story\n', 'story;param', 'story.html/', 'story.php', 'story.js',
+    '//outside.invalid/story', 'https://outside.invalid/story', current + 'story', 'javascript:void(0)',
+    'api/data', 'admin/panel', 'session_token', 'checkout/', 'sign-out', 'cart/add', 'a/b/c/d',
+    'x'.repeat(193)]) assert.throws(() => destination(current, raw), raw);
+  for (const path of ['//', '/?q', '/#', '/guides//', '/a/../b', '/a%2Fb', '/login/', '/private/feed',
+    '/a/b/c/d/e/', '/assets/file.css', '/' + 'x'.repeat(200)]) {
+    assert.throws(() => discover(virtual + path, brief, 'click'), path);
+  }
+});
+
+test('a redirect or wrong media cannot supply an extensionless document', async t => {
+  const request = resource('/guides', 'document');
+  const reads = [];
+  let status = 301, headers = { ...request.headers, location: '/guides/' };
+  const server = createServer((req, response) => {
+    reads.push(req.url);
+    response.writeHead(status, headers).end('<h1>Guides</h1>');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const read = async () => bytes(request, await localRead(server.address().port, { request, headers: {} },
+    AbortSignal.timeout(2000), () => {}));
+  await assert.rejects(read(), /Response refused/);
+  status = 200;
+  await assert.rejects(read(), /Response refused/);
+  for (const invalid of [{ ...request.headers, 'content-type': 'text/javascript' }, { 'content-type': 'text/html' }]) {
+    headers = invalid;
+    await assert.rejects(read(), assert.AssertionError);
+  }
+  assert.deepEqual(reads, Array(4).fill('/guides'));
 });
