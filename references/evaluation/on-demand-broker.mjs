@@ -18,7 +18,8 @@ const deployments = new WeakMap();
 // The owner provides deployment integrity information, not a page recording.
 // Use the installed framework to derive the same router parameters as the
 // application. No request can supply a new cache key or change a segment.
-export async function deployment(build, height = 800) {
+export async function deployment(build, height = 800, study) {
+  assert(study === undefined || study === 'strict' || study === 'compare');
   assert(Number.isInteger(height) && height >= 480 && height <= 1200);
   const { document, arrival, files, binding } = inventory(build, { destination: '/blog' });
   const fromBuild = createRequire(join(dirname(build), 'package.json'));
@@ -66,7 +67,7 @@ export async function deployment(build, height = 800) {
   const members = [...resources].map(([key, { headers, pin, disposition }]) =>
     [key, fingerprint([headers, pin, disposition])]).sort();
   const scope = Object.freeze({ binding, height, external: externalHint(document),
-    policy: fingerprint(members), requirements: policy.binding });
+    policy: fingerprint(members), requirements: policy.binding, ...(study && { study }) });
   const owner = Object.freeze({ count: resources.size, scope });
   deployments.set(owner, { resources, build, policy });
   return owner;

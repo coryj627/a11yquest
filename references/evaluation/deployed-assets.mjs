@@ -108,26 +108,7 @@ export function assetResponses(build, { scripts, styles }) {
   return assets;
 }
 
-// Only the observed build layout. Do not fetch arbitrary URLs, inspect the
-// hydrated DOM, execute inline code or interpret the JS client manifest.
-export async function declarations(parser, bytes) {
-  const html = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  return parser.evaluate(markup => {
-    const template = document.createElement('template');
-    template.innerHTML = markup;
-    const root = template.content;
-    if (root.querySelector('base')) throw Error('Unsupported base');
-    const scripts = [...root.querySelectorAll('script[src]:not([nomodule])')]
-      .filter(el => el instanceof HTMLScriptElement && !el.closest('noscript') &&
-        ['', 'module', 'text/javascript', 'application/javascript'].includes(el.type))
-      .map(el => el.getAttribute('src'));
-    const styles = [...root.querySelectorAll('link[rel="stylesheet" i][href]:not([disabled])')]
-      .filter(el => !el.closest('noscript')).map(el => el.getAttribute('href'));
-    const preloads = [...root.querySelectorAll('link[rel~="preload" i][as="script" i][href]')]
-      .filter(el => !el.closest('noscript')).map(el => el.getAttribute('href'));
-    return { scripts, styles, preloads };
-  }, html);
-}
+export { declarations } from './browser-declarations.mjs';
 
 export function predict(build, { scripts, styles, preloads }) {
   assert(scripts.length > 0 && scripts.every(path => path.endsWith('.js')));

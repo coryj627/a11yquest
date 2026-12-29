@@ -204,7 +204,7 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
         await done;
       } catch (error) {
         check();
-        stop('Incomplete prediction');
+        stop(error.message === 'Insufficient public evidence' ? error.message : 'Incomplete prediction');
         throw error;
       } finally { timeout.onabort = null; }
       check();
