@@ -12,7 +12,8 @@ import { observed, prepareZip } from './on-demand-lab.mjs';
 import { resource } from './multipage-assets.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { measure } from './multipage-guest.mjs';
-import { replay, review } from './multipage-host.mjs';
+import { virtual } from './comparison-browser.mjs';
+import { discover, replay, review } from './multipage-host.mjs';
 
 const build = process.env.A11YQUEST_BOOK_BUILD;
 const options = { skip: !build, timeout: 90000 };
@@ -23,9 +24,10 @@ const revised = { heading: 'Foreword', path: '/foreword.html' };
 const navigation = 'Table of contents';
 const brief = end => 'Go to Getting Started, find ' + end.heading + ' and open the article.';
 
-async function server(end, run, change) {
+async function server(run, change) {
   const root = realpathSync(build);
-  const documents = new Set([start.path, middle.path, end.path]);
+  // Static public corpus, independent of which journey is requested.
+  const documents = new Set([start.path, middle.path, original.path, revised.path]);
   const reads = [];
   const site = createServer((request, response) => {
     try {
@@ -57,14 +59,13 @@ async function server(end, run, change) {
   }
 }
 
-async function attempt(end, grant, change, inspect) {
+async function attempt(end, grant, change, inspect, route = [start.path, middle.path, end.path]) {
   try {
-    return await server(end, (origin, files) => observed(undefined, async () => {
+    return await server((origin, files) => observed(undefined, async () => {
       const result = await grant(Number(new URL(origin).port));
       const { receipts } = result.journey ?? result;
       assert.deepEqual(files.map(f => f.id).sort(), receipts.map(([id]) => id));
-      assert.deepEqual(files.filter(f => f.type === 'document').map(f => f.path),
-        [start.path, middle.path, end.path]);
+      assert.deepEqual(files.filter(f => f.type === 'document').map(f => f.path), route);
       return { ...result, receipts };
     }, reads => {
       assert.equal(new Set(reads.map(r => r.url)).size, reads.length);
@@ -74,8 +75,8 @@ async function attempt(end, grant, change, inspect) {
   } finally { await assert.rejects(grant(), /Expired grant/); }
 }
 
-async function ordinary(end, { plan, receipts }) {
-  return server(end, async (origin, reads) => {
+async function ordinary({ plan, receipts }) {
+  return server(async (origin, reads) => {
     const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     try {
       const page = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false,
@@ -92,6 +93,7 @@ async function ordinary(end, { plan, receipts }) {
 // replay digest even when native browser defaults differ on the Mac.
 function compare(t, guest, ordinary) {
   assert.deepEqual(guest.stages, ordinary.stages);
+  assert.deepEqual(guest.destinations, ordinary.destinations);
   const widths = [], rings = [];
   for (const [i, { width, ...view }] of guest.views.entries()) {
     const { width: reference, ...other } = ordinary.views[i];
@@ -116,21 +118,43 @@ function compare(t, guest, ordinary) {
   t.diagnostic(JSON.stringify({ widths, rings }));
 }
 
-async function exercise(t, end, input, parent) {
-  const pages = [start, middle, end];
-  const { journey, evidence } = await attempt(end, review(brief(end), pages, navigation, input, parent));
+const discoverGrant = (end, input, parent) => discover(virtual + start.path, brief(end), input, parent);
+
+async function exercise(t, end, input, parent, find = false) {
+  const permission = find ? discoverGrant(end, input, parent) :
+    review(brief(end), [start, middle, end], navigation, input, parent);
+  const { journey, evidence } = await attempt(end, permission);
+  if (find) {
+    assert.deepEqual(journey.plan, { start: start.path, names: [middle.heading, end.heading], input,
+      ...(parent && { parent: fingerprint(parent), retain: fingerprint(parent.destinations[0]) }) });
+    assert.deepEqual(journey.destinations, evidence.destinations);
+    assert.deepEqual(journey.destinations.map(link => [link.from, link.path, link.navigation]), [
+      [start.path, middle.path, navigation], [middle.path, end.path, navigation],
+    ]);
+  }
   t.diagnostic(JSON.stringify({ input, revision: !!parent, reads: journey.receipts.length,
     pages: evidence.stages.map(stage => stage.length), tabs: evidence.controls.map(c => c.tabs.length),
     views: evidence.views.map(v => [v.styles, v.fonts.length, v.links, v.level, v.images]) }));
   const zip = await prepareZip(t, journey);
   const fresh = await attempt(end, replay(journey, zip));
-  assert.deepEqual(fresh, { receipts: journey.receipts, stages: journey.stages });
-  const control = await ordinary(end, journey);
+  assert.deepEqual(fresh, { receipts: journey.receipts, stages: journey.stages,
+    ...(find && { destinations: journey.destinations }) });
+  const control = await ordinary(journey);
   compare(t, evidence, control);
   return { journey, zip };
 }
 
 for (const input of ['keyboard', 'click']) {
+  test('discover both destinations on exploration, revision and fresh ZIP by ' + input, options, async t => {
+    const first = await exercise(t, original, input, undefined, true);
+    const digest = fingerprint(first.journey);
+    const second = await exercise(t, revised, input, first.journey, true);
+    assert.equal(digest, fingerprint(first.journey));
+    assert.deepEqual(second.journey.destinations[0], first.journey.destinations[0]);
+    assert.throws(() => replay(second.journey, first.zip), /Unknown review/);
+    assert.throws(() => replay(structuredClone(first.journey), first.zip), /Unknown review/);
+  });
+
   test('two full document navigations, revision, fresh ZIP and ordinary Chromium by ' + input, options, async t => {
     const first = await exercise(t, original, input);
     const digest = fingerprint(first.journey);
@@ -210,4 +234,90 @@ test('verified ZIP stops on stale responses, substituted bytes and wrong approva
     }), undefined, reads => assert.equal(reads.at(-1), middle.path)), /ZIP stopped/);
     assert(changed);
   });
+});
+
+
+// These controls change only in-memory responses. Count actual host
+// request starts even when the test server would refuse an unknown path.
+function changeAnchor(document, next, code) {
+  const script = `<script>{const a = document.querySelector('nav a[href="${next.path.slice(1)}"]');${code}}</script>`;
+  return (file, body) => file.path === document.path ? Buffer.concat([body, Buffer.from(script)]) : undefined;
+}
+
+test('discovery refuses unsafe, ambiguous or changing links before a new document read', options, async t => {
+  for (const [name, code, reason] of [
+    ['ambiguous', 'a.after(a.cloneNode(true))', /Ambiguous chapter/],
+    ['external', "a.href = 'https://outside.invalid/chapter.html'", /Invalid chapter address/],
+    ['sensitive', "a.href = '/checkout.html'", /Outside static policy/],
+    ['new tab', "a.target = '_blank'", /Unverified chapter link/],
+    ['misleading text', "a.setAttribute('aria-label', 'Getting Started'); a.textContent = 'Different'",
+      /Unverified chapter link/],
+    ['changed on focus', "a.onfocus = () => a.setAttribute('href', '/' + a.getAttribute('href'))",
+      /Link changed before activation/],
+    ['changed after input', "a.addEventListener('click', () => a.href = '/different.html')",
+      /Unexpected navigation|Request refused/],
+  ]) {
+    await t.test(name, async () => {
+      await assert.rejects(attempt(original, discoverGrant(original, 'keyboard'),
+        changeAnchor(start, middle, code), atStart), reason);
+    });
+  }
+
+  // The disconnected witness loads the verified second page directly.
+  // Provide two well-formed addresses for the same name, differing only
+  // between the two renders. Neither address may reach the host transport.
+  await t.test('the independent render disagrees on the final link', async () => {
+    const change = changeAnchor(middle, original, "if (!document.referrer) a.href = '/different.html'");
+    await assert.rejects(attempt(original, discoverGrant(original, 'click'), change, paths => {
+      assert.deepEqual(paths.filter(path => path.endsWith('.html')), [start.path, middle.path]);
+    }), /Independent destination mismatch/);
+  });
+});
+
+test('discovery retains the first destination on edits and independently checks the ZIP', options, async t => {
+  const { journey } = await attempt(original, discoverGrant(original, 'keyboard'));
+  const zip = await prepareZip(t, journey);
+  const change = changeAnchor(start, middle, "a.href = '/different.html'");
+  await t.test('the same first label cannot move on a revision', async () => {
+    await assert.rejects(attempt(revised, discoverGrant(revised, 'keyboard', journey), change, atStart),
+      /First link changed/);
+  });
+  await t.test('edited response withheld on replay', async () => {
+    await assert.rejects(attempt(original, replay(journey, zip), change, atStart), /Response changed/);
+  });
+  await t.test('runner rejects an altered second page in transit', async () => {
+    let changed = false;
+    await assert.rejects(attempt(original, replay(journey, zip, {
+      alter(response, key) {
+        if (key === resource(middle.path).id) {
+          changed = true;
+          response.data = Buffer.from('<main>Changed</main>').toString('base64');
+        }
+      },
+    }), undefined, reads => assert.equal(reads.at(-1), middle.path)), /ZIP stopped/);
+    assert(changed);
+  });
+  journey.destinations[1].path = revised.path;
+  assert.throws(() => replay(journey, zip), /Unknown review/);
+});
+
+
+// Use the same brief and the same set of approved test files. Swap the
+// chapter locations only in the disposable server's responses.
+test('discovery follows relocated chapters and replays the newly observed order', options, async t => {
+  const route = [start.path, original.path, middle.path];
+  function move(file, body) {
+    if (file.type === 'document' && file.path !== start.path) {
+      body = readFileSync(join(build, file.path === original.path ? middle.path : original.path));
+    }
+    if (file.type === 'document' || isContents(file)) {
+      const [a, b] = [middle, original].map(page => page.path.slice(1));
+      return Buffer.from(body.toString().replaceAll(a, 'displaced.html').replaceAll(b, a).replaceAll('displaced.html', b));
+    }
+  }
+  const { journey } = await attempt(original, discoverGrant(original, 'keyboard'), move, undefined, route);
+  assert.deepEqual(journey.destinations.map(link => link.path), route.slice(1));
+  const zip = await prepareZip(t, journey);
+  const fresh = await attempt(original, replay(journey, zip), move, undefined, route);
+  assert.deepEqual(fresh.destinations, journey.destinations);
 });

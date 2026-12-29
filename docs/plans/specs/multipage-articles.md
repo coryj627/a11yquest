@@ -47,7 +47,7 @@ The controls rejected missing behavior, the wrong chapter, duplicate targets, a 
 
 ## Implications for the author sessions
 
-The experiment supports active multipage navigation in a bounded lab. It still assumes an operator knows each destination in advance. Next, test whether the host can derive and independently verify the next document from the requested accessible name and observed anchor before releasing the read. Keep the original, revision, refusal and ZIP checks. This would remove a setup step before testing the authoring UI with unfamiliar sites.
+The experiment supports active multipage navigation in a bounded lab. It still assumes an operator knows each destination in advance. [Issue #396](https://github.com/coryj627/a11yquest/issues/396) follows up with [independent discovery](discovered-article-destinations.md) from the requested accessible name and observed anchor. The fixed-path experiment remains the comparison.
 
 [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) still need the [two independent author sessions](independent-authoring.md#follow-up-after-the-directed-exercises). No participant, screen reader, provider, public site or consequential action was involved. No author decision count, usability result or live compatibility claim follows from these tests.
 

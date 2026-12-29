@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { boundary, fingerprint, isolated } from './application-runtime.mjs';
 import { receipt } from './on-demand-guest.mjs';
-import { bytes, documents, resource } from './multipage-assets.mjs';
+import { bytes, destination, documents, label, resource } from './multipage-assets.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { prepareAction } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
 
@@ -11,7 +11,7 @@ const exact = (page, role, name) => page.getByRole(role, { name, exact: true });
 
 // An element handle disappears on full navigation. Capture the native
 // click in a named browser world before the matching document can be read.
-async function observer(session) {
+export async function observer(session) {
   const worldName = 'multipageEvidence';
   let context, activation;
   await session.send('Runtime.enable');
@@ -39,10 +39,67 @@ async function observer(session) {
   };
 }
 
+// Called by Chromium outside the site's JS world. Discovery and trusted
+// input must agree on the same native anchor, even after a focus handler.
+async function inspectAnchor({ current, url, navigation, name, raw, keyboard, text }) {
+  if (keyboard === undefined) {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }
+  const links = [...document.links].filter(a => a.href === url &&
+    a.closest('nav')?.getAttribute('aria-label') === navigation);
+  const [el] = links;
+  const valid = () => location.href === current && links.length === 1 && el instanceof HTMLAnchorElement &&
+    el.href === url && el.closest('nav')?.getAttribute('aria-label') === navigation &&
+    !document.querySelector('base') && !el.matches('[download],[ping],[onclick],[aria-expanded],[aria-haspopup]') &&
+    (!el.target || el.target === '_self') && el.innerText.trim().replace(/^[0-9.]+\s+/, '') === name &&
+    el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+    (raw === undefined || (el.getAttribute('href') === raw && el.tabIndex >= 0 && !el.hasAttribute('referrerpolicy') &&
+      !el.closest('[inert],[hidden],[aria-hidden=true],[aria-disabled=true]'))) &&
+    (text === undefined || el.innerText.trim() === text) &&
+    (!keyboard || (document.activeElement === el && el.matches(':focus-visible')));
+  if (!valid()) return null;
+  if (keyboard === undefined) return el.innerText.trim();
+  window.addEventListener('click', event => {
+    const trusted = event.isTrusted && event.detail === (keyboard ? 0 : 1) &&
+      event.composedPath().includes(el) && valid();
+    globalThis.multipageEvidence(trusted ? 'trusted' : 'refused');
+  }, true);
+  const css = getComputedStyle(el);
+  return { focus: el === document.activeElement, outline: [css.outlineStyle, css.outlineWidth, css.outlineColor],
+    paint: [css.color, css.backgroundColor, css.textDecorationLine] };
+}
+
+// Both renderers locate the requested name independently. Match the
+// same native anchor, literal href and visible text in a separate JS world.
+export async function chapterLink(page, witness, name) {
+  const link = exact(page, 'link', name);
+  assert.equal(await link.count(), 1, 'Ambiguous chapter');
+  assert(await link.isVisible() && await link.isEnabled());
+  const nav = page.getByRole('navigation').filter({ has: link });
+  assert.equal(await nav.count(), 1, 'Missing navigation');
+  const navigation = await nav.getAttribute('aria-label');
+  assert(label(navigation));
+  assert.equal(await exact(page, 'navigation', navigation).count(), 1);
+  const raw = await link.getAttribute('href');
+  const current = page.url();
+  const { path } = destination(current, raw);
+  const url = new URL(path, current).href;
+  const text = await witness.inspect(inspectAnchor, { current, url, navigation, name, raw });
+  assert(text && text.length <= 128, 'Unverified chapter link');
+  assert.equal(await link.getAttribute('href'), raw);
+  return { from: new URL(current).pathname, navigation, name, raw, path, text };
+}
+
 async function sample(page, heading, nav, witness) {
   const main = page.getByRole('main');
   assert.equal(await main.count(), 1);
   const first = main.getByRole('heading').first();
+  if (heading === undefined) {
+    const [node] = await first.ariaSnapshotJSON({ timeout: 1000 });
+    assert(label(node.name));
+    heading = node.name;
+  }
   const target = exact(main, 'heading', heading);
   assert.equal(await target.count(), 1, 'Missing chapter heading');
   assert(await first.and(target).isVisible(), 'Wrong chapter heading');
@@ -78,7 +135,7 @@ async function sample(page, heading, nav, witness) {
   return { ...layout, level: node.level, links: await links.count() };
 }
 
-async function activate(page, nav, guard, plan, next, url, witness) {
+async function activate(page, nav, guard, plan, next, url, witness, proposal) {
   const { input } = plan;
   const link = exact(nav, 'link', next.heading);
   assert.equal(await link.count(), 1, 'Ambiguous contents link');
@@ -95,28 +152,10 @@ async function activate(page, nav, guard, plan, next, url, witness) {
     }
     assert.equal(await link.and(page.locator(':focus-visible')).count(), 1, 'Keyboard target missing');
   }
-  const state = await witness.inspect(({ url, navigation, keyboard, name }) => {
-    const links = [...document.links].filter(a => a.href === url &&
-      a.closest('nav')?.getAttribute('aria-label') === navigation);
-    const [el] = links;
-    // Numbered chapters may have a visible prefix hidden from the accessibility tree.
-    const valid = () => links.length === 1 && el instanceof HTMLAnchorElement && el.href === url &&
-      el.closest('nav')?.getAttribute('aria-label') === navigation &&
-      !document.querySelector('base') && !el.matches('[download],[ping],[onclick],[aria-expanded],[aria-haspopup]') &&
-      (!el.target || el.target === '_self') && el.innerText.trim().replace(/^[0-9.]+\s+/, '') === name &&
-      el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
-      (!keyboard || (document.activeElement === el && el.matches(':focus-visible')));
-    if (!valid()) throw Error();
-    window.addEventListener('click', event => {
-      const trusted = event.isTrusted && event.detail === (keyboard ? 0 : 1) &&
-        event.composedPath().includes(el) && valid();
-      globalThis.multipageEvidence(trusted ? 'trusted' : 'refused');
-    }, true);
-    const css = getComputedStyle(el);
-    return { focus: el === document.activeElement, outline: [css.outlineStyle, css.outlineWidth, css.outlineColor],
-      paint: [css.color, css.backgroundColor, css.textDecorationLine] };
-  }, { url, navigation: plan.navigation, keyboard: input === 'keyboard', name: next.heading });
-  assert.equal(state.focus, input === 'keyboard');
+  if (proposal) assert.deepEqual(await chapterLink(page, witness, next.heading), proposal, 'Link changed before activation');
+  const state = await witness.inspect(inspectAnchor, { current: page.url(), url, navigation: proposal?.navigation ?? plan.navigation,
+    keyboard: input === 'keyboard', name: next.heading, raw: proposal?.raw, text: proposal?.text });
+  assert(state && state.focus === (input === 'keyboard'), 'Unverified chapter input');
   const pinned = await prepareAction(page, link, { url, input: 'click', presentation: 'text',
     control: { role: 'link', name: next.heading }, navigation: { area: 'page' } });
   try {
@@ -137,7 +176,8 @@ async function activate(page, nav, guard, plan, next, url, witness) {
 export async function measure(page, origin, plan, deliver, complete) {
   const docs = documents(plan);
   const files = new Map(docs.map(file => [origin + file.path, file]));
-  const stages = [], controls = [], views = [];
+  const stages = [], controls = [], views = [], destinations = [];
+  let navigation = plan.navigation;
   let index = 0, current = new Set(), sealed = false;
   const guard = boundary(page.context(), page, files, undefined, {
     asset(url) {
@@ -164,22 +204,38 @@ export async function measure(page, origin, plan, deliver, complete) {
     await page.goto(origin + docs[0].path, { waitUntil: 'load' });
     for (;;) {
       guard.confirm();
-      const nav = exact(page, 'navigation', plan.navigation);
+      const name = plan.names?.[index];
+      const proposal = name && await chapterLink(page, witness, name);
+      if (proposal) {
+        navigation ??= proposal.navigation;
+        assert.equal(proposal.navigation, navigation);
+        assert(!files.has(origin + proposal.path) && files.size < 64, 'Revisited document');
+        if (!index && plan.retain) assert.equal(fingerprint(proposal), plan.retain, 'First link changed');
+      }
+      const nav = exact(page, 'navigation', navigation);
       assert.equal(await nav.count(), 1);
-      views.push(await sample(page, plan.pages[index].heading, nav, witness));
+      const heading = plan.names ? plan.names[index - 1] : plan.pages[index].heading;
+      views.push(await sample(page, heading, nav, witness));
       guard.settled();
       sealed = true;
       const stage = [...current].sort();
-      await complete(index, stage);
+      await complete(index, stage, proposal);
+      if (proposal) {
+        const file = resource(proposal.path, 'document');
+        docs.push(file);
+        files.set(origin + file.path, file);
+        destinations.push(proposal);
+      }
       stages.push(stage);
       if (index === docs.length - 1) break;
       current = new Set();
       index++;
       sealed = false;
-      controls.push(await activate(page, nav, guard, plan, plan.pages[index], origin + docs[index].path, witness));
+      const next = proposal ? { heading: name } : plan.pages[index];
+      controls.push(await activate(page, nav, guard, plan, next, origin + docs[index].path, witness, proposal));
     }
     await guard.finish();
-    return { views, controls, stages };
+    return { views, controls, stages, ...(plan.names && { destinations }) };
   } catch (error) {
     guard.check();
     throw error;
@@ -187,7 +243,7 @@ export async function measure(page, origin, plan, deliver, complete) {
 }
 
 export async function visit(chromium, plan, scope, channel, prior) {
-  assert.deepEqual(scope, { study: 'multipage', firstVisit: 'untrusted-v1' });
+  assert.deepEqual(scope, { study: 'multipage', firstVisit: 'untrusted-v1', ...(plan.names && { discover: true }) });
   const pins = new Map(prior?.receipts), received = new Map();
   let size = 0;
   try {
@@ -204,10 +260,14 @@ export async function visit(chromium, plan, scope, channel, prior) {
         if (received.has(key)) assert.equal(pin, received.get(key));
         received.set(key, pin);
         await route.fulfill({ status: 200, headers: response.headers, body });
-      }, async (index, stage) => {
-        if (prior) assert.deepEqual(stage, prior.stages[index]);
+      }, async (index, stage, proposal) => {
+        if (prior) {
+          assert.deepEqual(stage, prior.stages[index]);
+          if (proposal) assert.deepEqual(proposal, prior.destinations[index]);
+        }
         const digest = fingerprint([...received].sort());
-        assert.equal(await channel.predict(stage, digest), fingerprint([index, stage, digest]));
+        const proof = proposal ? fingerprint([digest, proposal]) : digest;
+        assert.equal(await channel.predict(stage, proof), fingerprint([index, stage, proof]));
       });
       if (prior) assert.deepEqual([...received].sort(), prior.receipts);
       return evidence;

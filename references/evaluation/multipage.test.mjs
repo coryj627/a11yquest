@@ -3,8 +3,9 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { localRead } from './on-demand-broker.mjs';
-import { bytes, resource } from './multipage-assets.mjs';
-import { review } from './multipage-host.mjs';
+import { virtual } from './comparison-browser.mjs';
+import { bytes, destination, resource } from './multipage-assets.mjs';
+import { discover, review } from './multipage-host.mjs';
 
 const pages = ['Start', 'Chapters', 'Travel'].map(heading => ({ heading, path: '/' + heading.toLowerCase() + '.html' }));
 const brief = 'Go to Chapters, find Travel and open the article.';
@@ -61,4 +62,27 @@ test('only opted-in, declared SVG images with matching media and nosniff can cro
   await assert.rejects(load(image, true), /Media refused/);
   headers = { ...image.headers, 'content-type': 'text/html' };
   await assert.rejects(load(image, true), /Media refused/);
+});
+
+test('discover from the start and two exact link names only', () => {
+  const start = virtual + pages[0].path;
+  const open = (url = start, text = brief) => discover(url, text, 'keyboard');
+  assert.equal(typeof open(), 'function');
+  for (const url of [start + '?x', start + '#part', virtual + '/a/../start.html', virtual + '/admin.html',
+    'https://other.invalid/start.html', virtual + '/start.js']) assert.throws(() => open(url));
+  for (const text of ['Open Chapters', brief + ' Never open Travel.', brief + ' Open Another.',
+    'Go to Chapters using the header navigation. Open Travel.', 'Go to Chapters, find Checkout and open the article.',
+    'Go to Chapters, find Chapters and open the article.']) assert.throws(() => open(start, text));
+  assert.throws(() => discover(start, brief, 'submit'));
+  assert.throws(() => discover(start, brief, 'keyboard', {}));
+});
+
+test('literal chapter destinations stay under the current directory', () => {
+  const resolve = path => destination(virtual + '/guide/start.html', path);
+  assert.equal(resolve('next.html').path, '/guide/next.html');
+  assert.equal(resolve('/guide/topic/end.html').path, '/guide/topic/end.html');
+  for (const raw of [null, '', 'start.html', 'x.html?arg', 'x.html#part', 'x.html?', 'x.html#', ' x.html',
+    'https://outside.invalid/x.html', '//outside.invalid/x.html', '/other/x.html', 'x%2fy.html', 'x\\y.html',
+    '../next.html', 'x/../next.html', 'x//y.html', 'x.js', 'checkout.html', 'account/x.html', 'admin/panel.html',
+    'javascript:void(0)', 'https://user:pass@outside.invalid/x.html']) assert.throws(() => resolve(raw));
 });
