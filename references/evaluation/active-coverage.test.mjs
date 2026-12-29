@@ -1,4 +1,4 @@
-// #357 and #359. Synthetic publication, simulated DNS and TLS. No live visitor,
+// #357, #359 and #361. Synthetic publication, simulated DNS and TLS. No live visitor,
 // app-specific exception, prior asset inventory or provider access.
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
@@ -87,7 +87,7 @@ function host(net, site) {
   const hostname = new URL(start).hostname;
   assert.deepEqual([...new Set(net.lookups)], [hostname + '.']);
   assert(net.connections.every(c => c.servername === hostname));
-  const allowed = [...pages, ...(site.order ?? [style, script])];
+  const allowed = [...pages, ...(site.order?.flat() ?? [style, script])];
   assert(net.requests.every(path => allowed.includes(path)));
 }
 
@@ -128,7 +128,7 @@ function verified(result, net, site) {
 
 async function replay(t, app, saved, site, omit) {
   const preview = await app('export', saved);
-  const coverage = limitedCoverage(site.order ? site.order.length / 2 : 1);
+  const coverage = Array.isArray(site.order?.[0]) ? saved.coverage : limitedCoverage(site.order ? site.order.length / 2 : 1);
   assert.deepEqual(preview.coverage, coverage);
   const { cwd, contents } = await extract(t, app, preview);
   for (const secret of [external, 'fresh-marker', js, css]) assert(!contents.includes(secret));
@@ -139,7 +139,7 @@ async function replay(t, app, saved, site, omit) {
   assert.equal(new Set(plan.assetDigests.map(pin => pin.document)).size, 3);
   const disclosure = JSON.stringify([saved, preview, app.handoff(saved.key)]);
   if (site.order) {
-    for (const path of site.order) assert(!disclosure.includes(path));
+    for (const path of site.order.flat()) assert(!disclosure.includes(path));
   }
   for (const pin of plan.assetDigests) {
     for (const digest of Object.values(pin).flat()) assert(!disclosure.includes(digest));
@@ -252,8 +252,8 @@ const foreignStyle = site => { site.body = site.body.replace(style, 'https://ass
 const missing = [
   ['no external declaration', site => { site.body = site.body.replace(declaration, ''); }, 'missing'],
   ['second external script', site => { site.body = site.body.replace(declaration, declaration.repeat(2)); }, 'inert'],
-  ['missing deferred script', site => { site.body = site.body.replace('<script defer src="/site.js"></script>', ''); }, 'inert'],
-  ['extra stylesheet', site => { site.body = site.body.replace('</head>', '<link rel="stylesheet" href="/other.css"></head>'); }, 'inert'],
+  ['missing deferred script', site => { site.body = site.body.replace('<script defer src="/site.js"></script>', ''); }, 'assetCount'],
+  ['extra stylesheet', site => { site.body = site.body.replace('</head>', '<link rel="stylesheet" href="/other.css"></head>'); }, 'assetCount'],
   ['missing script failure', null, 'incomplete', 'request'],
   ['missing native failure', null, 'incomplete', 'network'],
   ['missing element error', null, 'incomplete', 'element'],
@@ -313,8 +313,10 @@ test('every extraction rechecks each file before delivery and verifies the brows
   verified(visit, net);
   const saved = await app('approve', { token: visit.approve });
   for (const [name, change, reason, omit, withheld, steps = 0] of [
-    ...missing,
-    // Changing the homepage fails its reviewed digest before considering the new asset.
+    // Changed file counts now pass the inert parse. The reviewed start
+    // document still has to match before considering its inventory.
+    ...missing.map(([name, change, reason, omit]) =>
+      [name, change, reason === 'assetCount' ? 'review' : reason, omit]),
     ['off-site stylesheet', foreignStyle, 'review', null, '/'],
     ['changed refusal', site => { site.body = site.body.replace('extra.js', 'other.js'); }, 'review', null, '/'],
     ['script bytes', site => { site.scripts[script].body += ' '; }, 'assetChanged', null, script],
@@ -528,4 +530,207 @@ test('concurrent ZIP checks the loaded elements even with identical files', asyn
   assert.equal(fresh.result.refusal.stop, 'element');
   assert.equal(fresh.result.unassisted.outcome, 'indeterminate');
   assert.deepEqual(fresh.result.unassisted.confirmed, ['step-1']);
+});
+
+// #361. Only the simulated host and passive test witness know these lists.
+// The same trial guest must derive each inventory from its document.
+const mixed = [[style, script, '/layout.css'], [script, style, '/sections.js', '/reading.js'], []];
+const separate = [[script, '/sections.js', '/reading.js'], [style, '/layout.css', '/links.css'], [script]];
+
+function varyingSite(rows, reverse = false) {
+  const site = concurrentSite(files);
+  site.order = rows.map(row => reverse ? row.toReversed() : row);
+  // Keep the shared files byte-identical across all pages, including pages
+  // with no script, or no stylesheet, to distinguish scope from visibility.
+  site.styles[style] = 'body { margin: auto; max-width: 65ch; }';
+  site.styles['/layout.css'] = 'article { line-height: 1.5; }';
+  site.styles['/links.css'] = 'a:focus-visible { outline: 3px solid currentColor; }';
+  function replace(html, row) {
+    const tags = row.map(path => path.endsWith('.css') ? '<link rel="stylesheet" href="' + path + '">' :
+      '<script defer src="' + path + '"></script>').join('');
+    return html.replace(/<link rel="stylesheet".*<\/head>/, tags + '</head>');
+  }
+  site.body = replace(site.body, rows[0]);
+  site.article = replace(site.article, rows[1]);
+  site.scripts['/alpine'].body = replace(site.scripts['/alpine'].body, rows[2]);
+  return site;
+}
+
+function checkPages(result, net, site) {
+  const inventory = site.order.map(row => ({
+    scripts: row.filter(path => path.endsWith('.js')).length,
+    stylesheets: row.filter(path => path.endsWith('.css')).length,
+  }));
+  assert.deepEqual(result.coverage.firstPartyByPage, inventory);
+  assert.equal(result.coverage.level, 'limited');
+  const scripts = inventory.reduce((n, item) => n + item.scripts, 0);
+  const styles = inventory.reduce((n, item) => n + item.stylesheets, 0);
+  assert.deepEqual(result.firstParty, { documents: 3, parsed: scripts, scriptLoads: scripts, styleLoads: styles, byPage: inventory });
+  assert.deepEqual(result.refusal, { pages: 3, denied: 1, failed: 1, network: 1, errors: 1, clicks: 2, anchors: 2 });
+  const count = 3 + scripts + styles;
+  assert.deepEqual([result.requests, result.idPauses, result.idResponses, net.connections.length], Array(4).fill(count));
+  verifyOrder(net, site, pages);
+}
+
+test('declared inventories follow the original HTML across pages and fresh ZIPs', async t => {
+  const make = await prepare(t, 'declared');
+  for (const [name, rows] of [
+    ['unequal counts and empty destination', mixed],
+    ['script-only and stylesheet-only pages', separate],
+    ['empty starting page and no scripts', [[], [style], []]],
+    ['no first-party dependencies', [[], [], []]],
+    ['no stylesheets', [[script], [], [script, '/sections.js']]],
+    ['full page, empty middle and reused files', [files, [], [style, script]]],
+  ]) await t.test(name, async child => {
+    const app = make(child);
+    const site = varyingSite(rows);
+    const { visit, net } = await explore(child, app, site);
+    assert.equal(visit.status, 'complete', visit.refusal.stop);
+    checkPages(visit, net, site);
+    assert.deepEqual(visit.confirmed.map(step => [step.control.name, step.url, step.shows.name]), [
+      ['Guides', start + 'article', 'Guides'], ['Alpine Trails', start + 'alpine', 'Alpine Trails'],
+    ]);
+    const saved = await app('approve', { token: visit.approve });
+    assert.deepEqual(saved.coverage, visit.coverage);
+    assert.deepEqual(app.handoff(saved.key).coverage, saved.coverage);
+    const reversed = varyingSite(rows, true);
+    const fresh = await replay(child, app, saved, reversed);
+    assert.equal(fresh.result.unassisted.outcome, 'limited');
+    assert.deepEqual(fresh.result.unassisted.confirmed, ['step-1', 'step-2']);
+    assert.deepEqual(fresh.result.coverage, saved.coverage);
+    checkPages(fresh.result, fresh.net, reversed);
+  });
+});
+
+test('declared inventories show the limit then disclose the measured counts by keyboard and Virtual', t =>
+  reviewCoverage(t, varyingSite(mixed), brief, 'declared'));
+
+test('declared inventories reject unsafe or excessive declarations before releasing the page', async t => {
+  const make = await prepare(t, 'declared');
+  for (const [name, row, reason] of [
+    ['four scripts only', [script, '/sections.js', '/reading.js', '/four.js'], 'inert'],
+    ['four stylesheets only', [style, '/links.css', '/layout.css', '/four.css'], 'inert'],
+    ['repeated script', [script, script], 'assetDuplicate'],
+    ['repeated stylesheet', [style, style], 'assetDuplicate'],
+    ['foreign deferred script', ['https://assets.example.org/foreign.js'], 'assetScope'],
+    ['foreign stylesheet', ['https://assets.example.org/foreign.css'], 'assetScope'],
+    ['protected path', ['/checkout.js'], 'assetScope'],
+  ]) await t.test(name, async child => {
+    const { visit, net } = await explore(child, make(child), varyingSite([row, [], []]));
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.refusal.stop, reason);
+    assert.equal(visit.approve, undefined);
+    assert.equal(visit.coverage, undefined);
+    assert.deepEqual(net.requests, ['/']);
+    assert.equal(net.traffic[0].document, undefined);
+  });
+});
+
+test('declared inventories cannot use rendered changes or earlier files to authorize new requests', async t => {
+  const make = await prepare(t, 'declared');
+  for (const [name, change, check] of [
+    ['reorder script relative to styles', site => {
+      site.scripts[script].body += 'document.head.insertBefore(document.currentScript, document.querySelector("link"));';
+    }, visit => assert.equal(visit.refusal.stop, 'rendered')],
+    ['request a previously declared stylesheet on another page', site => {
+      site.scripts[script].body += [
+        'if (location.pathname === "/article") {',
+        ' const extra = document.createElement("link"); extra.rel = "stylesheet";',
+        ' extra.href = "/layout.css"; document.head.append(extra);',
+        '}',
+      ].join('\n');
+    }, (visit, net) => {
+      assert.equal(net.traffic.at(-1).path, '/article');
+      assert.equal(net.requests.filter(path => path === '/layout.css').length, 1);
+    }],
+    ['response over the per-file limit', site => { site.styles[style] = ' '.repeat(2 * 1024 * 1024 + 1); },
+      (visit, net) => {
+        assert.equal(visit.boundary, 'size');
+        assert.deepEqual(net.traffic[0].sent, []);
+      }],
+  ]) await t.test(name, async child => {
+    const site = varyingSite(mixed);
+    change(site);
+    const { visit, net } = await explore(child, make(child), site);
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.approve, undefined);
+    assert.deepEqual(visit.confirmed, []);
+    check(visit, net);
+  });
+});
+
+test('declared inventories keep one byte budget across different page shapes', async t => {
+  const make = await prepare(t, 'declared');
+  const site = varyingSite(mixed);
+  // Seven files are each below 2 MiB. The seventh exceeds 12 MiB only
+  // when both pages and both deliveries of the shared files count.
+  for (const path of new Set(mixed.flat())) {
+    if (path.endsWith('.js')) site.scripts[path].body = site.scripts[path].body.padEnd(1900000);
+    else site.styles[path] = site.styles[path].padEnd(1900000);
+  }
+  const { visit, net } = await explore(t, make(t), site);
+  assert.equal(visit.status, 'interrupted');
+  assert.equal(visit.boundary, 'size');
+  assert.equal(visit.approve, undefined);
+  assert.deepEqual(visit.confirmed, []);
+  assert.deepEqual(net.traffic.map(group => group.sent), [mixed[0], mixed[1].slice(0, -1)]);
+});
+
+test('declared inventories bind every page and every empty list before fresh ZIP replay', async t => {
+  const make = await prepare(t, 'declared');
+  const app = make(t);
+  const original = varyingSite(mixed);
+  const { visit, net } = await explore(t, app, original);
+  checkPages(visit, net, original);
+  const saved = await app('approve', { token: visit.approve });
+  const packet = app.handoff(saved.key);
+  const changed = structuredClone(packet);
+  changed.coverage.firstPartyByPage.reverse();
+  assert.throws(() => app.handoff(saved.key, changed), /handoff mismatch/);
+  await rejectPlanChanges(t, app, saved, [
+    plan => { delete plan.assetDigests[2].stylesheet; },
+    plan => { plan.assetDigests[2].script.push(plan.assetDigests[0].script[0]); },
+    plan => { plan.assetDigests[1].script.push('0'.repeat(64)); },
+    plan => { plan.assetDigests[1].script.reverse(); },
+    plan => { plan.assetDigests.reverse(); },
+    plan => { plan.coverage.firstPartyByPage.reverse(); },
+    plan => { plan.coverage = limitedCoverage(1); },
+  ]);
+  for (const [name, rows, stop, blocked, steps] of [
+    ['one fewer stylesheet at start', [[style, script], mixed[1], []], 'review', '/', 0],
+    ['one fewer script on arrival', [mixed[0], mixed[1].slice(0, -1), []], 'pageChanged', '/article', 0],
+    ['same totals across different pages', [mixed[0], mixed[1].slice(0, -1), ['/reading.js']], 'pageChanged', '/article', 0],
+    ['changed declaration order', [mixed[0], mixed[1].toReversed(), []], 'pageChanged', '/article', 0],
+    ['previous file introduced on empty page', [mixed[0], mixed[1], [style]], 'pageChanged', '/alpine', 1],
+    ['over limit on last page', [mixed[0], mixed[1], [script, '/sections.js', '/reading.js', '/four.js']], 'inert', '/alpine', 1],
+  ]) await t.test(name, async child => {
+    const { result, net } = await replay(child, app, saved, varyingSite(rows, true));
+    assert.equal(result.unassisted.outcome, 'indeterminate');
+    assert.equal(result.refusal.stop, stop);
+    assert.deepEqual(result.unassisted.confirmed, ['step-1'].slice(0, steps));
+    assert.equal(net.requests.at(-1), blocked);
+    assert(!net.sent.includes(blocked));
+    assert.equal(result.firstParty.documents, pages.indexOf(blocked));
+  });
+  for (const [name, change, omit, stop] of [
+    ['different script bytes', site => { site.scripts['/reading.js'].body += ' '; }, null, 'assetChanged'],
+    ['different stylesheet bytes', site => { site.styles['/layout.css'] += ' '; }, null, 'assetChanged'],
+    ['missing load only on second page', null, 'script:2', 'scriptLoad'],
+    ['missing external refusal', null, 'network', 'incomplete'],
+  ]) await t.test(name, async child => {
+    const site = varyingSite(mixed, true);
+    change?.(site);
+    const { result, net } = await replay(child, app, saved, site, omit);
+    assert.equal(result.unassisted.outcome, 'indeterminate');
+    assert.equal(result.refusal.stop, stop);
+    assert.deepEqual(result.unassisted.confirmed, []);
+    if (change) {
+      const group = net.traffic.at(-1);
+      assert.deepEqual(group.replies, [site.order[net.traffic.length - 1][0]]);
+      assert.deepEqual(group.sent, []);
+      assert.deepEqual(group.received, []);
+    }
+    if (omit === 'script:2') assert.deepEqual(result.firstParty.byPage, [{ scripts: 1, stylesheets: 2 }]);
+    if (omit === 'network') assert.equal(result.coverage, undefined);
+  });
 });

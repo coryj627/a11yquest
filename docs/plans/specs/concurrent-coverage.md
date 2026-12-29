@@ -6,7 +6,7 @@
 
 **A fresh ZIP can verify the same article journey when six first-party files arrive in reverse order on every page.** The guest still blocked the external script before looking up its host. It verified the requested header link, the article link, two trusted clicks, two anchor navigations and both arrival headings. The result remained **limited**. The missing script’s effect on navigation and keyboard access is unknown.
 
-Keep the [ordinary guest stop](guest-permissions.md#script-outside-the-allowed-site). This is a simulated comparison. Each trial fixes the number of files of each kind per page. It discovers their paths and contents during exploration. Unequal or changing counts, dynamic imports and live compatibility remain unverified. No production permission, live visit, model call or author session was involved.
+Keep the [ordinary guest stop](guest-permissions.md#script-outside-the-allowed-site). This is a simulated comparison. Each trial fixes the number of files of each kind per page. It discovers their paths and contents during exploration. The [per-page comparison in #361](declared-coverage.md) covers unequal and changing counts separately. Dynamic imports and live compatibility remain unverified. No production permission, live visit, model call or author session was involved.
 
 ## Evidence of overlap and ordering
 

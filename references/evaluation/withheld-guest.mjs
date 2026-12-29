@@ -1,4 +1,4 @@
-// Shared disposable guest for #353, #355, #357 and #359.
+// Shared disposable guest for #353, #355, #357, #359 and #361.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -153,7 +153,7 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
     signal.throwIfAborted();
     if (active) assets.confirm();
     signal.throwIfAborted();
-    counts.coverage = limitedCoverage();
+    counts.coverage = limitedCoverage(assets?.scope);
   }
   return {
     assets,
@@ -211,10 +211,11 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
 // The guard and generator edits apply before author review in a disposable
 // checkout. No exported script or permission is edited after approval.
 export function configure(insert, edit, perKind = 0) {
-  assert([0, 1, 2, 3].includes(perKind));
-  const active = perKind > 0;
+  // Numeric profiles retain the earlier fixed-count comparison trials.
+  assert([0, 1, 2, 3, 'declared'].includes(perKind));
+  const active = perKind !== 0;
   concurrent(insert);
-  if (perKind > 1) insert('interactive',
+  if (active) insert('interactive',
     '        session.emit("trial-delivery", event.resourceType, event.request.url);',
     '        session.emit("trial-delivery", event.resourceType, event.request.url, hash("sha256", body));', '');
   insert('interactive', "    ({ resourceType, requestStage: 'Response' })) });",
@@ -265,7 +266,9 @@ async function reviewWithVirtual(t, site, request, perKind) {
   await brief.fill(request);
   await press('Review new site');
   await heading('Allow this guest journey?');
-  assert.match(await read('Allow exploration'), /Limited coverage exercise[\s\S]*Allow exploration/);
+  const preview = await read('Allow exploration');
+  assert.match(preview, /Limited coverage exercise[\s\S]*Allow exploration/);
+  if (perKind === 'declared') assert.match(preview, /up to three scripts and three stylesheets/);
   assert.deepEqual(net.lookups, []);
   process.once('trial-withheld', () => {});
   await press('Allow exploration');
@@ -279,10 +282,18 @@ async function reviewWithVirtual(t, site, request, perKind) {
     assert.match(text, /Limited coverage[\s\S]*blocked one script[\s\S]*effect on any step is unknown[\s\S]*screen reader access were not tested/);
     if (perKind === 1) assert.match(text, /one script and one stylesheet from the site on each page/);
     if (perKind > 1) assert(text.includes(perKind + ' scripts and ' + perKind + ' stylesheets from the site on each page'));
+    if (perKind === 'declared') {
+      assert.match(text, /Page 1 has 1 script and 2 stylesheets[\s\S]*Page 2 has 3 scripts and 1 stylesheet[\s\S]*Page 3 has 0 scripts and 0 stylesheets/);
+    }
     assert(text.indexOf(action) > text.indexOf('access were not tested'));
     if (action !== 'Download journey ZIP') await press(action);
   }
   const paths = ['/', '/article', '/alpine'];
+  if (perKind === 'declared') {
+    assert.equal(net.requests.length, paths.length + site.order.flat().length);
+    assert.deepEqual(net.requests.filter(path => paths.includes(path)), paths);
+    return;
+  }
   const width = 1 + 2 * perKind;
   assert.equal(net.requests.length, paths.length * width);
   assert.deepEqual(net.requests.filter((_, i) => i % width === 0), paths);
@@ -295,7 +306,7 @@ export async function reviewCoverage(t, site, brief, perKind = 0) {
       JSON.stringify(new URL('../playwright/document-transport.mjs', import.meta.url).href), '');
     edit('web/browser.test.mjs', 'async function reader(page, limit = 110) {', [
       reviewWithVirtual,
-      "test('limited coverage', t => reviewWithVirtual(t, " + JSON.stringify(site) + ', ' + JSON.stringify(brief) + ', ' + perKind + '));',
+      "test('limited coverage', t => reviewWithVirtual(t, " + JSON.stringify(site) + ', ' + JSON.stringify(brief) + ', ' + JSON.stringify(perKind) + '));',
     ].join('\n'));
   });
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;

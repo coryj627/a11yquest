@@ -1,19 +1,20 @@
-// #359. A simulated host and a passive witness, outside both guests.
+// #359 and #361. A simulated host and a passive witness, outside both guests.
 // Queue host replies only. Native events, hold deadlines and the guard's
 // responses are untouched. The witness never supplies approval evidence.
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 
-export function scheduleAssets(net, order, origin, hash, burst) {
+export function scheduleAssets(net, orders, origin, hash, burst) {
   const traffic = net.traffic = [];
-  const paths = new Set(order);
+  const paths = new Set(orders.flat());
   const outstanding = new Map();
   const responses = new Map();
-  let batch, group;
+  let batch, group, order;
   process.once('trial-assets', session => {
     net.schedule = (path, send) => {
       if (!paths.has(path)) {
         group = { path, reads: [], replies: [], sent: [], received: [], released: {}, bytes: {}, peak: 0, stylesAfterReady: 0 };
+        order = Array.isArray(orders[0]) ? orders[traffic.length] : orders;
         traffic.push(group);
         batch = new Map();
         return send();
@@ -41,8 +42,11 @@ export function scheduleAssets(net, order, origin, hash, burst) {
       if (group.ready && payload.startsWith(name + ' load stylesheet ')) group.stylesAfterReady++;
     });
     session.on('trial-delivery', (type, url, digest) => {
-      if (type === 'Document') return;
       const path = new URL(url).pathname;
+      if (type === 'Document') {
+        group.document = path;
+        return;
+      }
       group.sent.push(path);
       group.released[path] = digest;
     });
@@ -69,9 +73,10 @@ export function scheduleAssets(net, order, origin, hash, burst) {
 }
 
 export function verifyOrder(net, site, pages, stop) {
-  const { order } = site;
   assert.deepEqual(net.traffic.map(group => group.path), pages);
-  for (const group of net.traffic) {
+  for (const [i, group] of net.traffic.entries()) {
+    const order = Array.isArray(site.order[0]) ? site.order[i] : site.order;
+    assert.equal(group.document, group.path);
     assert.equal(group.peak, order.length);
     assert.deepEqual(group.reads.toSorted(), order.toSorted());
     assert.deepEqual(group.replies, site.burst ? group.reads.toReversed() : order);
