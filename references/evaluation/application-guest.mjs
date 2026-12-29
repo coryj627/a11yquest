@@ -71,17 +71,22 @@ const source = path => readFileSync(new URL('../../' + path, import.meta.url));
 
 // Ship the same action checks without the live host transport. No deployment
 // files, raw observations, previous grants or local launch settings travel.
-function bundle(result) {
+export function comparisonBundle(journey) {
+  return bundle(journey, true);
+}
+
+function bundle(result, comparison = false) {
   const pkg = JSON.parse(source('references/ilts-04/package.json'));
   delete pkg.scripts;
   const files = {
     'package.json': JSON.stringify(pkg),
     'package-lock.json': source('references/ilts-04/package-lock.json'),
     'journey.json': JSON.stringify(result, null, 2),
-    'README.md': source('references/evaluation/application-replay.md'),
+    'README.md': source(comparison ? 'references/evaluation/comparison-replay.md' : 'references/evaluation/application-replay.md'),
   };
-  for (const name of ['evaluation/isolated-launch', 'evaluation/application-runtime', 'evaluation/application-replay']) {
-    const path = 'references/' + name + '.mjs';
+  const runners = comparison ? ['comparison-browser', 'comparison-replay'] : ['application-replay'];
+  for (const name of ['isolated-launch', 'application-runtime', ...runners]) {
+    const path = 'references/evaluation/' + name + '.mjs';
     files[path] = source(path);
   }
   const scripts = 'skills/a11yquest-playwright/scripts/';

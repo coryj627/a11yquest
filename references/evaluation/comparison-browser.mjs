@@ -1,0 +1,315 @@
+// One owner build only. The reference can read a private loopback instance.
+// Only the reference harness supplies a loopback transport.
+import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { fingerprint, isolated } from './application-runtime.mjs';
+import { interactiveTarget, prepareInteractive } from '../../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
+import { observedContainers } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
+
+const virtual = 'https://field-station.example.org';
+const byRole = (root, { role, name }) => root.getByRole(role, { name, exact: true });
+const destination = 'All blog posts';
+const control = { role: 'link', name: 'Blog' };
+const step = {
+  control, input: 'click', check: 'destination', presentation: 'text', navigation: { area: 'header' },
+  scopePath: [{ role: 'banner', name: '' }, { role: 'navigation', name: 'Primary' }, { role: 'listitem', name: '' }],
+};
+const media = {
+  document: 'text/html', script: 'application/javascript', stylesheet: 'text/css',
+  image: 'image/webp', font: 'font/woff2', fetch: 'text/x-component',
+};
+const sha = bytes => hash('sha256', bytes);
+const routerPath = /^\/(?:blog(?:\/[a-z-]+)?|stats|outreach|shop)?$/;
+// The reference measured 27 responses at home and four more after
+// activation. Missing or extra work invalidates this frozen comparison.
+const homeCount = 27, total = 31;
+const image = /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F(?:city-deluge|supercell-plains|mountain-lightning)\.png&w=1080&q=75$/;
+
+// Never map an address to a local path. Pin the full query and the router
+// headers which select distinct representations of the same resource.
+function identify(request, page, origin) {
+  const url = new URL(request.url());
+  const type = request.resourceType();
+  const headers = request.headers();
+  const path = url.pathname + url.search;
+  assert.equal(origin + path, request.url());
+  assert.equal(request.frame(), page.mainFrame());
+  assert.equal(request.method(), 'GET');
+  assert.equal(request.postDataBuffer(), null);
+  assert(!request.redirectedFrom() && !headers.authorization && !headers.cookie && !headers['next-action']);
+  assert.equal(request.isNavigationRequest(), type === 'document');
+  const source = type === 'document' ? '/' : new URL(page.url()).pathname;
+  if (source === '/blog') assert.equal(type, 'fetch');
+  const identity = { source, path, type };
+  if (type === 'document') assert.equal(path, '/');
+  else if (type === 'fetch') {
+    assert.equal(url.pathname.startsWith('/blog/'), source === '/blog');
+    assert(routerPath.test(url.pathname) && /^\?_rsc=[\w-]{16}$/.test(url.search));
+    assert.equal(headers.rsc, '1');
+    assert.equal(headers['next-router-prefetch'], '1');
+    assert.equal(headers['next-url'], source);
+    assert(!headers['next-router-state-tree']);
+    const segment = headers['next-router-segment-prefetch'];
+    assert(segment === '/_tree' || segment === (url.pathname.startsWith('/blog/') ? '/blog/$d$slug/__PAGE__'
+      : url.pathname === '/' ? '/__PAGE__' : url.pathname + '/__PAGE__'));
+    identity.segment = segment;
+  } else if (type === 'image') assert(image.test(path));
+  else if (type === 'font') assert(/^\/_next\/static\/media\/[\w.-]+\.woff2$/.test(path));
+  else {
+    assert(['script', 'stylesheet'].includes(type));
+    assert(/^\/_next\/static\/chunks\/[\w-]+\.(js|css)$/.test(path));
+    assert.equal(path.endsWith('.js'), type === 'script');
+  }
+  return identity;
+}
+
+export function validate({ request, headers, data }) {
+  const type = request.type;
+  assert(Object.hasOwn(media, type));
+  assert.equal(headers['content-type'].split(';')[0].toLowerCase(), media[type]);
+  assert(Object.keys(headers).every(key => ['content-type', 'x-nextjs-prerender', 'x-nextjs-postponed',
+    'content-security-policy', 'content-disposition', 'x-content-type-options', 'vary', 'cache-control'].includes(key)));
+  assert(Object.values(headers).every(value => /^[ -~]{1,2048}$/.test(value)));
+  const bytes = Buffer.from(data, 'base64');
+  assert(bytes.length > 0 && bytes.length <= 2 * 1024 ** 2 && bytes.toString('base64') === data);
+  return bytes;
+}
+
+// Wait for completion of the measured build's actual requests, including
+// the deliberate external refusal. A timer or idle page cannot supply proof.
+async function monitor(page, origin, external, { capture, deliver }) {
+  const context = page.context();
+  const reads = new Map(), finished = new Set(), captured = [];
+  const home = Promise.withResolvers(), blog = Promise.withResolvers();
+  let refused, blocked, failure, armed = false, current, transitions = 0;
+  let startup = 0, homeFrames = 0;
+  const stop = reason => {
+    failure ??= Error(reason);
+    home.resolve();
+    blog.resolve();
+  };
+  const check = () => { if (failure) throw failure; };
+  function progress() {
+    if (blocked && finished.size === homeCount) home.resolve();
+    if (blocked && finished.size === total) blog.resolve();
+  }
+  for (const event of ['dialog', 'download', 'worker', 'frameattached', 'crash', 'pageerror']) {
+    page.on(event, () => stop('Unexpected ' + event));
+  }
+  context.on('page', other => { if (other !== page) stop('Unexpected window'); });
+  await context.routeWebSocket('**/*', socket => {
+    stop('Socket blocked');
+    return socket.close().catch(() => {});
+  });
+  context.on('requestfailed', request => {
+    if (request !== refused || blocked || !request.failure()?.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) {
+      return stop('Unexpected request failure');
+    }
+    blocked = true;
+    progress();
+  });
+  context.on('requestfinished', request => {
+    const identity = reads.get(request);
+    if (!identity || finished.has(request)) return stop('Missing delivery');
+    finished.add(request);
+    if (capture) {
+      captured.push(capture(request, identity).catch(() => stop('Unverified response ' + identity.type)));
+    }
+    progress();
+  });
+  page.on('framenavigated', frame => {
+    const matches = armed ? current === origin + '/' && frame.url() === origin + '/blog'
+      : frame.url() === origin + '/' && ++homeFrames <= 2;
+    if (frame !== page.mainFrame() || !matches) stop('Unexpected frame');
+    current = frame.url();
+  });
+  const session = await context.newCDPSession(page);
+  await session.send('Page.enable');
+  session.on('Page.frameRequestedNavigation', () => stop('Unexpected document navigation'));
+  session.on('Page.navigatedWithinDocument', event => {
+    // The router initializes history once at the existing address.
+    const matches = armed ? event.url === origin + '/blog' && ++transitions === 1
+      : event.url === origin + '/' && ++startup === 1;
+    if (event.navigationType !== 'historyApi' || !matches) stop('Unexpected history transition');
+  });
+  const seen = new Set();
+  await context.route('**/*', async route => {
+    const request = route.request();
+    try {
+      check();
+      if (!refused && !armed && request.resourceType() === 'script' && request.method() === 'GET' &&
+          request.postDataBuffer() === null && request.frame() === page.mainFrame() && sha(request.url()) === external) {
+        refused = request;
+        return await route.abort('blockedbyclient');
+      }
+      const identity = identify(request, page, origin);
+      const key = fingerprint(identity);
+      assert.equal(identity.source, armed ? '/blog' : '/');
+      assert(!seen.has(key) && seen.size < (armed ? total : homeCount));
+      seen.add(key);
+      reads.set(request, identity);
+      await deliver(route, key);
+    } catch {
+      stop('Refused ' + request.resourceType());
+      await route.abort().catch(() => {});
+    }
+  });
+  return {
+    check,
+    arm() {
+      check();
+      assert(!armed && current === origin + '/' && finished.size === homeCount && blocked);
+      armed = true;
+    },
+    async settle() {
+      const timeout = AbortSignal.timeout(5000);
+      timeout.onabort = () => stop('Incomplete delivery');
+      try { await (armed ? blog : home).promise; } finally { timeout.onabort = null; }
+      check();
+      assert.equal(finished.size, reads.size);
+      assert.equal(startup, 1);
+      assert.equal(homeFrames, 2);
+      assert.equal(transitions, armed ? 1 : 0);
+      await Promise.all(captured);
+      check();
+    },
+    async close() {
+      await context.close();
+      check();
+      assert.equal(finished.size, total);
+      assert.equal(current, origin + '/blog');
+      assert.equal(transitions, 1);
+      return (await Promise.all(captured)).sort((a, b) => fingerprint(a.request).localeCompare(fingerprint(b.request)));
+    },
+  };
+}
+
+async function view(page) {
+  const sample = await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map(img => img.decode()));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const link = document.querySelector('header nav a[href="/blog"]');
+    function paint(element) {
+      const style = getComputedStyle(element);
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return {
+        box: [x, y, width, height].map(Math.round),
+        face: [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight],
+        paint: [style.color, style.backgroundColor, style.display, style.visibility, style.opacity],
+        outline: [style.outline, style.outlineOffset],
+      };
+    }
+    return {
+      clientWidth: document.documentElement.clientWidth, title: document.title, theme: document.documentElement.dataset.theme,
+      images: [...document.images].map(img => [img.naturalWidth, img.naturalHeight]),
+      fonts: [...document.fonts].filter(font => font.status === 'loaded').map(font => font.family).sort(),
+      mainHeading: document.querySelector('h1').innerText,
+      link: paint(link), heading: paint(document.querySelector('h1')), banner: paint(document.querySelector('header')),
+      current: link.getAttribute('aria-current'), focus: document.activeElement === link,
+      focusVisible: link.matches(':focus-visible'), active: document.activeElement.localName,
+    };
+  });
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('DOM.enable');
+    await session.send('CSS.enable');
+    const { root } = await session.send('DOM.getDocument');
+    for (const [part, selector] of [['link', 'header nav a[href="/blog"]'], ['heading', 'h1']]) {
+      const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
+      sample[part].rendered = fonts.map(item => item.familyName).sort();
+      assert(fonts.length);
+    }
+  } finally { await session.detach(); }
+  return sample;
+}
+
+export async function measure(page, origin, external, input, policy) {
+  assert(['keyboard', 'click'].includes(input));
+  const guard = await monitor(page, origin, external, policy);
+  try {
+    page.setDefaultTimeout(5000);
+    await page.goto(origin + '/');
+    await guard.settle();
+    const action = { ...step, url: origin + '/blog' };
+    const target = await interactiveTarget(page, action, byRole, observedContainers);
+    const home = await view(page);
+    const tabs = [];
+    if (input === 'keyboard') {
+      for (let i = 0; i < 12; i++) {
+        guard.check();
+        await page.keyboard.press('Tab');
+        const active = await page.evaluate(() => {
+          const el = document.activeElement;
+          return { tag: el.localName, path: el.getAttribute('href'), visible: el.matches(':focus-visible') };
+        });
+        const [node] = await page.locator(':focus').ariaSnapshotJSON({ timeout: 1000 });
+        tabs.push({ ...active, role: node.role, name: node.name });
+        if (await target.evaluate(el => el === document.activeElement)) break;
+      }
+    }
+    const before = await view(page);
+    assert.equal(before.focus, input === 'keyboard');
+    const pinned = await prepareInteractive(page, target, action);
+    const witness = await target.evaluateHandle((link, keyboard) => {
+      if (keyboard && link !== document.activeElement) throw Error('Focus moved');
+      const clicks = [];
+      link.addEventListener('click', event => clicks.push({ trusted: event.isTrusted, detail: event.detail }), true);
+      return clicks;
+    }, input === 'keyboard');
+    try {
+      guard.arm();
+      if (input === 'keyboard') await page.keyboard.press('Enter');
+      else await pinned.act();
+      await page.waitForURL(origin + '/blog');
+      await page.getByRole('heading', { name: destination, exact: true, level: 1 }).waitFor();
+      await guard.settle();
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+      assert.equal(page.url(), origin + '/blog');
+      assert.deepEqual(await witness.jsonValue(), [{ trusted: true, detail: input === 'keyboard' ? 0 : 1 }]);
+    } finally { await witness.dispose(); await pinned.dispose(); }
+    const after = await view(page);
+    assert.equal(after.current, 'page');
+    assert.equal(after.mainHeading, destination);
+    assert.equal(page.url(), origin + '/blog');
+    const responses = await guard.close();
+    return { responses, evidence: { input, home, tabs, before, after } };
+  } catch (error) {
+    guard.check();
+    throw error;
+  }
+}
+
+export function comparisonPlan(inventory, input) {
+  assert(['keyboard', 'click'].includes(input));
+  return { start: '/', control, scope: step.scopePath, input, destination, path: '/blog', digest: fingerprint(inventory) };
+}
+
+export async function compareGuest(chromium, inventory, plan, hideScrollbars = false) {
+  assert.deepEqual(comparisonPlan(inventory, plan.input), plan);
+  assert.equal(inventory.responses.length, total);
+  const files = new Map();
+  let bytes = 0;
+  for (const row of inventory.responses) {
+    const body = validate(row);
+    bytes += body.length;
+    assert(bytes <= 12 * 1024 ** 2);
+    files.set(fingerprint(row.request), { headers: row.headers, body });
+  }
+  assert.equal(files.size, total);
+  const result = await isolated(chromium, false, async (context, page) => {
+    if (hideScrollbars) {
+      const session = await context.newCDPSession(page);
+      await session.send('Emulation.setScrollbarsHidden', { hidden: true });
+    }
+    return measure(page, virtual, inventory.external, plan.input, {
+      async deliver(route, key) {
+        const file = files.get(key);
+        assert(file);
+        await route.fulfill({ status: 200, headers: file.headers, body: file.body });
+      },
+    });
+  });
+  return result.evidence;
+}
