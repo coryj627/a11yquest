@@ -1,31 +1,38 @@
-// #357, #359 and #361. Only the disposable guest and its reviewed ZIP embed this.
+// #357, #359, #361 and #363. Only the disposable guest and its reviewed ZIP embed this.
 // Compare the offline and live inventories in declaration order, independent
 // of request, delivery, load and script parsing order.
-export function activeDocument(root) {
-  const scripts = [...root.scripts];
-  const styles = [...root.querySelectorAll('link')];
-  const external = scripts[0]?.defer ? undefined : scripts.shift();
-  if (scripts.length > 3 || styles.length > 3 || root.querySelectorAll('*').length > 512) throw Error();
-  for (const script of scripts) {
-    if (script.parentElement !== root.head || !script.defer || script.attributes.length !== 2 ||
-        script.textContent || !script.hasAttribute('src')) throw Error();
+export function activeDocument(root, multiple) {
+  const script = [], stylesheet = [], order = [], external = [];
+  let source = null;
+  if (root.querySelectorAll('*').length > 512) throw Error();
+  for (const el of root.querySelectorAll('script,link')) {
+    const js = el instanceof HTMLScriptElement;
+    const path = el.getAttribute(js ? 'src' : 'href');
+    if (el.parentElement !== root.head || !path || el.textContent) throw Error();
+    const withheld = multiple && path.startsWith('https://');
+    if (js) {
+      if (el.attributes.length !== (el.defer ? 2 : 1)) throw Error();
+      if (!el.defer && !withheld) {
+        if (multiple || source || script.length) throw Error();
+        source = path;
+      }
+    } else if (el.rel !== 'stylesheet' || el.attributes.length !== 2) throw Error();
+    const kind = js ? 'script' : 'stylesheet';
+    order.push([kind, Boolean(el.defer), Boolean(withheld)]);
+    if (withheld) external.push({ kind, path });
+    else if (!js || el.defer) (js ? script : stylesheet).push(path);
   }
-  for (const style of styles) {
-    if (style.parentElement !== root.head || style.rel !== 'stylesheet' || style.attributes.length !== 2 ||
-        !style.hasAttribute('href')) throw Error();
-  }
-  if (external && (external.parentElement !== root.head || external.attributes.length !== 1 ||
-      !external.getAttribute('src') || external.textContent)) throw Error();
-  const order = [...root.querySelectorAll('script,link')].map(el => el.tagName);
+  // In the multiple-refusal trial, both blocked and delivered elements
+  // consume the per-kind allowance. Keep the original single-script control.
+  if (root.scripts.length - Number(!!source) > 3 || root.querySelectorAll('link').length > 3) throw Error();
   const controls = [...root.querySelectorAll('a,h1,h2,h3,h4,h5,h6')].map(el =>
     [el.tagName, el.getAttribute('href'), el.textContent]);
-  return { source: external?.getAttribute('src') ?? null, script: scripts.map(el => el.getAttribute('src')),
-    stylesheet: styles.map(el => el.getAttribute('href')), order, controls };
+  return { source, script, stylesheet, order, controls, ...(multiple && { external }) };
 }
 
 // Use a browser-only binding instead of reading reports from application
 // console output. Bind it to this frame and each fresh document context.
-export async function observeAssets(native, observe, key, report, stop) {
+export async function observeAssets(native, observe, key, report, stop, multiple) {
   const { session, current } = native;
   let context, document;
   session.on('Runtime.executionContextCreated', ({ context: world }) => {
@@ -42,7 +49,7 @@ export async function observeAssets(native, observe, key, report, stop) {
   await session.send('Runtime.enable');
   await session.send('Runtime.addBinding', { name: key, executionContextName: key });
   await session.send('Page.addScriptToEvaluateOnNewDocument', { worldName: key,
-    source: '(' + observe + ')(' + JSON.stringify(key) + ', ' + activeDocument + ')' });
+    source: '(' + observe + ')(' + JSON.stringify(key) + ', ' + activeDocument + ', ' + multiple + ')' });
 }
 
 // Each new document owns its own request map. A repeated declaration can
@@ -75,6 +82,13 @@ export function firstParty(native, counts, stop, testOnly) {
       const prior = expected?.[pins.length];
       if (expected && (prior?.document !== pin.document || prior.script.length !== inventory.script.length ||
           prior.stylesheet.length !== inventory.stylesheet.length)) return stop('pageChanged');
+      if (inventory.external) {
+        // This binds declarations only. The guest never reads external bytes.
+        pin.blocked = inventory.external.map(({ kind, path }, index) => ({
+          kind, digest: digest([pin.document, index, kind, path]),
+        }));
+        if (prior && JSON.stringify(pin.blocked) !== JSON.stringify(prior.blocked)) return stop('refusalChanged');
+      }
       page = { doc, inventory, pin, prior, files: new Map() };
       pins.push(pin);
       for (const kind of ['script', 'stylesheet']) {

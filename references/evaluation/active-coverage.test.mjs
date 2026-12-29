@@ -1,4 +1,4 @@
-// #357, #359 and #361. Synthetic publication, simulated DNS and TLS. No live visitor,
+// #357, #359, #361 and #363. Synthetic publication, simulated DNS and TLS. No live visitor,
 // app-specific exception, prior asset inventory or provider access.
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
@@ -138,6 +138,16 @@ async function replay(t, app, saved, site, omit) {
   assert.equal(plan.assetDigests.length, 3);
   assert.equal(new Set(plan.assetDigests.map(pin => pin.document)).size, 3);
   const disclosure = JSON.stringify([saved, preview, app.handoff(saved.key)]);
+  if (site.offsite) {
+    assert(readFileSync(join(cwd, 'README.txt'), 'utf8').includes(coverage.notice));
+    for (const url of site.offsite.flat()) {
+      assert(!contents.includes(url));
+      assert(!disclosure.includes(url));
+    }
+    for (const { blocked } of plan.assetDigests) {
+      for (const { digest } of blocked) assert(!disclosure.includes(digest));
+    }
+  }
   if (site.order) {
     for (const path of site.order.flat()) assert(!disclosure.includes(path));
   }
@@ -566,7 +576,8 @@ function checkPages(result, net, site) {
   const scripts = inventory.reduce((n, item) => n + item.scripts, 0);
   const styles = inventory.reduce((n, item) => n + item.stylesheets, 0);
   assert.deepEqual(result.firstParty, { documents: 3, parsed: scripts, scriptLoads: scripts, styleLoads: styles, byPage: inventory });
-  assert.deepEqual(result.refusal, { pages: 3, denied: 1, failed: 1, network: 1, errors: 1, clicks: 2, anchors: 2 });
+  if (site.offsite) checkRefusals(result, net, site.offsite);
+  else assert.deepEqual(result.refusal, { pages: 3, denied: 1, failed: 1, network: 1, errors: 1, clicks: 2, anchors: 2 });
   const count = 3 + scripts + styles;
   assert.deepEqual([result.requests, result.idPauses, result.idResponses, net.connections.length], Array(4).fill(count));
   verifyOrder(net, site, pages);
@@ -733,4 +744,226 @@ test('declared inventories bind every page and every empty list before fresh ZIP
     if (omit === 'script:2') assert.deepEqual(result.firstParty.byPage, [{ scripts: 1, stylesheets: 2 }]);
     if (omit === 'network') assert.equal(result.coverage, undefined);
   });
+});
+
+// #363. The simulated host knows the declarations. No list, URL or prior
+// browser report is supplied to the guest as a reason to accept a refusal.
+const other = 'https://static.example.org/extra.js';
+const theme = 'https://assets.example.org/theme.css';
+const print = 'https://static.example.org/theme.css';
+const offsite = [[external, theme, other, print], [print, external], [other, theme]];
+
+function mixedRefusals(rows = offsite, reverse = false) {
+  const site = varyingSite([[style, script], [script, style], [style, script]], reverse);
+  site.offsite = rows;
+  function include(html, row) {
+    const tags = row.map(url => url.endsWith('.css') ? '<link rel="stylesheet" href="' + url + '">' :
+      '<script src="' + url + '"></script>').join('');
+    return html.replace(declaration, '').replace('</title>', '</title>' + tags);
+  }
+  site.body = include(site.body, rows[0]);
+  site.article = include(site.article, rows[1]);
+  site.scripts['/alpine'].body = include(site.scripts['/alpine'].body, rows[2]);
+  return site;
+}
+
+function checkRefusals(result, net, rows) {
+  const byPage = rows.map(row => row.map(url => url.endsWith('.js') ? 'script' : 'stylesheet'));
+  const total = rows.flat().length;
+  assert.deepEqual(result.refusal, { pages: rows.length, denied: total, failed: total, network: total, errors: total,
+    clicks: 2, anchors: 2, byPage });
+  assert.deepEqual(result.coverage.blocked, byPage.flatMap((row, index) => row.map(resource => ({
+    page: index + 1, resource, origin: 'external', decision: 'withheldBeforeLookup', count: 1,
+  }))));
+  assert.equal(result.coverage.actualImpact, 'unknown');
+  assert.equal(result.coverage.keyboard, 'unmeasured');
+  assert.equal(result.coverage.screenReader, 'unmeasured');
+  assert.match(result.coverage.notice, /layout.*controls.*links.*Enter/);
+  const ids = new Set();
+  for (const [i, group] of net.traffic.entries()) {
+    const refused = group.external ?? [];
+    assert.deepEqual(refused.map(item => item.url).sort(), rows[i].toSorted());
+    for (const item of refused) {
+      assert.equal(item.type, item.url.endsWith('.js') ? 'Script' : 'Stylesheet');
+      assert.equal(item.failures, 1);
+      assert.equal(item.responses, 0);
+      ids.add(item.id);
+      assert(!JSON.stringify(result).includes(item.url));
+    }
+  }
+  assert.equal(ids.size, total);
+}
+
+test('multiple external refusals have independent evidence on every page and in fresh ZIPs', async t => {
+  const make = await prepare(t, 'multiple');
+  for (const [name, rows] of [
+    ['eight blocks across three pages', offsite],
+    ['stylesheet first and no blocks on the middle page', [[theme, print], [], [external, other]]],
+    ['same two addresses on all pages', pages.map(() => [external, theme])],
+  ]) await t.test(name, async child => {
+    const app = make(child);
+    const site = mixedRefusals(rows);
+    const { visit, net } = await explore(child, app, site);
+    assert.equal(visit.status, 'complete', visit.refusal.stop);
+    checkPages(visit, net, site);
+    assert.deepEqual(visit.confirmed.map(step => [step.control.name, step.url, step.shows.name]), [
+      ['Guides', start + 'article', 'Guides'], ['Alpine Trails', start + 'alpine', 'Alpine Trails'],
+    ]);
+    const saved = await app('approve', { token: visit.approve });
+    assert.deepEqual(saved.coverage, visit.coverage);
+    assert.deepEqual(app.handoff(saved.key).coverage, saved.coverage);
+    const reversed = mixedRefusals(rows, true);
+    const fresh = await replay(child, app, saved, reversed);
+    assert.equal(fresh.result.unassisted.outcome, 'limited');
+    assert.deepEqual(fresh.result.unassisted.confirmed, ['step-1', 'step-2']);
+    assert.deepEqual(fresh.result.coverage, saved.coverage);
+    checkPages(fresh.result, fresh.net, reversed);
+  });
+});
+
+test('multiple external refusals disclose missing scripts and stylesheets by keyboard and Virtual', t =>
+  reviewCoverage(t, mixedRefusals(), brief, 'multiple'));
+
+test('multiple external refusals cannot share, skip or invent failure evidence', async t => {
+  const make = await prepare(t, 'multiple');
+  for (const channel of ['request', 'network', 'element']) {
+    // The same page contains two distinct addresses for each kind.
+    for (const position of [3, 4]) await t.test(channel + ' missing at ' + position, async child => {
+      const { visit, net } = await explore(child, make(child), mixedRefusals(), channel + ':1:' + position);
+      assert.equal(visit.status, 'interrupted');
+      assert.equal(visit.refusal.stop, 'incomplete');
+      assert.equal(visit.refusal.denied, 4);
+      assert.deepEqual(visit.refusal.byPage, []);
+      assert.deepEqual(visit.confirmed, []);
+      assert.equal(visit.coverage, undefined);
+      assert.equal(visit.approve, undefined);
+      assert.equal(net.traffic.length, 1);
+      assert.equal(net.traffic[0].external.filter(item => item.failures === 1 && !item.responses).length, 4);
+    });
+  }
+  await t.test('duplicate native failure alongside a missing failure', async child => {
+    process.once('trial-assets', session => {
+      // Duplicate only a script failure. The omitted report belongs to a
+      // stylesheet, independent of the order Chromium reports failures.
+      function repeat(event) {
+        if (event.type !== 'Script') return;
+        session.off('Network.loadingFailed', repeat);
+        session.emit('Network.loadingFailed', event);
+      }
+      session.on('Network.loadingFailed', repeat);
+    });
+    const { visit } = await explore(child, make(child), mixedRefusals(), 'network:1:4');
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.refusal.stop, 'network');
+    assert.equal(visit.approve, undefined);
+    assert.deepEqual(visit.confirmed, []);
+  });
+  for (const [name, code] of [
+    ['replaced blocked element', 'const node = document.scripts[0]; node.replaceWith(node.cloneNode(true));'],
+    ['synthetic stylesheet error', 'document.querySelector("link").dispatchEvent(new Event("error"));'],
+    ['independent script exception', 'throw Error();'],
+    ['dynamic evaluation', 'eval("void 0");'],
+    ['undeclared external stylesheet', 'const link = document.createElement("link"); link.rel="stylesheet"; link.href="https://static.example.org/more.css"; document.head.append(link);'],
+  ]) await t.test(name, async child => {
+    const site = mixedRefusals();
+    site.scripts[script].body += code;
+    const { visit, net } = await explore(child, make(child), site);
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.approve, undefined);
+    assert.deepEqual(visit.confirmed, []);
+    assert.equal(net.traffic.length, 1);
+  });
+});
+
+test('multiple external refusals stop on ambiguous or unsupported declarations before delivery', async t => {
+  const make = await prepare(t, 'multiple');
+  for (const [name, row, reason] of [
+    ['duplicate script', [external, theme, external], 'duplicate'],
+    ['duplicate stylesheet', [theme, other, theme], 'duplicate'],
+    ['too many scripts including first-party', [external, other, 'https://assets.example.org/more.js'], 'inert'],
+    ['too many stylesheets including first-party', [theme, print, 'https://assets.example.org/more.css'], 'inert'],
+    ['same-site absolute URL', [external, start + 'print.css'], 'scope'],
+    ['protected stylesheet', [external, 'https://assets.example.org/checkout.css'], 'scope'],
+    ['noncanonical path', ['https://assets.example.org/../extra.js', theme], 'scope'],
+    ['private address', ['https://127.0.0.1/extra.js', theme], 'scope'],
+    ['unexpected query', [external + '?x=1', print], 'scope'],
+    ['no starting refusal', [], 'missing'],
+  ]) await t.test(name, async child => {
+    const { visit, net } = await explore(child, make(child), mixedRefusals([row, [], []]));
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.refusal.stop, reason);
+    assert.equal(visit.approve, undefined);
+    assert.equal(visit.coverage, undefined);
+    assert.deepEqual(net.requests, ['/']);
+    assert.equal(net.traffic[0].document, undefined);
+  });
+});
+
+test('multiple external refusals must be verified independently on every fresh ZIP replay', async t => {
+  const make = await prepare(t, 'multiple');
+  const app = make(t);
+  const site = mixedRefusals();
+  const { visit, net } = await explore(t, app, site);
+  checkPages(visit, net, site);
+  const saved = await app('approve', { token: visit.approve });
+  const packet = structuredClone(app.handoff(saved.key));
+  packet.coverage.blocked.pop();
+  assert.throws(() => app.handoff(saved.key, packet), /handoff mismatch/);
+  await rejectPlanChanges(t, app, saved, [
+    plan => { delete plan.assetDigests[1].blocked; },
+    plan => { plan.assetDigests[0].blocked.pop(); },
+    plan => { plan.assetDigests[0].blocked.reverse(); },
+    plan => { plan.assetDigests[2].blocked[0].digest = plan.assetDigests[0].blocked[2].digest; },
+    plan => { plan.assetDigests[2].blocked[1] = plan.assetDigests[2].blocked[0]; },
+    plan => { plan.coverage.blocked[0].page++; },
+    plan => { plan.coverage.possibleEffects = []; },
+    plan => { plan.coverage.notice = 'All files loaded.'; },
+  ]);
+
+  for (const [name, index, replacement] of [
+    ['start stylesheet changed', 0, [external, print, other, theme]],
+    ['same counts, new script host', 1, [print, other]],
+    ['removed first refusal on arrival', 1, [external]],
+    ['same files, different order on destination', 2, [theme, other]],
+    ['removed stylesheet on destination', 2, [other]],
+    ['new script on destination', 2, [other, theme, external]],
+  ]) await t.test(name, async child => {
+    const next = mixedRefusals(offsite.with(index, replacement), true);
+    const { result, net } = await replay(child, app, saved, next);
+    assert.equal(result.unassisted.outcome, 'indeterminate');
+    assert.deepEqual(result.unassisted.confirmed, index === 2 ? ['step-1'] : []);
+    assert.equal(result.refusal.stop, index === 0 ? 'review' : 'pageChanged');
+    assert.equal(net.requests.at(-1), pages[index]);
+    assert(!net.sent.includes(pages[index]));
+    assert.equal(net.traffic.at(-1).external, undefined);
+    assert.equal(result.refusal.byPage.length, index);
+  });
+
+  for (const channel of ['network', 'request', 'element']) {
+    for (const [position, kind] of [[1, 'script'], [2, 'stylesheet']]) {
+      await t.test('missing destination ' + kind + ' ' + channel, async child => {
+        const { result, net } = await replay(child, app, saved, mixedRefusals(offsite, true),
+          channel + ':3:' + position);
+        assert.equal(result.refusal.stop, 'incomplete');
+        assert.equal(result.unassisted.outcome, 'indeterminate');
+        assert.deepEqual(result.unassisted.confirmed, ['step-1']);
+        assert.equal(result.refusal.denied, 8);
+        assert.equal(result.refusal.byPage.length, 2);
+        assert.equal(result.firstParty.documents, 2);
+        assert.equal(net.traffic[2].external.filter(item => item.failures === 1 && !item.responses).length, 2);
+        assert.deepEqual(result.coverage, saved.coverage);
+      });
+    }
+  }
+  for (const [name, file] of [['script', script], ['stylesheet', style]]) {
+    await t.test('changed first-party ' + name + ' on destination', async child => {
+      const next = mixedRefusals(offsite, true);
+      next.later = file;
+      const { result, net } = await replay(child, app, saved, next);
+      assert.equal(result.refusal.stop, 'assetChanged');
+      assert.equal(result.unassisted.outcome, 'indeterminate');
+      assert.deepEqual(result.unassisted.confirmed, ['step-1']);
+      assert(!net.traffic[2].sent.includes(file));
+    });
+  }
 });

@@ -1,10 +1,11 @@
-// Shared disposable guest for #353, #355, #357, #359 and #361.
+// Shared disposable guest for #353, #355, #357, #359, #361 and #363.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { start } from '../playwright/document-transport.mjs';
 import { bindCoverage, discloseCoverage } from './limited-coverage.mjs';
 import { concurrent, trialGuest } from './guest-trial.mjs';
+import { externalRefusals } from './external-refusals.mjs';
 import { activeDocument, firstParty, observeAssets } from './active-coverage.mjs';
 
 // Embedded in the existing offline, scriptless Chromium parse. Only the
@@ -30,23 +31,31 @@ function simpleDocument(html, inventory) {
   return inventory ? inventory(parsed) : source;
 }
 
-// Only the one original script element may report an error, and only on
-// the first document. Do not suppress page exceptions or rejection reports.
-function observeDocument(key, inventory) {
+// Allow only trusted errors on the exact refused elements. The host
+// independently checks the original declarations and the network failures.
+function observeDocument(key, inventory, multiple) {
   const say = inventory ? (...parts) => globalThis[key](key + ' ' + parts.join(' ')) : console.warn.bind(console, key);
   const stop = () => say('stop');
   let refused;
+  const loaded = new Map();
+  let atReady;
   addEventListener('error', event => {
     const el = event.target;
+    if (multiple && (el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) {
+      const js = el instanceof HTMLScriptElement;
+      const url = js ? el.src : el.href;
+      if (!event.isTrusted || !el.isConnected || el.parentElement !== document.head || loaded.has(el) ||
+          url !== el.getAttribute(js ? 'src' : 'href') || (atReady && atReady.get(el) !== url)) return stop();
+      loaded.set(el, url);
+      return say('error', js ? 'script' : 'stylesheet', url);
+    }
     if (!(el instanceof HTMLScriptElement)) return;
     if (!event.isTrusted || refused || document.scripts.length !== 1 ||
         el !== document.scripts[0] || !el.isConnected || el.src !== el.getAttribute('src')) return stop();
     refused = el;
-    say('error', el.src);
+    say('error', 'script', el.src);
   }, true);
   // Matching URLs alone would also accept a clone substituted after load.
-  const loaded = new Map();
-  let atReady;
   if (inventory) document.addEventListener('load', event => {
     const el = event.target;
     if (!(el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) return;
@@ -59,15 +68,15 @@ function observeDocument(key, inventory) {
   addEventListener('DOMContentLoaded', event => {
     if (!event.isTrusted || event.target !== document) return stop();
     let current;
-    try { current = inventory?.(document); }
+    try { current = inventory?.(document, multiple); }
     catch { return stop(); }
-    if (document.scripts.length !== Number(!!refused) + (current?.script.length ?? 0) ||
-        (refused && refused !== document.scripts[0])) return stop();
+    if (!multiple && (document.scripts.length !== Number(!!refused) + (current?.script.length ?? 0) ||
+        (refused && refused !== document.scripts[0]))) return stop();
     if (current) {
       // A stylesheet can report its load after DOMContentLoaded. Pin the
       // exact elements now and require every load at the normal guard cutoff.
       atReady = new Map();
-      for (const el of document.querySelectorAll('script[defer],link')) atReady.set(el, el.src || el.href);
+      for (const el of document.querySelectorAll('script,link')) atReady.set(el, el.src || el.href);
       for (const [el, url] of loaded) if (atReady.get(el) !== url) return stop();
       say('ready', JSON.stringify(current));
     }
@@ -82,7 +91,7 @@ function observeDocument(key, inventory) {
   }, true);
 }
 
-async function refusalTrial(page, native, counts, outside, signal, active) {
+async function refusalTrial(page, native, counts, outside, signal, active, multiple) {
   const { default: dns } = await import('node:dns/promises');
   const { default: https } = await import('node:https');
   const testOnly = {};
@@ -92,40 +101,31 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
   const probe = counts.refusal = { pages: 0, denied: 0, failed: 0, network: 0, errors: 0, clicks: 0, anchors: 0 };
   const nonce = globalThis.crypto.randomUUID();
   const { session } = native;
-  let doc, source, request, id, target, receipt, expected;
+  let doc, target, receipt, expected;
   const stop = reason => {
     if (!signal.aborted) probe.stop = reason;
     outside('unverified', 'script');
   };
+  const refusals = externalRefusals(native, probe, stop, testOnly, multiple);
   const assets = active && firstParty(native, counts, stop, testOnly);
   await session.send('Page.enable');
-  if (active) await observeAssets({ session, current: () => doc }, observeDocument, nonce, report, stop);
+  if (active) await observeAssets({ session, current: () => doc }, observeDocument, nonce, report, stop, multiple);
   else await page.addInitScript(observeDocument, nonce);
   await testOnly.prepare?.(page);
   session.on('Network.requestWillBeSent', event => {
-    if (active && assets.requested(event)) return;
-    if (event.type !== 'Script') return;
-    const entry = doc?.requests.get(source);
-    if (!doc || doc !== native.current() || probe.pages !== 1 || id || entry?.reason !== 'parser' ||
-        event.requestId !== entry.requestId || event.request.url !== source ||
-        event.loaderId !== doc.loader || event.frameId !== doc.frame || event.documentURL !== doc.url) return stop('identity');
-    id = event.requestId;
+    if (!['Script', 'Stylesheet'].includes(event.type) || assets && assets.requested(event)) return;
+    refusals.requested(event);
   });
   session.on('Network.loadingFailed', event => {
-    if (event.type !== 'Script' && event.requestId !== id) return;
-    if (!id || event.requestId !== id || event.type !== 'Script' || probe.network ||
-        !event.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) return stop('failure');
-    if (testOnly.omit !== 'network') probe.network++;
+    refusals.network(event);
   });
   session.on('Network.responseReceived', event => {
+    refusals.response(event);
     if (active && assets.received(event)) return;
-    if (['Script', 'Stylesheet'].includes(event.type) || event.response.url === source) stop('response');
+    if (['Script', 'Stylesheet'].includes(event.type)) stop('response');
   });
   page.on('requestfailed', item => {
-    if (item.resourceType() !== 'script') return;
-    if (item !== request || probe.failed ||
-        !item.failure()?.errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) return stop('request');
-    if (testOnly.omit !== 'request') probe.failed++;
+    if (['script', 'stylesheet'].includes(item.resourceType())) refusals.failed(item);
   });
   if (!active) page.on('console', message => report(message.text()));
   function report(text) {
@@ -133,8 +133,10 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
       return assets.report(text.slice(nonce.length + 1));
     }
     if (!text.startsWith(nonce + ' ')) return;
-    if (source && text === nonce + ' error ' + source && probe.pages === 1 && request && !probe.errors) {
-      if (testOnly.omit !== 'element') probe.errors++;
+    if (text.startsWith(nonce + ' error ')) {
+      const [, , kind, url, ...extra] = text.split(' ');
+      if (extra.length) return stop('element');
+      refusals.error(kind, url);
     } else if (target && text === nonce + ' click ' + target && probe.clicks === probe.pages - 1) {
       probe.clicks++;
     } else stop('element');
@@ -147,9 +149,9 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
 
   function confirm() {
     signal.throwIfAborted();
-    if (!receipt || !id || target || probe.denied !== 1 || probe.network !== 1 ||
-        probe.failed !== 1 || probe.errors !== 1 || probe.clicks !== probe.pages - 1 ||
-        probe.anchors !== probe.clicks) stop('incomplete');
+    if (!receipt || target || probe.clicks !== probe.pages - 1 || probe.anchors !== probe.clicks) stop('incomplete');
+    signal.throwIfAborted();
+    refusals.confirm();
     signal.throwIfAborted();
     if (active) assets.confirm();
     signal.throwIfAborted();
@@ -178,31 +180,23 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
       catch { return stop('inert'); }
       signal.throwIfAborted();
       if (doc !== native.current()) return stop('changed');
-      const declared = active ? inventory.source : inventory;
+      const source = active ? inventory.source : inventory;
+      const declarations = multiple ? inventory.external : source ? [{ kind: 'script', path: source }] : [];
+      if (first && !declarations.length) return stop('missing');
+      if (!first && !multiple && source) return stop('additional');
+      refusals.open(doc, declarations);
+      signal.throwIfAborted();
       if (first) {
-        if (!declared) return stop('missing');
-        let file;
-        try { file = publicAddress(declared); }
-        catch { return stop('scope'); }
-        if (file.origin === new URL(url).origin || !file.pathname.endsWith('.js') ||
-            unsafeGuestAction(file.pathname)) return stop('scope');
-        source = declared;
-        // Bind the public document, including the position and exact spelling
-        // of its one declaration. Never claim a digest of unrequested bytes.
-        receipt = hash('sha256', JSON.stringify([url, source, hash('sha256', body)]));
+        receipt = hash('sha256', JSON.stringify([url, multiple ? declarations : source, hash('sha256', body)]));
         if (expected && receipt !== expected) return stop('review');
-      } else if (declared) return stop('additional');
+      }
       if (active) assets.open(doc, url, body, inventory);
       target = undefined;
       probe.pages++;
     },
-    async deny(route) {
-      const item = route.request();
-      if (probe.pages !== 1 || target || request || item.url() !== source ||
-          item.isNavigationRequest() || item.postDataBuffer() || item.headers().authorization) return stop('script');
-      request = item;
-      probe.denied++;
-      await route.abort('blockedbyclient');
+    deny(route) {
+      if (target) return stop('transition');
+      return refusals.deny(route);
     },
     confirm,
   };
@@ -212,7 +206,8 @@ async function refusalTrial(page, native, counts, outside, signal, active) {
 // checkout. No exported script or permission is edited after approval.
 export function configure(insert, edit, perKind = 0) {
   // Numeric profiles retain the earlier fixed-count comparison trials.
-  assert([0, 1, 2, 3, 'declared'].includes(perKind));
+  assert([0, 1, 2, 3, 'declared', 'multiple'].includes(perKind));
+  const multiple = perKind === 'multiple';
   const active = perKind !== 0;
   concurrent(insert);
   if (active) insert('interactive',
@@ -224,21 +219,21 @@ export function configure(insert, edit, perKind = 0) {
   // independent of which stylesheet features the ZIP generator includes.
   insert('static-styles', '    const links = await parser.evaluate(html => {', [
     '    if (document.inspect) return await parser.evaluate(' +
-      (active ? 'html => (' + simpleDocument + ')(html, ' + activeDocument + ')' : simpleDocument) + ',',
+      (active ? 'html => (' + simpleDocument + ')(html, root => (' + activeDocument + ')(root, ' + multiple + '))' : simpleDocument) + ',',
     '      new TextDecoder("utf-8", { fatal: true }).decode(document.body));',
   ].join('\n'));
   insert('static-styles', '    document(url, body) {',
     '    trialSource() { return declaredStyles(page, { inspect: true, body: current.body }, signal); },');
   const observers = active ? [activeDocument, firstParty, observeAssets] : [];
-  insert('interactive', 'export async function protectInteractive', [...observers, observeDocument, refusalTrial].join('\n'));
+  insert('interactive', 'export async function protectInteractive', [...observers, observeDocument, externalRefusals, refusalTrial].join('\n'));
   insert('interactive', "  await context.route('**/*', async route => {",
-    '  const lab = await refusalTrial(page, initiators.native, counts, outside, stopped, ' + active + ');');
+    '  const lab = await refusalTrial(page, initiators.native, counts, outside, stopped, ' + active + ', ' + multiple + ');');
   // Replace these two blanket stops with the same two checks bound to the
   // denied request and trusted element. Keep the other stop paths intact.
   insert('interactive', "/* scripts */  page.on('requestfailed', request => { if (request.resourceType() === 'script') outside('scriptError', 'script'); });", '', '');
   insert('interactive', "/* scripts */    addEventListener('error', event => { if (event.target instanceof HTMLScriptElement) block(); }, true);", '', '');
   insert('interactive', "      requireScope(parsed?.origin === origin, 'origin', resource);", [
-    '      if (kind === "script" && parsed?.origin !== origin) {',
+    '      if ((kind === "script" || (' + multiple + ' && kind === "stylesheet")) && parsed?.origin !== origin) {',
     '        requireScope(++attempts <= 64, "limit", kind);',
     '        return await lab.deny(route);',
     '      }',
@@ -268,6 +263,9 @@ async function reviewWithVirtual(t, site, request, perKind) {
   await heading('Allow this guest journey?');
   const preview = await read('Allow exploration');
   assert.match(preview, /Limited coverage exercise[\s\S]*Allow exploration/);
+  if (perKind === 'multiple') {
+    assert.match(preview, /block scripts and stylesheets from other sites[\s\S]*layout[\s\S]*including blocked files/);
+  }
   if (perKind === 'declared') assert.match(preview, /up to three scripts and three stylesheets/);
   assert.deepEqual(net.lookups, []);
   process.once('trial-withheld', () => {});
@@ -279,7 +277,11 @@ async function reviewWithVirtual(t, site, request, perKind) {
   ]) {
     await heading(title);
     const text = await read(action);
-    assert.match(text, /Limited coverage[\s\S]*blocked one script[\s\S]*effect on any step is unknown[\s\S]*screen reader access were not tested/);
+    assert.match(text, /Limited coverage[\s\S]*effect on any step is unknown[\s\S]*screen reader access were not tested/);
+    if (perKind === 'multiple') {
+      assert.match(text, /blocked files from other sites[\s\S]*Page 1 blocked 2 scripts and 2 stylesheets[\s\S]*Page 2 blocked 1 script and 1 stylesheet[\s\S]*Page 3 blocked 1 script and 1 stylesheet/);
+      assert.match(text, /layout[\s\S]*controls[\s\S]*links[\s\S]*Enter/);
+    } else assert.match(text, /blocked one script/);
     if (perKind === 1) assert.match(text, /one script and one stylesheet from the site on each page/);
     if (perKind > 1) assert(text.includes(perKind + ' scripts and ' + perKind + ' stylesheets from the site on each page'));
     if (perKind === 'declared') {
@@ -289,7 +291,7 @@ async function reviewWithVirtual(t, site, request, perKind) {
     if (action !== 'Download journey ZIP') await press(action);
   }
   const paths = ['/', '/article', '/alpine'];
-  if (perKind === 'declared') {
+  if (perKind === 'declared' || perKind === 'multiple') {
     assert.equal(net.requests.length, paths.length + site.order.flat().length);
     assert.deepEqual(net.requests.filter(path => paths.includes(path)), paths);
     return;
