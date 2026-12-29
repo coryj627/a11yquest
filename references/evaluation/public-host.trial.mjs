@@ -5,26 +5,16 @@ import { appendFileSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
-import { fingerprint, isolated } from './application-runtime.mjs';
+import { fingerprint } from './application-runtime.mjs';
 import { copyBuild, withSite } from './comparison-host.mjs';
-import { approve, deployment, localRead, oneVisit } from './on-demand-broker.mjs';
+import { approve, deployment, localRead } from './on-demand-broker.mjs';
 import { visit } from './on-demand-guest.mjs';
 import { alternate, observed, prepareZip, runZip } from './on-demand-lab.mjs';
+import { checked, offline, pinnedGrant } from './public-host-lab.mjs';
 import { publicHost } from './public-host.mjs';
 
 const build = process.env.A11YQUEST_COMPARISON_BUILD;
 const options = { skip: !build, timeout: 90000 };
-
-function offline(run) {
-  return isolated(chromium, false, async context => {
-    const page = await context.browser().newPage({ offline: true, javaScriptEnabled: false,
-      serviceWorkers: 'block', acceptDownloads: false });
-    try {
-      await page.context().route('**/*', route => route.abort());
-      return await run(page);
-    } finally { await page.close(); }
-  });
-}
 
 // This reader receives only an operator-owned local socket and the two
 // rendered link observations. Derive every other request from scratch.
@@ -58,44 +48,6 @@ async function detached(t, site, parser, stages, prior, record) {
   });
 }
 
-// Stage digests remain separate from discovery. Compare only after the
-// host has verified the last response it can derive.
-function checked(host, external, compare) {
-  let expected, complete = false;
-  const commitments = [];
-  return {
-    predict(visible) {
-      host.predict(visible);
-      expected = compare.predict(visible);
-      return expected;
-    },
-    async read(key) {
-      const response = await host.read(key);
-      assert.equal(host.external, external);
-      const required = host.required();
-      if (expected && host.stats.verified === required.size) {
-        const actual = fingerprint([...required].sort());
-        assert.equal(actual, expected);
-        commitments.push(actual);
-        complete = true;
-      }
-      return response;
-    },
-    arrive() {
-      assert(complete);
-      host.arrive();
-      compare.arrive?.();
-      complete = false;
-      expected = undefined;
-    },
-    cancel() { host.cancel(); compare.cancel?.(); },
-    finish() {
-      assert(complete && commitments.length === 2);
-      return { publicRecord: host.finish(), commitments };
-    },
-  };
-}
-
 // Only a completed dual verification can establish this operator record.
 // A ZIP, its journey JSON or a public-only observation cannot establish it.
 const verified = new WeakMap();
@@ -127,34 +79,8 @@ async function paired(t, site, parser, height, input, previous, zip) {
   return { journey, ...result };
 }
 
-// A separate replay grant has no deployment handle or reference channel.
-// Every response must match an original receipt before discovery or delivery.
 function pinned(journey, zip) {
-  const record = verified.get(journey);
-  assert(record && record.review === zip.review && record.review === fingerprint(journey), 'Unknown review');
-  const spend = oneVisit();
-  return async (parser, port, signal) => {
-    spend();
-    const host = publicHost(parser, localRead.bind(null, port), record.publicRecord, signal);
-    let index = 0;
-    const channel = checked(host, record.external, { predict: () => record.commitments[index++] });
-    let refusal;
-    try {
-      const observation = await runZip(zip.cwd, record.review, {
-        ...channel,
-        async read(key) {
-          try { return await channel.read(key); }
-          catch (error) { refusal ??= error; throw error; }
-        },
-      });
-      assert.equal(observation, record.observation);
-      const result = channel.finish();
-      assert.deepEqual(result.commitments, record.commitments);
-      assert.deepEqual(result.publicRecord, record.publicRecord);
-      return result.publicRecord;
-    } catch (error) { throw refusal ?? error; }
-    finally { host.cancel(); }
-  };
+  return pinnedGrant(verified.get(journey), journey, zip);
 }
 
 async function replayAlone(t, site, journey, zip) {

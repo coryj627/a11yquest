@@ -162,6 +162,13 @@ export function broker(resources, load, expected, signal, policy) {
         throw error;
       }
     },
+    // The untrusted first visit has no deployment commitment. Expose
+    // fingerprints only once every independently derived read has settled.
+    checkpoint() {
+      require(predicted && used.size === receipts.size && receipts.size === required.size &&
+        required.isSubsetOf(new Set(receipts.keys())));
+      return { required: fingerprint([...required].sort()), receipts: fingerprint([...receipts].sort()) };
+    },
     arrive() {
       require(!arrived && predicted && receipts.size === required.size && used.size === receipts.size);
       arrived = true;

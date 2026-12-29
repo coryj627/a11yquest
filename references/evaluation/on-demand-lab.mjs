@@ -85,18 +85,29 @@ export async function runZip(cwd, review, session, options = {}) {
   return observation;
 }
 
+// An extracted directory supplied by a page or copied review JSON cannot
+// stand in for the host's verified offline installation.
+const prepared = new WeakSet();
+
+export function reviewedZip(zip, review) {
+  assert(prepared.has(zip) && zip.review === review, 'Unknown review');
+}
+
 export async function prepareZip(t, journey) {
   const zip = onDemandBundle(journey);
   const { cwd, contents } = await extract(t, () => zip, zip);
   for (const text of ['node:http', 'route.continue(', 'on-demand-broker.mjs', 'comparison-site.mjs', build,
     'next-router-state-tree=', 'chromium.launchPersistentContext', 'data:image/', 'broker-requirements.mjs',
-    'deployed-assets.mjs', 'segmentChunks', 'next/dist/', '.segment.rsc']) {
+    'deployed-assets.mjs', 'segmentChunks', 'next/dist/', '.segment.rsc',
+    'public-host.mjs', 'public-host-lab.mjs', 'untrusted-visit.mjs']) {
     assert(!contents.includes(text));
   }
   const { PATH, HOME, TMPDIR } = process.env;
   execFileSync('npm', ['ci', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'],
     { cwd, env: { PATH, HOME, TMPDIR }, timeout: 45000, stdio: 'pipe' });
-  return { cwd, review: zip.review };
+  const handle = Object.freeze({ cwd, review: zip.review });
+  prepared.add(handle);
+  return handle;
 }
 
 // Change one module's public address only in the router's response. The

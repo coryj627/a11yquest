@@ -32,7 +32,11 @@ export async function visit(chromium, plan, scope, channel, expected) {
   try {
     const { evidence } = await isolated(chromium, false, async (context, page) => {
       await page.setViewportSize({ width: 1280, height: scope.height });
-      const study = scope.study && (await import('./public-requirements.mjs')).comparison(context.browser(), scope.study);
+      // First contact has no trusted inventory. The ZIP always takes the
+      // original pinned path, including its checks before each delivery.
+      const incremental = scope.firstVisit === 'untrusted-v1' && !expected;
+      const study = scope.study && (await import('./public-requirements.mjs')).comparison(
+        context.browser(), scope.study, incremental);
       let links;
       const result = await measure(page, virtual, scope.external, plan.input, {
         async predict(session, arrived) {
@@ -56,7 +60,8 @@ export async function visit(chromium, plan, scope, channel, expected) {
         async confirm(session, arrived) {
           const paths = await visible(session, arrived);
           assert.deepEqual(paths.map(fingerprint).sort(), links, 'Changed visible links');
-          study?.confirm();
+          const final = incremental ? channel.confirm(arrived, fingerprint([...delivered].sort())) : undefined;
+          study?.confirm(final);
         },
         cancel: channel.cancel,
         arrive: channel.arrive,
