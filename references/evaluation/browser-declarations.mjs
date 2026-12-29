@@ -25,6 +25,13 @@ export async function declarations(parser, bytes, extended = false) {
       return matches[0][0];
     });
     const links = [...root.querySelectorAll('a[href^="/"]')].map(el => el.getAttribute('href'));
-    return { scripts, styles, preloads, fonts, images, links };
+    const result = { scripts, styles, preloads, fonts, images, links };
+    if (extended === 'router') {
+      result.pushes = [...root.querySelectorAll('script:not([src]):not([nomodule])')]
+        .filter(el => el instanceof HTMLScriptElement && !el.closest('noscript') &&
+          !el.hasAttribute('language') && ['', 'text/javascript', 'application/javascript'].includes(el.type) &&
+          el.textContent.includes('__next_f')).map(el => el.textContent);
+    }
+    return result;
   }, { markup: html, extended });
 }

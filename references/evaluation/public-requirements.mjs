@@ -1,5 +1,5 @@
-// #382. No build, filesystem, request log, router body, previous journey
-// or transport is an input to either prediction. Never dispatch a proposal.
+// #382 uses only startup and browser evidence. #384 separately tests
+// incremental predictions from delivered router data. Neither grants reads.
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { fingerprint } from './application-runtime.mjs';
@@ -32,8 +32,12 @@ export function initial(markup) {
 }
 
 // Reproduce the observed public client's prefetch key with Node's native
-// digest. Literal paths are hypotheses. Never infer a hidden route template
-// from a pending request or use this computation to grant a read.
+// digest. Never use a pending request to infer its own key.
+export function routerKey(source, path, segment) {
+  const param = hash('sha256', ['1', segment, '0', source].join(','), 'base64url').slice(0, 16);
+  return fingerprint({ source, path: path + '?_rsc=' + param, type: 'fetch', segment });
+}
+
 export function forecast(start, paths, source, tags = []) {
   assert(paths.length && paths.length <= limit && new Set(paths).size === paths.length);
   assert(source === '/' || source === '/blog');
@@ -45,8 +49,7 @@ export function forecast(start, paths, source, tags = []) {
   for (const path of paths) {
     assert(start.links.has(path) && /^\/(?:[a-z-]+(?:\/[a-z-]+)?)?$/.test(path));
     for (const segment of ['/_tree', (path === '/' ? '' : path) + '/__PAGE__']) {
-      const param = hash('sha256', ['1', segment, '0', source].join(','), 'base64url').slice(0, 16);
-      const key = fingerprint({ source, path: path + '?_rsc=' + param, type: 'fetch', segment });
+      const key = routerKey(source, path, segment);
       keys.set(key, segment === '/_tree' ? 'tree' : 'page');
     }
   }
@@ -86,26 +89,33 @@ export function score(proposal, required) {
 }
 
 export function comparison(browser, mode) {
-  assert(['strict', 'compare'].includes(mode));
+  assert(['strict', 'compare', 'router'].includes(mode));
   const sources = new Map(), late = new Map(), stages = [];
-  let start, html, header, home, cdp, previous;
+  let start, html, header, home, cdp, previous, router, commitment;
   return {
-    async document(body) {
+    async document(body, key) {
       assert(!start);
       const parser = await browser.newPage({ offline: true, javaScriptEnabled: false,
         serviceWorkers: 'block', acceptDownloads: false });
       try {
         await parser.context().route('**/*', route => route.abort());
-        start = initial(await declarations(parser, body, true));
+        const markup = await declarations(parser, body, mode === 'router' ? mode : true);
+        start = initial(markup);
         html = text.decode(body);
+        if (mode === 'router') {
+          const { routerRequirements } = await import('./router-evidence.mjs');
+          router = routerRequirements(start, markup.pushes, key);
+        }
       } finally { await parser.close(); }
     },
     source(key, body) {
       if (start.sources.has(key)) sources.set(key, text.decode(body));
     },
-    async beforeRead(key, path) {
-      if (start.base.has(key)) return;
-      assert(cdp && stages.length === 1);
+    async beforeRead(key, request) {
+      router?.beforeRead(key);
+      if (request.type !== 'script' || start.base.has(key)) return;
+      const { path } = request;
+      assert(cdp && (router || stages.length === 1));
       const elements = await tags(cdp);
       const stem = path.split('/').at(-1).slice(0, -3);
       late.set(key, {
@@ -113,8 +123,14 @@ export function comparison(browser, mode) {
         named: [html, ...sources.values()].some(source => source.includes(stem)),
       });
     },
+    response(key, body) {
+      router?.accept(key, body);
+    },
+    confirm() {
+      router?.confirm(commitment);
+    },
     async predict(session, paths, arrived) {
-      assert(stages.length === Number(arrived));
+      assert(router || stages.length === Number(arrived));
       cdp = session;
       assert.equal(sources.size, start.sources.size, 'Missing public input');
       const scripts = [...sources].filter(([key]) => start.base.get(key) === 'script');
@@ -124,13 +140,21 @@ export function comparison(browser, mode) {
       if (!arrived) header = new Set(paths);
       assert(header.isSubsetOf(new Set(paths)));
       const selected = arrived ? paths.filter(path => !header.has(path)) : paths;
+      const inputs = fingerprint([html, [...sources].sort(), paths, elements]);
+      if (router) {
+        const keys = router.begin(selected, arrived, inputs);
+        return digest => {
+          assert(typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest));
+          commitment = digest;
+          return keys;
+        };
+      }
       const current = forecast(start, selected, arrived ? '/blog' : '/', elements);
       // The reference reports cumulative keys. Retain the original proposal
       // unchanged and score new router work separately at the destination.
       if (!arrived) home = current;
       const proposal = new Map([...home, ...current]);
       const fresh = new Map([...current].filter(([, type]) => type === 'page' || type === 'tree'));
-      const inputs = fingerprint([html, [...sources].sort(), paths, elements]);
       const predicted = fingerprint([...proposal].sort());
       // Comparison with the reference happens only after the digest is fixed.
       return required => {
@@ -142,9 +166,10 @@ export function comparison(browser, mode) {
       };
     },
     finish() {
-      assert.equal(stages.length, 2);
+      const results = router ? router.finish() : stages;
+      assert.equal(results.length, 2);
       const held = [...late.values()];
-      return { stages, held: held.length, tagged: held.filter(row => row.element).length,
+      return { stages: results, held: held.length, tagged: held.filter(row => row.element).length,
         named: held.filter(row => row.named).length };
     },
   };

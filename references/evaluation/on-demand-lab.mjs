@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync, fork } from 'node:child_process';
 import { channel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
+import { constants, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { copyBuild } from './comparison-host.mjs';
+import { segmentChunks } from './dependency-records.mjs';
 import { extract } from '../playwright/zip.mjs';
 import { onDemandBundle } from './application-guest.mjs';
 
@@ -93,4 +97,24 @@ export async function prepareZip(t, journey) {
   execFileSync('npm', ['ci', '--ignore-scripts', '--offline', '--no-audit', '--no-fund'],
     { cwd, env: { PATH, HOME, TMPDIR }, timeout: 45000, stdio: 'pipe' });
   return { cwd, review: zip.review };
+}
+
+// Change one module's public address only in the router's response. The
+// copy has identical startup HTML, scripts, stylesheet and link layout.
+export function alternate(t) {
+  const copy = join(copyBuild(t, build), '.next');
+  const segment = name => join(copy, 'server/app', name + '.segments', name === 'index' ? '' : name, '__PAGE__.segment.rsc');
+  const old = readFileSync(segment('shop'));
+  const changes = segmentChunks(old).difference(segmentChunks(readFileSync(segment('index'))));
+  assert.equal(changes.size, 1);
+  const [path] = changes;
+  const replacement = path.replace(/[^/]+\.js$/, name => 'z' + name.slice(1));
+  assert.notEqual(path, replacement);
+  const original = old.toString();
+  const changed = original.replaceAll(path, replacement);
+  assert(!changed.includes(path) && segmentChunks(Buffer.from(changed)).has(replacement));
+  copyFileSync(join(copy, path.slice('/_next/'.length)), join(copy, replacement.slice('/_next/'.length)),
+    constants.COPYFILE_EXCL);
+  writeFileSync(segment('shop'), changed);
+  return copy;
 }

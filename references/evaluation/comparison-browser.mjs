@@ -194,8 +194,10 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
         if (predict) {
           const keys = await Promise.race([predict(session, armed), done]);
           check();
-          required = new Set(keys);
-          assert(required.size && required.size === keys.length && required.size <= 64);
+          // The router experiment extends its own set synchronously before
+          // releasing each verified parent response to the browser.
+          required = keys instanceof Set ? keys : new Set(keys);
+          assert(required.size && (keys instanceof Set || required.size === keys.length) && required.size <= 64);
           if (!seen.isSubsetOf(required)) stop('Unpredicted resource');
           check();
           gate.resolve();

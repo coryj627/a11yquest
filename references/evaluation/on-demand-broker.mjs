@@ -9,7 +9,7 @@ import { fingerprint } from './application-runtime.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { comparisonPlan, validate } from './comparison-browser.mjs';
 import { externalHint, responseHeaders, withSite } from './comparison-host.mjs';
-import { requirements, stageKeys } from './broker-requirements.mjs';
+import { prerequisites, requirements, stageKeys } from './broker-requirements.mjs';
 import { digest, inventory } from './deployed-assets.mjs';
 
 const MiB = 1024 ** 2;
@@ -19,7 +19,7 @@ const deployments = new WeakMap();
 // Use the installed framework to derive the same router parameters as the
 // application. No request can supply a new cache key or change a segment.
 export async function deployment(build, height = 800, study) {
-  assert(study === undefined || study === 'strict' || study === 'compare');
+  assert(study === undefined || ['strict', 'compare', 'router'].includes(study));
   assert(Number.isInteger(height) && height >= 480 && height <= 1200);
   const { document, arrival, files, binding } = inventory(build, { destination: '/blog' });
   const fromBuild = createRequire(join(dirname(build), 'package.json'));
@@ -64,6 +64,7 @@ export async function deployment(build, height = 800, study) {
   }
   const { parse } = fromBuild('next/dist/compiled/node-html-parser');
   const policy = requirements(build, parse, document, arrival, resources);
+  if (study === 'router') policy.parents = prerequisites(policy, resources);
   const members = [...resources].map(([key, { headers, pin, disposition }]) =>
     [key, fingerprint([headers, pin, disposition])]).sort();
   const scope = Object.freeze({ binding, height, external: externalHint(document),
@@ -154,7 +155,8 @@ export function broker(resources, load, expected, signal, policy) {
         required = keys;
         stages.push([...links]);
         predicted = true;
-        return [...keys].sort();
+        const sorted = [...keys].sort();
+        return policy.parents ? fingerprint(sorted) : sorted;
       } catch (error) {
         cancel();
         throw error;
@@ -170,6 +172,10 @@ export function broker(resources, load, expected, signal, policy) {
       require(entry && !used.has(key) && (!prior || prior.has(key)));
       require(entry.request.source === (arrived ? '/blog' : '/') && required.has(key));
       require(entry.request.type === 'document' ? !used.size : receipts.size > 0);
+      if (policy.parents && !policy.base.has(key) && entry.request.segment !== '/_tree') {
+        const parents = policy.parents.get(key);
+        require(parents && [...parents].some(parent => receipts.has(parent)));
+      }
       used.add(key);
       stats.reads++;
       stats.peak = Math.max(stats.peak, used.size - receipts.size);
