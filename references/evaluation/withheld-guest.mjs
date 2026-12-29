@@ -303,14 +303,14 @@ async function reviewWithVirtual(t, site, request, perKind) {
   assert.deepEqual(net.requests.filter((_, i) => i % width === 0), paths);
 }
 
-export async function reviewCoverage(t, site, brief, perKind = 0) {
+export async function reviewCoverage(t, site, brief, perKind = 0, setup = configure, review = reviewWithVirtual) {
   const { dir } = await trialGuest(t, (insert, edit) => {
-    configure(insert, edit, perKind);
+    setup(insert, edit, perKind);
     edit('web/browser.test.mjs', "'../references/playwright/document-transport.mjs'",
       JSON.stringify(new URL('../playwright/document-transport.mjs', import.meta.url).href), '');
     edit('web/browser.test.mjs', 'async function reader(page, limit = 110) {', [
-      reviewWithVirtual,
-      "test('limited coverage', t => reviewWithVirtual(t, " + JSON.stringify(site) + ', ' + JSON.stringify(brief) + ', ' + JSON.stringify(perKind) + '));',
+      review,
+      "test('limited coverage', t => " + review.name + "(t, " + JSON.stringify(site) + ', ' + JSON.stringify(brief) + ', ' + JSON.stringify(perKind) + '));',
     ].join('\n'));
   });
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot, PLAYWRIGHT_BROWSERS_PATH } = process.env;

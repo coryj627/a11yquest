@@ -136,10 +136,7 @@ export function bindCoverage(insert, edit, perKind) {
     'export function compileDiscovered({ key, source, coverage, refusalDigest, assetDigests,', '');
   edit(discovery, '  assert.equal(plan.steps.length, checks.length);',
     '  Object.assign(plan, { coverage, refusalDigest, ...(assetDigests && { assetDigests }) });');
-  edit('web/author.mjs', '    ...(guestMode && { guestMode }),', '    ...(plan?.coverage && { coverage: plan.coverage }),');
-  edit('web/reader-handoff.mjs', 'format: guestMode ? 2 : 1,', 'format: 3,', '');
-  edit('web/reader-handoff.mjs', '    ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),',
-    '    coverage: plan.coverage,');
+  coverageHandoff(edit);
 
   edit(runner, '/* fetch */      await guard.background.ready(plan.fetchDigests);',
     '/* fetch */      await guard.background.ready([]);', '');
@@ -174,6 +171,20 @@ export function bindCoverage(insert, edit, perKind) {
     '    if (result.coverage) assert.deepEqual(result.coverage, plan.coverage);',
   ].join('\n'), '');
   edit('web/replay.mjs', '    process.exitCode = exit;', "    if (result.coverage) console.log('Limited coverage.', result.coverage.notice);");
+  coverageProgress(edit);
+}
+
+// Shared by disposable trials only. The checks that justify limited
+// coverage and their network permissions stay specific to each trial.
+export function coverageHandoff(edit) {
+  edit('web/author.mjs', '    ...(guestMode && { guestMode }),', '    ...(plan?.coverage && { coverage: plan.coverage }),');
+  edit('web/reader-handoff.mjs', 'format: guestMode ? 2 : 1,', 'format: 3,', '');
+  edit('web/reader-handoff.mjs', '    ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),',
+    '    coverage: plan.coverage,');
+}
+
+export function coverageProgress(edit) {
+  const artifacts = 'web/artifacts.mjs';
   const summary = 'skills/a11yquest-interview/scripts/share.mjs';
   for (const file of [summary, artifacts]) {
     edit(file, "['completed', 'indeterminate']", "['limited', 'indeterminate']", '');
@@ -206,6 +217,11 @@ export function discloseCoverage(edit, perKind) {
   const scope = refusal + (perKind ? 'It will check ' + fileScope(perKind) : '');
   edit(page, "    if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change, 'briefCopy'),",
     "    if (!state.problem) work.append(el('p', 'Limited coverage exercise. " + scope + "Clicks and destinations may differ from the full site.'));");
+  coverageScreens(edit);
+}
+
+export function coverageScreens(edit) {
+  const page = 'web/app.js';
   edit(page, 'function resourceNotice(data) {', [
     'function resourceNotice(data) {',
     "  if (data.coverage) work.append(el('h2', 'Limited coverage'), el('p', data.coverage.notice));",
