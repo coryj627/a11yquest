@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { fingerprint } from './application-runtime.mjs';
+import { segmentChunks } from './dependency-records.mjs';
 import { broker, localRead } from './on-demand-broker.mjs';
 
 const document = { source: '/', path: '/', type: 'document' };
@@ -16,8 +17,11 @@ const home = { headers: { 'content-type': 'text/html' }, data: bytes('<h1>Home</
 const asset = { headers: { 'content-type': 'application/javascript' }, data: bytes('void 0') };
 const resources = new Map([document, script, router].map(request => [fingerprint(request), { request }]));
 
+const policy = { base: new Set([start, resource]), header: new Set(['header']), articles: new Set(['item']),
+  groups: new Map([['header', new Set()], ['item', new Set([fingerprint(router)])]]) };
+
 function session(read, prior, signal = new AbortController().signal) {
-  return broker(resources, read, prior, signal);
+  return broker(resources, read, prior && { receipts: prior }, signal, policy);
 }
 
 test('unrecognized, premature and repeated requests stop before their host read', async () => {
@@ -76,7 +80,7 @@ test('a replay cannot add a read or deliver changed bytes or metadata', async ()
 
 test('a trusted deployment pin is independently required even on the first visit', async () => {
   const changed = new Map([[start, { request: document, pin: '0'.repeat(64) }]]);
-  const host = broker(changed, async () => home, undefined, new AbortController().signal);
+  const host = broker(changed, async () => home, undefined, new AbortController().signal, policy);
   await assert.rejects(host.read(start), /Deployment changed/);
   assert.equal(host.stats.verified, 0);
 });
@@ -88,7 +92,7 @@ test('overlapping reads share one aggregate budget', async () => {
     if (request.type === 'document') return home;
     reserve(2 * 1024 ** 2);
     return asset;
-  }, undefined, new AbortController().signal);
+  }, undefined, new AbortController().signal, { ...policy, base: new Set(entries.keys()) });
   await host.read(start);
   const attempts = await Promise.allSettled(Array.from({ length: 7 }, (_, n) => host.read(n + 1)));
   assert(attempts.every(item => item.status === 'rejected'));
@@ -131,4 +135,65 @@ test('the HTTP transport accepts only a bounded read and never follows a redirec
     assert.equal(request.method, 'GET');
     assert.deepEqual(Object.keys(request.headers).sort(), ['connection', 'host']);
   }
+});
+
+test('segment imports resolve only literal paths and reject malformed streams', () => {
+  const source = '0:{}\n1:"/_next/static/chunks/main.js"\n2:I[100,["$1"],""]\n';
+  const chunks = text => [...segmentChunks(Buffer.from(text))];
+  assert.deepEqual(chunks(source + '3:X\n3:300\n3:C\n'), ['/_next/static/chunks/main.js']);
+  for (const extra of ['3:X\n3:300\n', '3:X\n3:1\n3:2\n3:C\n',
+    '3:X\n3:"/_next/static/chunks/no.js"\n3:C\n', '3:I[100,["$9"],""]\n',
+    '3:I[100,["/wrong.js"],""]\n', '3:X\n3:1\n3:C\n4:I[200,["$3"],""]\n']) {
+    assert.throws(() => chunks(source + extra), /Unsupported dependency records/);
+  }
+});
+
+test('the stage cannot close on missing, pending, late or substituted reads', async () => {
+  const extra = fingerprint({ ...script, path: '/alternative.js' });
+  const items = new Map(resources).set(extra, { request: { ...script, path: '/alternative.js' } });
+  const pending = Promise.withResolvers();
+  async function begin() {
+    const visit = broker(items, async entry => {
+      if (entry.request.type === 'document') return home;
+      if (entry.request.type === 'fetch') return pending.promise;
+      return asset;
+    }, undefined, new AbortController().signal, policy);
+    await visit.read(start);
+    visit.predict(['header']);
+    return visit;
+  }
+  const missing = await begin();
+  assert.throws(() => missing.arrive(), /Outside grant/);
+  const changed = await begin();
+  await assert.rejects(changed.read(extra), /Outside grant/);
+  assert.equal(changed.stats.reads, 1);
+  for (const bad of [[], ['header'], ['item'], ['header', 'item', 'item'], ['header', 'other']]) {
+    const visit = await begin();
+    await visit.read(resource);
+    visit.arrive();
+    assert.throws(() => visit.predict(bad));
+    await assert.rejects(visit.read(fingerprint(router)));
+  }
+  const visit = await begin();
+  await visit.read(resource);
+  visit.arrive();
+  visit.predict(['header', 'item']);
+  const read = visit.read(fingerprint(router));
+  assert.throws(() => visit.finish(), /Outside grant/);
+  pending.resolve({ headers: { 'content-type': 'text/x-component' }, data: bytes('delivery') });
+  await assert.rejects(read, { name: 'AbortError' });
+  assert.equal(visit.stats.verified, 2);
+  const late = await begin();
+  await late.read(resource);
+  late.arrive();
+  await assert.rejects(late.read(extra), /Outside grant/);
+});
+
+test('a second prediction cannot remove a requirement or extend the grant', async () => {
+  const visit = session(async () => home);
+  await visit.read(start);
+  const keys = visit.predict(['header']);
+  assert.deepEqual(new Set(keys), policy.base);
+  assert.throws(() => visit.predict(['header']), /Outside grant/);
+  await assert.rejects(visit.read(resource), { name: 'AbortError' });
 });

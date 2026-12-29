@@ -37,6 +37,8 @@ The host still stages and inspects local files. The server code, framework depen
 
 ## Reproduce
 
+These results describe the [fixed-count version](https://github.com/coryj627/a11yquest/tree/a9d002e7f515232d68653a98fea6e42039c5e2ea). Use that revision for the commands below. The [dynamic completion experiment](dynamic-broker-completion.md) updates this harness and requires new grants and ZIPs.
+
 Use Node 24, Playwright 1.66.0, the [pinned image and profile](isolated-browser.md#reproduce), cached npm dependencies and the owner’s installed local production build. Set `site` to its absolute checkout path and `profile` to the approved seccomp profile. The checkout was at `67d1873`. The trial checks build artifacts and delivered resources separately from the checkout ID.
 
 ```sh

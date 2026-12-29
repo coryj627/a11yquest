@@ -90,7 +90,7 @@ function bundle(result, mode = 'application') {
   };
   const runners = [mode + '-replay'];
   if (mode !== 'application') runners.push('comparison-browser');
-  if (mode === 'on-demand') runners.push('on-demand-guest');
+  if (mode === 'on-demand') runners.push('on-demand-guest', 'router-page');
   for (const name of ['isolated-launch', 'application-runtime', ...runners]) {
     const path = 'references/evaluation/' + name + '.mjs';
     files[path] = source(path);

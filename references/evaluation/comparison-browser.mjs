@@ -20,8 +20,8 @@ const media = {
 };
 const sha = bytes => hash('sha256', bytes);
 const routerPath = /^\/(?:blog(?:\/[a-z-]+)?|stats|outreach|shop)?$/;
-// The reference measured 27 responses at home and four more after
-// activation. Missing or extra work invalidates this frozen comparison.
+// Only the original capture comparison uses its frozen counts. The
+// on-demand guest instead requires each independently predicted key.
 const homeCount = 27, total = 31;
 const image = /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F(?:city-deluge|supercell-plains|mountain-lightning)\.png&w=1080&q=75$/;
 
@@ -77,23 +77,30 @@ export function validate({ request, headers, data }) {
 
 // Wait for completion of the measured build's actual requests, including
 // the deliberate external refusal. A timer or idle page cannot supply proof.
-async function monitor(page, origin, external, { capture, deliver, arrive, cancel }) {
+async function monitor(page, origin, external, { capture, deliver, arrive, cancel, predict, confirm }) {
   const context = page.context();
   const reads = new Map(), finished = new Set(), captured = [];
   const home = Promise.withResolvers(), blog = Promise.withResolvers();
+  const seen = new Set(), delivered = new Set();
+  let required, gate = Promise.withResolvers();
   let refused, blocked, failure, armed = false, current, transitions = 0;
   let startup = 0, homeFrames = 0;
   const stop = reason => {
     if (failure) return;
     failure = Error(reason);
+    gate.resolve();
     cancel?.();
     home.resolve();
     blog.resolve();
   };
   const check = () => { if (failure) throw failure; };
+  function complete() {
+    if (!blocked || finished.size !== seen.size || delivered.size !== seen.size) return false;
+    if (!predict) return finished.size === (armed ? total : homeCount);
+    return required && required.isSubsetOf(delivered) && seen.isSubsetOf(required);
+  }
   function progress() {
-    if (blocked && finished.size === homeCount) home.resolve();
-    if (blocked && finished.size === total) blog.resolve();
+    if (complete()) (armed ? blog : home).resolve();
   }
   for (const event of ['dialog', 'download', 'worker', 'frameattached', 'crash', 'pageerror']) {
     page.on(event, () => stop('Unexpected ' + event));
@@ -137,7 +144,6 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
       try { arrive?.(); } catch { stop('Unverified arrival'); }
     }
   });
-  const seen = new Set();
   await context.route('**/*', async route => {
     const request = route.request();
     try {
@@ -150,10 +156,18 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
       const identity = identify(request, page, origin);
       const key = fingerprint(identity);
       assert.equal(identity.source, armed ? '/blog' : '/');
-      assert(!seen.has(key) && seen.size < (armed ? total : homeCount));
+      assert(!seen.has(key) && seen.size < (predict ? 64 : armed ? total : homeCount));
       seen.add(key);
       reads.set(request, identity);
+      if (predict && identity.type === 'fetch') await gate.promise;
+      check();
+      if (required && !required.has(key)) {
+        stop('Unpredicted resource');
+        return await route.abort();
+      }
       await deliver(route, key, identity);
+      delivered.add(key);
+      progress();
     } catch {
       stop('Refused ' + request.resourceType());
       await route.abort().catch(() => {});
@@ -161,16 +175,40 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
   });
   return {
     check,
+    async beforeAction() {
+      if (confirm) await confirm(session, false);
+      check();
+    },
     arm() {
       check();
-      assert(!armed && current === origin + '/' && finished.size === homeCount && blocked);
+      assert(!armed && current === origin + '/' && complete());
       armed = true;
+      required = undefined;
+      gate = Promise.withResolvers();
     },
     async settle() {
       const timeout = AbortSignal.timeout(5000);
       timeout.onabort = () => stop('Incomplete delivery');
-      try { await (armed ? blog : home).promise; } finally { timeout.onabort = null; }
+      const done = (armed ? blog : home).promise;
+      try {
+        if (predict) {
+          const keys = await Promise.race([predict(session, armed), done]);
+          check();
+          required = new Set(keys);
+          assert(required.size && required.size === keys.length && required.size <= 64);
+          if (!seen.isSubsetOf(required)) stop('Unpredicted resource');
+          check();
+          gate.resolve();
+          progress();
+        }
+        await done;
+      } catch (error) {
+        check();
+        stop('Incomplete prediction');
+        throw error;
+      } finally { timeout.onabort = null; }
       check();
+      assert(complete());
       assert.equal(finished.size, reads.size);
       assert.equal(startup, 1);
       assert.equal(homeFrames, 2);
@@ -179,9 +217,12 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
       check();
     },
     async close() {
+      if (confirm) await confirm(session, true);
+      check();
+      assert(complete());
       await context.close();
       check();
-      assert.equal(finished.size, total);
+      assert(complete());
       assert.equal(current, origin + '/blog');
       assert.equal(transitions, 1);
       return (await Promise.all(captured)).sort((a, b) => fingerprint(a.request).localeCompare(fingerprint(b.request)));
@@ -254,6 +295,7 @@ export async function measure(page, origin, external, input, policy) {
         if (await target.evaluate(el => el === document.activeElement)) break;
       }
     }
+    await guard.beforeAction();
     const before = await view(page);
     assert.equal(before.focus, input === 'keyboard');
     const pinned = await prepareInteractive(page, target, action);
