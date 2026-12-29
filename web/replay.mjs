@@ -19,6 +19,12 @@ if (import.meta.main) {
   const manifest = JSON.parse(read('replay.json'));
   const { files, plan, reader } = manifest;
   for (const [name, digest] of Object.entries(files)) assert.equal(hash('sha256', read(name)), digest);
+/* article */  assert(target === 'browser' && !reader && plan.guestPolicy === 1 && plan.articlePolicy === 1);
+/* article */  assert(files['coverage.json'] && files['journey.spec.mjs'] && plan.steps.length === 2);
+/* article */  assert.deepEqual(plan.coverage, /* RESTRICTION */);
+/* article */  assert.deepEqual(JSON.parse(read('coverage.json')), { reviewKey: plan.reviewKey, coverage: plan.coverage });
+/* article */  assert(read('journey.spec.mjs').includes('const plan = ' + JSON.stringify(plan, null, 2) + ';'));
+/* article */  console.error('Limited coverage.', plan.coverage.notice);
   const id = randomUUID();
   const scope = { id, scriptSha256: files['journey.spec.mjs'], environment: plan.environment,
     project: plan.project, account: plan.account, signIn: plan.account ? true : undefined,
@@ -56,6 +62,10 @@ if (import.meta.main) {
     assert.equal(result.authorizedSteps, plan.steps.length);
     assert.deepEqual(result.unassisted.confirmed, scope.lowRisk.slice(0, result.unassisted.confirmed.length));
     const completed = result.unassisted.outcome === 'completed';
+/* article */    assert.deepEqual(result.coverage, plan.coverage);
+/* article */    assert(['limited', 'indeterminate'].includes(result.unassisted.outcome));
+/* article */    if (completed) assert(result.requests === 3 && result.anchorNavigations === 2 &&
+/* article */      !result.blockedRequests && result.commandCount === 3);
     assert.equal(completed, exit === 0);
     if (completed) assert.deepEqual(result.unassisted.confirmed, scope.lowRisk);
     save('runs/' + id + '.receipt', { result: results[0], exit });

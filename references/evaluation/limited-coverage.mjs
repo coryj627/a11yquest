@@ -136,7 +136,6 @@ export function bindCoverage(insert, edit, perKind) {
     'export function compileDiscovered({ key, source, coverage, refusalDigest, assetDigests,', '');
   edit(discovery, '  assert.equal(plan.steps.length, checks.length);',
     '  Object.assign(plan, { coverage, refusalDigest, ...(assetDigests && { assetDigests }) });');
-  coverageHandoff(edit);
 
   edit(runner, '/* fetch */      await guard.background.ready(plan.fetchDigests);',
     '/* fetch */      await guard.background.ready([]);', '');
@@ -147,7 +146,6 @@ export function bindCoverage(insert, edit, perKind) {
   const artifacts = 'web/artifacts.mjs';
   edit(artifacts, "  files['replay.json'] = json({ plan, reader, files: Object.fromEntries(",
     "  files['coverage.json'] = json({ reviewKey: plan.reviewKey, coverage: plan.coverage, refusalDigest: plan.refusalDigest });");
-  edit(artifacts, "  const filename = label + '-revision-' +", "  const filename = 'limited-' + label + '-revision-' +", '');
   edit(artifacts, "    files['README.txt'] = [", [
     "    files['README.txt'] = [",
     "      'Limited coverage exercise. Simulated pages only. Do not run against a live site.',",
@@ -171,39 +169,6 @@ export function bindCoverage(insert, edit, perKind) {
     '    if (result.coverage) assert.deepEqual(result.coverage, plan.coverage);',
   ].join('\n'), '');
   edit('web/replay.mjs', '    process.exitCode = exit;', "    if (result.coverage) console.log('Limited coverage.', result.coverage.notice);");
-  coverageProgress(edit);
-}
-
-// Shared by disposable trials only. The checks that justify limited
-// coverage and their network permissions stay specific to each trial.
-export function coverageHandoff(edit) {
-  edit('web/author.mjs', '    ...(guestMode && { guestMode }),', '    ...(plan?.coverage && { coverage: plan.coverage }),');
-  edit('web/reader-handoff.mjs', 'format: guestMode ? 2 : 1,', 'format: 3,', '');
-  edit('web/reader-handoff.mjs', '    ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),',
-    '    coverage: plan.coverage,');
-}
-
-export function coverageProgress(edit) {
-  const artifacts = 'web/artifacts.mjs';
-  const summary = 'skills/a11yquest-interview/scripts/share.mjs';
-  for (const file of [summary, artifacts]) {
-    edit(file, "['completed', 'indeterminate']", "['limited', 'indeterminate']", '');
-  }
-  edit(summary, "  const complete = result.outcome === 'completed';",
-    "  const complete = result.outcome === 'limited';", '');
-  edit(artifacts, "      (outcome === 'completed' ? confirmed !== length : confirmed === length)) {",
-    "      (outcome === 'limited' ? confirmed !== length : confirmed === length)) {", '');
-  edit(artifacts, '    reason: result.unassisted.reason };', '    coverage: result.coverage,');
-  edit(artifacts, 'function guestProgress(attempt, length) {', 'function guestProgress(attempt, length, coverage) {', '');
-  edit(artifacts, 'attempts.map(a => guestProgress(a, plan.steps.length))',
-    'attempts.map(a => guestProgress(a, plan.steps.length, plan.coverage))', '');
-  edit(artifacts, '  return { target, outcome, confirmed, unreached, channels: safe };', [
-    "  if (outcome === 'limited' || attempt.coverage !== undefined) {",
-    '    try { assert.deepEqual(attempt.coverage, coverage); }',
-    "    catch { return { target: 'browser', outcome: 'unknown' }; }",
-    '  }',
-    '  return { target, outcome, confirmed, unreached, channels: safe, coverage: attempt.coverage };',
-  ].join('\n'), '');
   // Require a simulated transport for the separate local test worker too.
   edit(artifacts, '  const flags = [];', "  assert(process.emit('limited-worker', dir));");
 }
@@ -217,19 +182,4 @@ export function discloseCoverage(edit, perKind) {
   const scope = refusal + (perKind ? 'It will check ' + fileScope(perKind) : '');
   edit(page, "    if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change, 'briefCopy'),",
     "    if (!state.problem) work.append(el('p', 'Limited coverage exercise. " + scope + "Clicks and destinations may differ from the full site.'));");
-  coverageScreens(edit);
-}
-
-export function coverageScreens(edit) {
-  const page = 'web/app.js';
-  edit(page, 'function resourceNotice(data) {', [
-    'function resourceNotice(data) {',
-    "  if (data.coverage) work.append(el('h2', 'Limited coverage'), el('p', data.coverage.notice));",
-  ].join('\n'), '');
-  edit(page, '    actions(...(s.canRevise ? [edit(s)] : []), exportButton(s));', '    resourceNotice(s);');
-  edit(page, '    route(s, plan.lastChild);\n    resourceNotice(s);', '    route(s, plan.lastChild);', '');
-  edit(page, '    const entry = button(version(s), () => {',
-    "    const entry = button('Limited coverage · ' + version(s), () => {", '');
-  edit(page, "    const complete = a.outcome === 'completed';", "    const complete = a.outcome === 'limited';", '');
-  edit(page, "    const outcome = { completed: 'Completed',", "    const outcome = { limited: 'Limited coverage',", '');
 }

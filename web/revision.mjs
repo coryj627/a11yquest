@@ -9,9 +9,7 @@ const unclearPair = 'Name the current choice and its replacement. For the last d
 const choiceHelp = 'Name the new choice, then the current choice shown in the saved plan. For example, “Select Wide instead of Compact.”';
 const buttonHelp = 'Name the new button and the current last dialog button. For example, “Activate Close instead of Proceed.” Keep the same stopping point.';
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-const valid = condition => {
-  if (!condition) throw new Problem(unclear, 'change');
-};
+const articleHelp = 'Name a different article, for example “Open Forest Trails instead.” The first link stays the same.';
 
 // The second line names a replacement for the existing final activation.
 // “Stop by” cannot create a new endpoint or add a dismissal to the plan.
@@ -46,6 +44,10 @@ function replacements(phrase) {
 // constrain the edit even when the new text looks like more instructions.
 export function revise(parent, request) {
   const { plan, draft } = parent;
+  const article = plan.articlePolicy === 1;
+  function valid(condition) {
+    if (!condition) throw new Problem(article ? articleHelp : unclear, 'change');
+  }
   valid(plan.discovered === 1 && !draft.definition.sequences.length);
   let lines;
   try { lines = briefSteps(request); }
@@ -61,13 +63,13 @@ export function revise(parent, request) {
   const words = lines[0].replace(/[.!]$/, '');
   const reminder = /(?:\. | and )(still cancel|keep (?:the )?same (.+))$/i.exec(words);
   const phrase = reminder ? words.slice(0, reminder.index) : words;
-  const start = plan.guestPolicy === 2 ? plan.start : undefined;
+  const start = plan.guestPolicy === 2 || article ? plan.start : undefined;
   const original = requirements(draft.tasks.join('\n'), start, retainPanel);
   const tasks = [...original.tasks];
   const expected = structuredClone(original.actions);
   const changes = new Map();
 
-  const pair = choiceEdit ?? (/^instead of expanding /i.test(phrase) ? undefined : replacements(phrase));
+  const pair = choiceEdit ?? (article || /^instead of expanding /i.test(phrase) ? undefined : replacements(phrase));
   const replacePanel = retainPanel && !pair;
   function only(matches) {
     const steps = plan.steps.filter(matches);
@@ -133,7 +135,17 @@ export function revise(parent, request) {
   const link = pick && (/^(open|follow)$/i.test(pick[1]) || (singleLink && same(pick[1], 'choose')));
   const field = /^change (?:the )?(.+?) to (.+?)(?: instead)?$/i.exec(phrase);
   const section = /^expand (.+?) instead and (stop when (?:the )?(.+?) appears?)$/i.exec(phrase);
-  if (replacePanel) {
+  if (article) {
+    const title = field && same(field[1], 'article') ? field[2] : undefined;
+    const find = /^find (.+?) and open the article(?: instead)?$/i.exec(phrase);
+    const from = /^instead of opening (.+?),? open (.+)$/i.exec(phrase);
+    const to = /^open (.+?) instead of (.+)$/i.exec(phrase);
+    const prior = from?.[1] ?? to?.[2];
+    const replacement = link ? pick[2] : title ?? find?.[1] ?? from?.[2] ?? to?.[1];
+    valid(replacement && !reminder && lastStep?.check === 'destination' &&
+      (!prior || same(unquote(prior), lastStep.control.name)));
+    changeLink(lastStep, unquote(replacement));
+  } else if (replacePanel) {
     // Only the section name may move. Reparse the complete request below
     // with the saved request block, even for an ordinary replacement name.
     const target = intentFor(lastStep);
@@ -248,7 +260,7 @@ export function revise(parent, request) {
   const unchanged = !route.problem && isDeepStrictEqual(route.actions, expected) &&
     route.stop === stop && isDeepStrictEqual(route.forbid, original.forbid);
   if (replacePanel) checkPanel(unchanged && !capability(route, plan.environment, false, true));
-  else valid(unchanged);
+  else valid(unchanged && (!article || !capability(route, plan.environment, false, false, true)));
   const listSource = singleLink && plan.environment === 'Public' && [1, 2].includes(plan.guestPolicy) &&
     changes.get(first.path) === 'target' && first.within?.role === 'listitem' && first.within.name
     ? first : undefined;
@@ -266,6 +278,8 @@ export function revise(parent, request) {
           (step.sealedPanel !== prior.sealedPanel) !== replacePanel)) return false;
     }
     if (renamed && !same(step.control.name, intentFor(prior).name)) return false;
+    if (article && (!isDeepStrictEqual(step.navigation, prior.navigation) ||
+        (renamed && step.url === prior.url))) return false;
     if ((pair || replacePanel) && (!isDeepStrictEqual(step.choice, prior.choice) || step.nativeFrom !== prior.nativeFrom ||
         !isDeepStrictEqual(step.navigation, prior.navigation))) return false;
     if (change === 'value' && step.value !== intentFor(prior).value) return false;

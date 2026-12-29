@@ -11,6 +11,7 @@ import { actionText, checkText, decisionText } from './guided.js';
 import { capability, menuRequest, openingMenu, permitsSoleHeading, proposal, repeatedResult, requirements, resolve } from './intent.mjs';
 import { menuTarget } from '../skills/a11yquest-playwright/scripts/menu-links.mjs';
 import { confirmedStep } from './interaction.mjs';
+import { restriction } from '../skills/a11yquest-playwright/scripts/restricted-article.mjs';
 import { revise } from './revision.mjs';
 
 function revisionFrom(file, { key, digest, request }) {
@@ -43,6 +44,9 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   const start = receipt('started');
   const { url, environment, route } = start;
   const interactive = source.interactive === true;
+  const article = source.articlePolicy === 1;
+  assert(article || source.articlePolicy === undefined);
+  assert.equal(start.articlePolicy, source.articlePolicy);
   assert.equal(start.interactive, source.interactive);
   assert.equal(start.xhrPolicy, source.xhrPolicy);
   assert.equal(start.fetchPolicy, source.fetchPolicy);
@@ -63,14 +67,24 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
   if (revision) {
     const prior = revision.parent.plan;
     assert.equal(prior.guestPolicy === 2, interactive);
+    assert.equal(prior.articlePolicy, source.articlePolicy);
     assert(prior.start === url && prior.environment === environment);
     assert.equal(revision.brief, tasks.join('\n'));
     assert.deepEqual(source.limits, revision.parent.source.limits);
   }
-  assert.deepEqual(route, JSON.parse(JSON.stringify(requirements(tasks.join('\n'), interactive ? url : undefined, revision?.retainPanel))));
-  assert(!route.problem && !capability(route, environment, simulateCart, interactive));
+  assert.deepEqual(route, JSON.parse(JSON.stringify(requirements(tasks.join('\n'), interactive || article ? url : undefined, revision?.retainPanel))));
+  assert(!route.problem && !capability(route, environment, simulateCart, interactive, article));
   const finish = receipt('finished');
   assert(finish.status === 'complete' && !finish.uncertain && finish.url === url && finish.environment === environment);
+  assert.equal(finish.articlePolicy, source.articlePolicy);
+  if (article) {
+    assert(start.permission && !start.interpretation && !finish.answers.length && !finish.interactive);
+    assert.equal(finish.commands, 3);
+    assert.equal(finish.requests, 3);
+    assert.equal(finish.blockedRequests, 0);
+    assert.equal(finish.anchorNavigations, 2);
+    for (const item of [source, start, finish]) assert.deepEqual(item.coverage, restriction);
+  }
   assert.equal(finish.xhrPolicy, source.xhrPolicy);
   assert.equal(start.evaluationPolicy, source.evaluationPolicy);
   assert.equal(finish.evaluationPolicy, source.evaluationPolicy);
@@ -152,7 +166,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     if (revision) assert.equal(landing, revision.parent.plan.landing);
   }
   const confirmed = [], answers = [], checks = [];
-  const context = { initial: evidence.browserState.value, steps: confirmed, simulateCart, interactive };
+  const context = { initial: evidence.browserState.value, steps: confirmed, simulateCart, interactive, article };
   const permissions = new Set([start.permission]);
   let parent, menu;
   for (const intent of actions) {
@@ -182,6 +196,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     assert(before.permission && !permissions.has(before.permission));
     if (followPermission !== undefined) assert.equal(before.permission, followPermission);
     if (interactive) assert.equal(before.authority, start.permission);
+    if (article) assert.equal(before.authority, undefined);
     permissions.add(before.permission);
     const decision = resolve(intent, before.observation, route, environment, previous, context);
     assert.deepEqual(decision, resolve(intent, evidence, route, environment, previous, context));
@@ -213,7 +228,8 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     }
     if (step.check === 'dialog') parent = before.observation.browserState.value;
     const check = { check: step.check };
-    if (interactive) {
+    if (article) assert(step.input === 'click' && step.control.role === 'link' && step.check === 'destination');
+    if (interactive || article) {
       check.input = step.input;
       if (step.nativeFrom !== undefined) check.nativeFrom = step.nativeFrom;
       check.scopePath = step.scopePath;
@@ -269,6 +285,7 @@ export function discovered(root, source, fixtureURL, collect, parentFile, simula
     forbid, { discoveredId, parent: revision?.parent.draft.definition.journey });
   const draft = { environment, tasks, assumptions: [], questions: [], definition,
     constraints: confirmed.map(step => actionText(step) + (step.url ? ' — ' + step.url : '')) };
+  if (article) draft.assumptions.push(restriction.notice);
   if (answers.length) draft.clarifications = answers.map(decisionText);
   if (revision) {
     const prior = revision.parent.draft.definition;
@@ -308,6 +325,7 @@ export function compileDiscovered({ key, source, observations, checks, landing, 
     : reviewed.draft.environment === 'Public'
     ? compileGuest(reviewed, mapping, limits) : compile(reviewed, mapping, undefined, limits);
   assert.equal(plan.steps.length, checks.length);
+  if (source.articlePolicy === 1) Object.assign(plan, { articlePolicy: 1, coverage: restriction });
   if (source.storagePolicy) plan.storagePolicy = source.storagePolicy;
   if (evaluationDigest || evaluationDigests) {
     assert(checks[0].check === 'destination' && checks[0].navigation?.area === 'header');

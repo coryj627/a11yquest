@@ -25,7 +25,7 @@ Timings exclude decisions, packaging, installation and other work outside the br
 
 ## What the experiment required
 
-- **Interpretation.** The [trial](../../../references/evaluation/restricted-article.mjs) reuses the existing named-link parser in a [disposable copy](../../../references/evaluation/guest-trial.mjs). It accepts only two distinct links on their respective pages, with the second explicitly identified as the article to open. It repeats the interpretation from the original receipts before saving. No interactive permission, revision, AI interpretation or broader action is available in this trial.
+- **Interpretation.** The [trial](https://github.com/coryj627/a11yquest/blob/8851ed1ca0843e7b5ee3e6e740e30113e955b2ac/references/evaluation/restricted-article.mjs) reuses the existing named-link parser in a [disposable copy](../../../references/evaluation/guest-trial.mjs). It accepts only two distinct links on their respective pages, with the second explicitly identified as the article to open. It repeats the interpretation from the original receipts before saving. No interactive permission, revision, AI interpretation or broader action is available in this trial.
 - **Isolation.** Each browser starts blank with empty cookies and origin storage. The [restricted guard](../../../skills/a11yquest-playwright/scripts/public-guest.mjs) keeps browser networking offline and brokers only the approved same-origin HTTPS documents. DNS and connection checks, response limits, redirect refusal, disabled page scripts, blocked workers, forms and downloads remain in force. The guest permits inline styling under the existing document policy. No missing file is assumed safe or optional.
 - **Interaction.** Recheck the full accessible name, unique control, ancestor chain, presentation, enabled state and exact address immediately before clicking. Pin the actual anchor. Require Chromium to report a link navigation in the original main frame to the expected address in the current tab. Stop on missing or conflicting evidence. Require a changed address, the expected document and a unique visible matching main heading.
 - **Handoff.** Show the limitation before the visit and each action, at plan review, on the saved version and at export review. Preserve it in the private reader handoff with the measured click and unmeasured keyboard fields. The ZIP has a filename beginning with `limited-`, a warning in its instructions and a checked coverage record. Verify that the manifest, record and embedded plan agree before creating a run permission.
@@ -33,7 +33,7 @@ Timings exclude decisions, packaging, installation and other work outside the br
 
 ## Controlled checks
 
-The [article tests](../../../references/evaluation/restricted-article.test.mjs) use unrelated simulated pages with language metadata, a form, navigation and list markup, six linked stylesheets, local and external scripts and an inline click handler. The worker requested just the three documents. Keyboard automation and Guidepup Virtual found the warning before all six decisions in the local authoring interface.
+The [article tests](https://github.com/coryj627/a11yquest/blob/8851ed1ca0843e7b5ee3e6e740e30113e955b2ac/references/evaluation/restricted-article.test.mjs) use unrelated simulated pages with language metadata, a form, navigation and list markup, six linked stylesheets, local and external scripts and an inline click handler. The worker requested just the three documents. Keyboard automation and Guidepup Virtual found the warning before all six decisions in the local authoring interface.
 
 All 13 modified ZIP replays stopped at the expected point. These included changes to the first link, address or location, a competing button, wrong or duplicate first headings, missing or ambiguous article links, a different or external address, a menu trigger and wrong or hidden final headings. Omitting the second browser navigation report also prevented approval despite a matching destination. Changing the coverage record, mode or reviewed destination in the manifest stopped the launcher before it issued a grant.
 
@@ -43,11 +43,11 @@ The [mode comparisons](guest-permissions.md#comparing-link-navigation-with-and-w
 
 ## Scope remaining
 
-The original study remains incomplete. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) still need independent author evidence. A test harness made the decisions. An author still needs to try saving, revising and downloading a journey independently. Any product integration should keep the coverage distinction visible and preserve the original interactive interruption.
+The original study remains incomplete. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) still need independent author evidence. A test harness made the decisions. An author still needs to try saving, revising and downloading a journey independently. The [subsequent app integration](restricted-article-authoring.md) preserves the warning and the original interactive interruption.
 
 ## Reproduce the isolated checks
 
-All 141 checks passed across the four commands below. Use the pinned packages and a populated offline cache. These commands run simulated sites only. The private rehearsal and public observation are excluded.
+At the [trial revision](https://github.com/coryj627/a11yquest/tree/8851ed1ca0843e7b5ee3e6e740e30113e955b2ac), all 141 checks passed across the four commands below. Use the pinned packages and a populated offline cache. These commands run simulated sites only. The private rehearsal and public observation are excluded.
 
 ```sh
 A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/restricted-article.test.mjs

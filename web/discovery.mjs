@@ -11,6 +11,7 @@ import { write } from './artifacts.mjs';
 import { Problem } from './author.mjs';
 import { observe } from './observations.mjs';
 import { exploration } from './exploration.mjs';
+import { watchArticle } from '../skills/a11yquest-playwright/scripts/restricted-article.mjs';
 import { startingAddress } from './guided.js';
 
 const expired = 'This visit is no longer available. Check the address again.';
@@ -62,7 +63,7 @@ export function reviewedMenu(rule) {
   };
 }
 
-export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy, menuData, nativeFrom, evaluationPolicy) {
+export async function openGuest(url, counts, signal, interactive = false, landing, styles, xhrPolicy, menuData, nativeFrom, evaluationPolicy, article = false) {
   const { chromium } = await import('../references/ilts-04/node_modules/@playwright/test/index.mjs');
   signal.throwIfAborted();
   const { PATH, HOME, USERPROFILE, TMPDIR, TEMP, SystemRoot } = process.env;
@@ -72,7 +73,8 @@ export async function openGuest(url, counts, signal, interactive = false, landin
     signal.throwIfAborted();
     const page = await browser.newPage({ acceptDownloads: false, serviceWorkers: 'block',
       javaScriptEnabled: interactive, offline: true, storageState: { cookies: [], origins: [] } });
-    const guard = interactive ? await protectInteractive(page, url, counts, signal, landing)
+    if (interactive && article) throw new Error();
+    let guard = interactive ? await protectInteractive(page, url, counts, signal, landing)
       : await protectGuest(page, url, counts, restrictRequests, signal);
     if (nativeFrom !== undefined) guard.forDialog(nativeFrom);
     if (evaluationPolicy === 3) await guard.forHeader();
@@ -84,6 +86,7 @@ export async function openGuest(url, counts, signal, interactive = false, landin
       if (!interactive || xhrPolicy !== 3) throw new Error();
       await guard.background.configureMenu(menuData);
     }
+    if (article) guard = await watchArticle(page, guard, counts);
     if (!interactive) guard.arm(url);
     const response = await page.goto(interactive ? await guard.begin() : url, { timeout: timeoutMs });
     if (interactive) await guard.background.ready();

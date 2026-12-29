@@ -130,6 +130,7 @@ export function describe({ draft, name, observations, reader, checks, landing, s
   });
   return { name, revision, ...(landing && { landing }), ...(source?.stylePolicy && { stylePolicy: source.stylePolicy }),
     ...(guestMode && { guestMode }),
+    ...(plan?.coverage && { coverage: plan.coverage }),
     ...(source?.menuDataPolicy && { menuReads: 1 }),
     ...(source?.menuDataPolicy === 2 && { menuDataPolicy: 2 }),
     ...(source?.storagePolicy && { storagePolicy: source.storagePolicy }),

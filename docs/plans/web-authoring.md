@@ -28,6 +28,8 @@ Anyone with access to the local workspace can see the name. Leave out secrets an
 
 Use a public site you have permission to visit. The default browser can follow a link, focus or hover over a link or button, expand a button, change a checkbox, select a choice under a heading and open a dialog from a named button. It can also check a simple dismissal. You can save a verified plan and download one version. Playwright can run it. Screen reader scripts are unavailable for new sites.
 
+For a journey that follows a link to a list and then opens one article, you can [choose restricted mode for an article](#follow-two-links-to-an-article). The usual guest mode stays selected unless you choose this option or the operator changes the default.
+
 For a [final expansion](specs/guided-discovery.md#final-expansion-with-requests-blocked) such as “Expand Billing history”, review what the browser can do. It must find one button that opens its own hidden section. The browser blocks further requests before pressing it and stops after checking the section. It cannot fill in or submit billing information.
 
 To [change that final section](specs/guided-discovery.md#changing-the-final-section), open **Revise journey** and name the new section. For example, “Expand Public records instead of Billing history.” Check both section names before allowing the visit. The browser must find the new section on the same page and block further requests before opening it. The original stays saved.
@@ -128,6 +130,18 @@ During a question, **Review AI request** is optional. Check the last confirmed a
 
 If exploration stops, read the first unconfirmed instruction and anything still to do. **Edit brief** returns to the relevant line. Correct the wording and review a fresh visit. Earlier choices may appear as reminders. You decide again. A missing control or uncertain result alone does not establish a website defect. See [how the guided review was checked](specs/guided-discovery.md#verification).
 
+### Follow two links to an article
+
+After entering a public address, select **Use restricted mode for an article**. Give both link names in order. For example, “Go to Guides, find Alpine Trails and open the article.” The browser looks for an existing link. It cannot search the site, fill in a form or open a menu.
+
+**Limited coverage** means that page scripts and linked stylesheets stay blocked. That can change the layout, which controls appear, where links lead and whether the keyboard works. A verified click says nothing about access with Tab, Enter or a screen reader. The app never switches to this mode by itself after an interrupted visit.
+
+1. Choose **Review new site**. Check the two steps. **Return without visiting** keeps your wording and selection. **Allow starting visit** opens just the starting page.
+2. Review each link, address and expected result before choosing **Allow this action**. If the browser cannot verify the link or arrival, the journey stops.
+3. Check the plan. **Approve and save plan** saves this revision. An optional Playwright run needs its own permission.
+4. To change the article, choose **Revise journey** on the latest version. For example, “Open Forest Trails instead.” **Review change** stays local. The first link and browser mode stay the same. Review and allow the visits again before saving.
+5. Choose **Review export** on the version you want. Its ZIP name begins with `limited-` and includes the revision number. The warning travels with it. [Replay checks both links and destinations again](specs/restricted-article-authoring.md#verification).
+
 ## Review an AI interpretation
 
 For a new site, you can write instructions in your own words. For a saved journey, describe what to change. Use only public or sample data. To continue without sharing, use **Review new site** or **Review change**.
@@ -148,7 +162,7 @@ If the app cannot verify a suggestion, choose **Return to your change** or **Ret
 ## Revise a journey on a new site
 
 1. Open the latest version in **Saved journeys**. Choose **Revise journey**. Check the saved steps below the field and describe what to change, such as “Open News instead.” Keep the starting address, other actions and restrictions.
-2. Choose **Review change** for local review or [review an AI interpretation](#review-an-ai-interpretation). This first check stays local. Compare the proposed steps with your request. **Decline visit** keeps your wording. Choose **Review change** again when you’re ready. In restricted mode, use **Return without visiting**.
+2. Choose **Review change** for local review. You can also [review an AI interpretation](#review-an-ai-interpretation) when available. Restricted article edits use local review only. This first check stays local. Compare the proposed steps with your request. **Decline visit** keeps your wording. Choose **Review change** again when you’re ready. In restricted mode, use **Return without visiting**.
 3. If the change looks right, allow a fresh guest visit. The browser needs to reach the changed step again. Check the revised scope before allowing the journey. Restricted mode still requires each action separately. A change to an unrelated control can stop the edit.
 4. Review the differences and stopping point. **Approve and save plan** creates the next revision. The original version keeps its results. Each version needs separate permission to run.
 

@@ -58,7 +58,7 @@ Browser evidence, assumptions and unmeasured reader position and speech remain s
 
 [#215](https://github.com/coryj627/a11yquest/issues/215) · [Milestone plan](../unfamiliar-site-authoring.md#delivery-order) · [Why mode matters](guest-permissions.md#comparing-link-navigation-with-and-without-scripts) · [Author review](../web-authoring.md#explore-a-new-site)
 
-Public journeys use **handoff format 2**. Read `guestMode` from the packet. The [saved revision](../../../web/author.mjs) supplies its own verified policy even if the operator now uses a different mode. Policy 1 means `restricted` with page scripts disabled. Policy 2 means `interactive` with scripts subject to the visit limits. The mode alone cannot establish which scripts ran. Keep the step’s exact control, scope, presentation and transition. Two pages with matching headings can have different addresses.
+[Restricted article journeys](restricted-article-authoring.md) use **handoff format 3**, which includes the required limited coverage record. Other public journeys use **handoff format 2**. Read `guestMode` from the packet. The [saved revision](../../../web/author.mjs) supplies its own verified policy even if the operator now uses a different mode. Policy 1 means `restricted` with page scripts disabled. Policy 2 means `interactive` with scripts subject to the visit limits. The mode alone cannot establish which scripts ran. Keep the step’s exact control, scope, presentation and transition. Two pages with matching headings can have different addresses.
 
 | Evidence | What the reader planner can use |
 | --- | --- |

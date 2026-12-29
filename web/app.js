@@ -10,7 +10,7 @@ if (hasLink) {
   history.replaceState(null, '', '/');
 }
 let prepared;
-let discovery;
+let discovery, restrictedArticles;
 let observedUrl;
 let busy = false;
 
@@ -203,6 +203,7 @@ function editor(input = {}, initial = false) {
   else $('privateName').value = input.privateName ?? '';
   const url = $('url');
   const brief = $('brief');
+  const article = $('restrictedArticle');
   url.value = input.url || '';
   brief.value = input.brief || '';
   // Native focus can leave the instruction just outside a magnified viewport.
@@ -212,6 +213,7 @@ function editor(input = {}, initial = false) {
   function draft() {
     const lines = stepLines(brief.value);
     return { url: url.value, brief: brief.value, source: input.source, revision: input.revision ?? 1,
+      ...(exploring && article.checked && { restrictedArticle: true }),
       privateName: input.source ? input.privateName : $('privateName').value.trim() || undefined,
       earlier: input.earlier?.filter(answer => url.value === input.url &&
         answer.prefix.every((line, i) => lines[i]?.[0].trim() === line)),
@@ -262,7 +264,9 @@ function editor(input = {}, initial = false) {
         } else preparedOption.replaceWith(examples);
       }
       exploring = next;
-      tools.hidden = interpret.hidden = help.hidden = !exploring;
+      $('articleOption').hidden = !exploring || !restrictedArticles;
+      if (!exploring && url.value) article.checked = false;
+      tools.hidden = interpret.hidden = help.hidden = !exploring || article.checked;
       hint.textContent = exploring
         ? 'A domain uses HTTPS. Review new site shows the address before you allow a visit.'
         : 'Use a prepared site or enter a public domain or full HTTPS address. No visit until you allow it.';
@@ -270,6 +274,8 @@ function editor(input = {}, initial = false) {
       submit.firstChild.textContent = exploring ? 'Review new site ' : 'Review plan ';
       privacy.lastChild.textContent = exploring ? 'Review stays local. No visit or AI sharing.' : 'Review plan stays local. No AI sharing.';
     }
+    article.checked = input.restrictedArticle === true;
+    article.onchange = updateAddressActions;
     url.oninput = updateAddressActions;
     updateAddressActions();
     tools.querySelector('p').id = 'guestHint';
@@ -643,12 +649,13 @@ function explore(draft, interpretation) {
     }
     display(2, state.problem ? 'Check your instructions' : state.interactive ? 'Allow this guest journey?' : 'Allow the starting visit?');
     work.append(el('p', state.url, 'lead'));
+    if (state.articlePolicy) resourceNotice(state);
     if (previous) work.append(el('h2', 'Your requested change'), el('p', draft.change, 'briefCopy'),
       el('p', state.interactive ? 'The original stays saved.' : 'The browser needs a fresh visit to reach and check the changed steps. You decide before each action. The original stays saved.'));
     if (state.problem) {
       work.append(el('p', 'Line ' + state.problemLine + ' — ' + explanation[state.problem]),
         el('p', 'No page was requested.'), original());
-      if (!interpretation) work.append(el('p', 'For help with the wording, choose Edit brief and then Review AI interpretation.'));
+      if (!interpretation && !state.articlePolicy) work.append(el('p', 'For help with the wording, choose Edit brief and then Review AI interpretation.'));
       return actions(button('Edit brief', () => leave(state, true), true));
     }
     if (state.interactive) {
@@ -695,6 +702,7 @@ function explore(draft, interpretation) {
       return actions(button('Decline visit', () => leave(state, true)),
         button('Allow exploration', () => advance(state), true));
     }
+    if (state.articlePolicy) work.append(el('h2', 'Steps to try'), list(state.remaining.map(requirement), true));
     work.append(el('p', 'Open this page once as a signed-out guest. You decide about each action separately.'),
       list(['The site receives the page request and your network address. Your brief and saved accounts stay here. No AI request is sent.',
         state.environment === 'Local' ? 'This controlled test site allows sample values and dialogs.'
@@ -783,6 +791,7 @@ function explore(draft, interpretation) {
     const { step } = state;
     display(3, 'Allow action ' + (state.confirmed.length + 1) + '?');
     context(state);
+    if (state.articlePolicy) resourceNotice(state);
     const action = el('section', '', 'nextAction');
     action.append(el('h2', actionText(step)));
     if (state.previousItem) {
@@ -1056,7 +1065,7 @@ function explore(draft, interpretation) {
       el('p', state.environment + ' site · Fresh guest session · No sign-in', 'muted'));
     if (state.landing && state.landing !== state.url) work.append(el('p', 'Opened at ' + state.landing));
     const publicReview = complete && state.approve && state.environment === 'Public';
-    if (publicReview) work.append(guestEvidence(state.interactive ? 'interactive' : 'restricted'));
+    if (publicReview && !state.articlePolicy) work.append(guestEvidence(state.interactive ? 'interactive' : 'restricted'));
     if (state.confirmed.length) {
       const steps = el('ol', '', 'route');
       for (const step of state.confirmed) {
@@ -1119,7 +1128,8 @@ function explore(draft, interpretation) {
       draft.brief = state.tasks.join('\n');
       render(state);
     }, 'Checking your change locally…');
-  } else request('explorepreview', { url: draft.url, brief: draft.brief, privateName: draft.privateName }, render, 'Checking your instructions locally…');
+  } else request('explorepreview', { url: draft.url, brief: draft.brief, privateName: draft.privateName,
+    ...(draft.restrictedArticle && { restrictedArticle: true }) }, render, 'Checking your instructions locally…');
 }
 
 function preview(input) {
@@ -1185,6 +1195,7 @@ function clarify(input, { task, index, options, previous }) {
 }
 
 function resourceNotice(data) {
+  if (data.coverage) work.append(el('h2', 'Limited coverage'), el('p', data.coverage.notice));
   if (data.menuDataPolicy === 2) work.append(el('p', 'Other menu links can change within the reviewed list. Each run must find your link in the same section and verify the same destination.'));
   else if (data.menuReads) work.append(el('p', 'The browser loaded one checked menu file. Each run must load the same file and verify the menu again.'));
   const count = data.withheldFetches;
@@ -1221,7 +1232,7 @@ function route(data, container = work) {
   container.append(el('h2', 'Starting point'), el('p', data.url),
     el('p', [data.project, data.environment, start].filter(Boolean).join(' · '), 'muted'));
   if (data.landing && data.landing !== data.url) container.append(el('p', 'Opened at ' + data.landing));
-  if (data.guestMode) container.append(guestEvidence(data.guestMode));
+  if (data.guestMode && data.coverage?.mode !== 'restricted') container.append(guestEvidence(data.guestMode));
   const steps = el('ol', '', 'route');
   for (const [i, s] of data.steps.entries()) {
     const row = el('li');
@@ -1237,6 +1248,8 @@ function route(data, container = work) {
 
 function revisionEditor(previous, change) {
   show(1, 'Revise your journey', { journey: previous, stages: guestStages });
+  const article = previous.coverage?.mode === 'restricted';
+  if (article) resourceNotice(previous);
   const options = previous.steps.filter(s => s.selectedOption);
   const close = previous.steps.at(-1)?.closeButton;
   const section = previous.steps.at(-1)?.finalSection;
@@ -1251,7 +1264,9 @@ function revisionEditor(previous, change) {
   if (section) work.append(el('p', 'The last step expands “' + section + '”. The journey stops when the section opens.'));
   const label = el('label', 'What should change?');
   label.htmlFor = 'change';
-  const example = section
+  const example = article
+    ? 'Name a different article on the same page. For example, “Open Forest Trails instead.” The first link and restricted mode stay the same.'
+    : section
     ? 'To expand a different section, try “Expand News instead.” The earlier steps stay the same.'
     : options.length
     ? 'Name both the new and current choices. For example, “Select Wide instead of Compact.”' +
@@ -1270,9 +1285,9 @@ function revisionEditor(previous, change) {
   input.autocomplete = 'off';
   input.setAttribute('aria-describedby', hint.id);
   input.value = change ?? '';
-  work.append(label, hint, input, el('p', 'Review change stays local. For help with wording, review the optional AI request before sharing.', 'hint'));
+  work.append(label, hint, input, el('p', article ? 'Review change stays local.' : 'Review change stays local. For help with wording, review the optional AI request before sharing.', 'hint'));
   actions(button('Back to saved version', () => openSaved(previous.key)),
-    button('Review AI interpretation', () => reviewInterpretation({ previous, change: input.value })),
+    ...(article ? [] : [button('Review AI interpretation', () => reviewInterpretation({ previous, change: input.value }))]),
     button('Review change', () => explore({ previous, change: input.value }), true));
   route(previous);
   if (change !== undefined) input.focus();
@@ -1365,11 +1380,11 @@ function results(s) {
     work.append(el('p', 'The browser checked the steps during exploration. No separate test has run.'),
       el('p', 'This revision is saved on this computer. You can finish here' +
         (s.canRevise ? ', revise it' : '') + ' or review the ZIP before downloading.'));
+    resourceNotice(s);
     actions(...(s.canRevise ? [edit(s)] : []), exportButton(s));
     const plan = details('Review the saved plan', el('div'));
     work.append(plan);
     route(s, plan.lastChild);
-    resourceNotice(s);
     work.append(el('h2', 'Optional test'), el('p', 'A Playwright test visits the site again. You can review the steps before allowing a run.'),
       button('Review Playwright run', () => permit(s)), button('Start a new journey', () => editor()));
     return;
@@ -1381,9 +1396,9 @@ function results(s) {
   else if (!s.attempts.length) work.append(el('p', 'No attempts yet. Your plan is saved and can be exported without running.'));
   if (s.attempts.length) work.append(el('h2', 'Attempt history'));
   for (const [index, a] of s.attempts.entries()) {
-    const complete = a.outcome === 'completed';
+    const complete = a.outcome === 'completed' || a.outcome === 'limited';
     const target = a.target === 'reader' ? 'Guidepup Virtual' : 'Playwright';
-    const outcome = { completed: 'Completed', running: 'In progress', unknown: 'Evidence unavailable' }[a.outcome] || 'Interrupted';
+    const outcome = { completed: 'Completed', limited: 'Limited coverage', running: 'In progress', unknown: 'Evidence unavailable' }[a.outcome] || 'Interrupted';
     const section = el('article', '', complete ? 'complete' : 'interrupt');
     section.append(el('h3', 'Attempt ' + (index + 1) + ' · ' + target + ' · ' + outcome));
     if (s.blocked) section.append(el('p', 'This earlier result is kept with the original plan.'));
@@ -1434,6 +1449,7 @@ function reviewExport(s, data) {
   route(data);
   work.append(el('h2', 'Included in the download'),
     el('p', 'The definition, site addresses, visible control names, sample values, review fingerprint, Playwright test, setup instructions and progress counts for ' + data.attempts.length + ' attempts.'));
+  if (data.coverage) work.append(el('p', 'The ZIP includes the limited coverage warning and a record of what the browser could check.'));
   if (data.account) work.append(el('p', 'Includes the account alias, sign-in path and names of required settings.'));
   if (data.reader) work.append(el('p', 'Includes a Guidepup Virtual script for this route.'));
   if (data.discovered) work.append(el('p', 'Only Playwright can run this journey. The checked evidence for future screen reader planning stays on this computer.'));
@@ -1466,7 +1482,7 @@ $('saved').onclick = () => request('home', {}, home => {
   versions.replaceChildren();
   if (!home.saved.length) versions.append(el('p', 'Approve a plan to save your first journey here.'));
   for (const s of home.saved) {
-    const entry = button(version(s), () => {
+    const entry = button((s.limited ? 'Limited coverage · ' : '') + version(s), () => {
       $('library').close();
       openSaved(s.key);
     });
@@ -1479,6 +1495,7 @@ $('saved').onclick = () => request('home', {}, home => {
 request('home', {}, home => {
   prepared = home.sites;
   discovery = home.discovery;
+  restrictedArticles = home.restrictedArticles;
   $('guestHelp').hidden = !discovery;
   if (home.interactive) $('guestHelp').textContent = 'Enter a public domain or HTTPS address and describe the steps. Choose Review new site to check the address and actions. Decline visit returns to your draft. Allow exploration starts one visit for the steps shown. Stop exploring ends the visit. The site may already have received requests. Saving and running the plan are separate choices. Review a guest visit checks just one page with scripts off.';
   $('providerHelp').hidden = !discovery;

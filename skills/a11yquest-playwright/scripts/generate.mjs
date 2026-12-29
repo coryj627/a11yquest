@@ -13,6 +13,7 @@ import { menuTarget } from './menu-links.mjs';
 import { menuEvidence, menuPair, waitForMenu } from './menu-evidence.mjs';
 import { cardSample, cardInventory, cardBinding, cardBaseline, cardResult } from './card-filter.mjs';
 import { filterSample, filterBaseline, filterResult, verifiedFilter } from './filter-evidence.mjs';
+import { articleTemplate, restriction, watchArticle } from './restricted-article.mjs';
 import { publicAddress } from './public-guest.mjs';
 import { pinEffect, sampleEffect, verifyEffect, replayEffect } from './outcomes.mjs';
 import { discoveredTarget, observedContainers, prepareAction, verifyDiscovered, soleHeadingMatches } from './discovered.mjs';
@@ -265,6 +266,24 @@ export function render(plan) {
   let template = readFileSync(new URL('../assets/journey.spec.mjs.in', import.meta.url), 'utf8');
   const mode = Object.hasOwn(plan, 'guestPolicy') ? 'public' : 'prepared';
   const interactive = plan.guestPolicy === 2;
+  const article = plan.articlePolicy === 1;
+  assert(article || plan.articlePolicy === undefined);
+  if (article) {
+    assert(plan.guestPolicy === 1 && plan.discovered === 1 && plan.steps.length === 2 &&
+      !unsafeGuestAction(new URL(plan.start).pathname));
+    assert.deepEqual(plan.coverage, restriction);
+    for (const step of plan.steps) {
+      assert.deepEqual(step.navigation, { area: 'page' });
+      assert(Array.isArray(step.scopePath) && step.scopePath.every(part =>
+        observedContainers.includes(part.role) && typeof part.name === 'string'));
+      assert(step.check === 'destination' && step.shows.role === 'heading' && !step.headingLevel &&
+        !step.choice && !step.effect && !step.menu && !step.anchor && !step.sealedPanel);
+      assert(!unsafeGuestAction(step.control.name) && !unsafeGuestAction(new URL(step.url).pathname));
+    }
+  } else if (plan.guestPolicy === 1) {
+    assert(!plan.coverage && !plan.steps.some(step => step.navigation || step.scopePath));
+  }
+  template = articleTemplate(template, plan);
   const scripts = Object.hasOwn(plan, 'scripts');
   const scriptReasons = Object.hasOwn(plan, 'scriptPolicy');
   if (scriptReasons) assert(scripts && plan.scriptPolicy === 2);
@@ -395,7 +414,7 @@ export function render(plan) {
   const panel = interactive && plan.steps.at(-1)?.sealedPanel;
   const withPanel = source => source.replace(/^\/\* panel \*\/([^\n]*\n)/gm, (_, line) => panel ? line : '');
   const passive = interactive && plan.steps.some(s => s.protectedAnchor);
-  const pageLink = interactive && plan.steps.some(step => step.navigation?.area === 'page');
+  const pageLink = article || interactive && plan.steps.some(step => step.navigation?.area === 'page');
   const withPageLink = source => source.replace(/^\/\* page link \*\/([^\n]*\n)/gm, (_, line) => pageLink ? line : '');
   const sections = interactive && plan.steps.some(step => step.navigation?.section);
   const withSections = (source, include = sections) => source.replace(/^\/\* section \*\/\n([\s\S]*?)^\/\* end section \*\/\n/gm,
@@ -429,13 +448,13 @@ export function render(plan) {
     }
     if (!styles) guest = guest.replace('url.pathname + url.search', 'url.pathname')
       .replace("url.search ? 'text/css' : 'text/html'", "'text/html'");
+    const embed = file => forReplay(withInline(withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8'))))
+      .replace(/^\/\* dependency \*\/([^\n]*\n)/gm, (_, line) => dependencies ? line : '')
+      .replace(/^\/\* scriptFile \*\/([^\n]*\n)/gm, (_, line) => scriptFile ? line : '')
+      .replace(/^\/\* disposition \*\/([^\n]*\n)/gm, (_, line) => inline || scriptFile ? line : '')
+      .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
+      .replace(/^import .+\n/gm, ''));
     if (interactive) {
-      const embed = file => forReplay(withInline(withDismiss(withData(readFileSync(new URL(file, import.meta.url), 'utf8'))))
-        .replace(/^\/\* dependency \*\/([^\n]*\n)/gm, (_, line) => dependencies ? line : '')
-        .replace(/^\/\* scriptFile \*\/([^\n]*\n)/gm, (_, line) => scriptFile ? line : '')
-        .replace(/^\/\* disposition \*\/([^\n]*\n)/gm, (_, line) => inline || scriptFile ? line : '')
-        .replace(/^\/\* inventory \*\/([^\n]*\n)/gm, (_, line) => inventory ? line : '')
-        .replace(/^import .+\n/gm, ''));
       // The more specific resource name is only for authoring. Preserve approved runner bytes.
       let guard = withPanel(withRecovery(withPassive(withFetch(withStorage(embed('interactive.mjs'))))))
         .replace(/^\/\* settle \*\/([^\n]*\n)/gm, (_, line) => settle ? line : '')
@@ -517,8 +536,17 @@ export function render(plan) {
         ? resources.replace(/^\/\* rules \*\//gm, '')
         : resources.replace(/^\/\* rules \*\/.*\n/gm, '')
           .replace(' || listed(input)', '').replace(' || styles.listed(parsed.href)', ''));
+    } else {
+      // Preserve the signed bytes of document-only journeys from before
+      // the pinned connection acquired an optional resource reader.
+      network += '\n' + guest.replace('counts, readResponse)', 'counts)')
+        .replace('    if (readResponse) return await readResponse(response);\n', '')
+        .replace('export { destination, documentBytes };\n', '');
+    }
+    if (article) network += '\n' + watchArticle;
+    if (interactive || article) {
       network += '\nconst observedContainers = ' + JSON.stringify(observedContainers) + ';\n';
-      network += 'const pointerPositions = new WeakMap();\n';
+      if (interactive) network += 'const pointerPositions = new WeakMap();\n';
       const choices = plan.steps.some(step => step.choice);
       if (choices) network += embed('heading-choice.mjs');
       const modal = plan.steps.some(step => step.check === 'dialog');
@@ -535,7 +563,8 @@ export function render(plan) {
       }
       if (modal) network += embed('dialog-launcher.mjs');
       if (dismiss) network += embed('dialog-action.mjs');
-      const actions = withPanel(withDismiss(withPassive([interactiveTarget, prepareInteractive, verifyInteractive].join('\n'))))
+      const targeting = article ? [interactiveTarget] : [interactiveTarget, prepareInteractive, verifyInteractive];
+      const actions = withPanel(withDismiss(withPassive(targeting.join('\n'))))
         .replace(/^\/\* modal \*\/([^\n]*\n)/gm, (_, line) => modal ? line : '')
         .replace(/^\/\* choice \*\/([^\n]*\n)/gm, (_, line) => choices ? line : '');
       if (sections || modal) network += navigationBase + '\n';
@@ -546,12 +575,6 @@ export function render(plan) {
         : actions.replace(/^\/\* navigation \*\/.*\n/gm, '');
       if (menu) network += '\n' + [menuPair, withWait(menuEvidence.toString())].join('\n');
       if (wait) network += '\n' + waitForMenu;
-    } else {
-      // Preserve the signed bytes of document-only journeys from before
-      // the pinned connection acquired an optional resource reader.
-      network += '\n' + guest.replace('counts, readResponse)', 'counts)')
-        .replace('    if (readResponse) return await readResponse(response);\n', '')
-        .replace('export { destination, documentBytes };\n', '');
     }
   }
   const discovered = plan.discovered === 1;

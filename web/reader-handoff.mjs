@@ -57,7 +57,8 @@ export function readerHandoff(record, evidence, supplied) {
       ...(plan.steps[i].choice && { choice: plan.steps[i].choice }),
       transition: { check, url, shows, hides, parentHeading, headingLevel, outcome, effect }, observed, gaps };
   });
-  const body = { format: guestMode ? 2 : 1, ...(guestMode && { guestMode }), journey: plan.journey, environment: plan.environment,
+  const body = { format: plan.coverage ? 3 : guestMode ? 2 : 1,
+    ...(plan.coverage && { coverage: plan.coverage }), ...(guestMode && { guestMode }), journey: plan.journey, environment: plan.environment,
     start: plan.start, landing: plan.landing, conditions: plan.conditions, steps, stop: plan.stop, source: 'Playwright exploration',
     ...(plan.storagePolicy && { storagePolicy: plan.storagePolicy }),
     ...(plan.xhrDigest && { withheldXHR: 1 }),

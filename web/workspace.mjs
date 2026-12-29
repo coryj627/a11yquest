@@ -54,6 +54,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   const running = new Map();
   const suggestions = allowDiscovery && proposals(root, () => anthropic(provider, root), (data, adapter) => {
     const parent = 'key' in data ? editable(data.key) : undefined;
+    if (parent?.plan.articlePolicy) throw new Problem('Use Review change for a restricted article journey.');
     visits.address(parent ? parent.plan.start : data.url);
     return interpretation(data, adapter, fixture?.open ? 'Local' : 'Public', parent, fixture?.simulateCart, interactive && !parent ? data.url : undefined);
   });
@@ -80,7 +81,7 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
     } catch { pending = undefined; }
   }
   // Only an operator's in-process fixture can supply a Local browser. The
-  // public mode comes from operator configuration, never the request.
+  // operator sets the public default. An author can narrow it for articles.
   const visits = fixture?.open ? localVisits() : allowDiscovery && discovery(root, prepared, suggestions.update, complete, interactive, inventory,
     { menuRule, cardTrial: fixture?.cardTrial, filterProvider: provider && suggestions.handle });
   function localVisits() {
@@ -175,10 +176,16 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
   }
 
   function attempts(key) {
-    const path = join(root, lookup(key).key);
+    const record = lookup(key);
+    const path = join(root, record.key);
     return readdirSync(path).filter(n => /^\d+-(browser|reader)$/.test(n)).sort().map(name => {
       const dir = join(path, name);
-      try { return read(join(dir, 'summary.json')); }
+      try {
+        const summary = read(join(dir, 'summary.json'));
+        if (record.plan?.articlePolicy && (!isDeepStrictEqual(summary.coverage, record.plan.coverage) ||
+            !['limited', 'indeterminate'].includes(summary.outcome))) throw new Error();
+        return summary;
+      }
       catch { return { target: name.split('-')[1], outcome: running.get(key) === dir ? 'running' : 'unknown' }; }
     });
   }
@@ -313,10 +320,12 @@ export function workspace(root, { prepared = sites, project, bindings, provider,
         return result;
       }
       case 'home': return {
-        ...(visits && { discovery: true, ...(interactive && { interactive }) }),
+        ...(visits && { discovery: true, ...(interactive && { interactive }),
+          ...(!fixture?.open && { restrictedArticles: true }) }),
         sites: prepared.map(({ name, url, example }) => ({ name, url, example })),
         saved: [...saved.values()].sort((a, b) => b.savedAt - a.savedAt).map(record =>
           ({ key: record.key, name: record.name, ...labelFor(record), savedAt: record.savedAt,
+            ...(record.plan?.coverage && { limited: true }),
             revision: record.draft?.definition.journey.revision ?? 1, tasks: record.draft?.tasks ?? [] })),
       };
       case 'preview': {
