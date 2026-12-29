@@ -1,13 +1,19 @@
-// #398. In-memory documents, styles and JavaScript for the existing
+// #398 and #400. In-memory documents, styles and JavaScript for the existing
 // loopback harness. The installed book supplies one local font only.
 export const home = { path: '/start.html', heading: 'Field journal' };
 export const guides = { path: '/guides.html', heading: 'Guides' };
 export const forest = { path: '/forest.html', heading: 'Forest trails' };
 export const island = { path: '/island.html', heading: 'Island walks' };
 
-export function journal({ duplicates = false, first = '', second = '', heading = forest.heading } = {}) {
+export const journalFont = '/fonts/open-sans-v17-all-charsets-regular-2e3b1d34.woff2';
+const chapters = { home, guides, forest, island };
+
+export function journal({
+  duplicates = false, first = '', second = '', routes = chapters, heading = routes.forest.heading,
+} = {}) {
+  const { home, guides, forest, island } = routes;
   const pages = new Map();
-  const link = page => '<a href="' + page.path + '">' + page.heading + '</a>';
+  const link = page => '<a href="' + (page.href ?? page.path) + '">' + page.heading + '</a>';
   function document(page, body) {
     pages.set(page.path, '<!doctype html><html lang="en"><title>Field journal</title>' +
       '<link rel="stylesheet" href="/journal.css"><script defer src="/journal.js"></script>' + body + '</html>');
@@ -31,7 +37,7 @@ export function journal({ duplicates = false, first = '', second = '', heading =
     }
   `);
   pages.set('/journal.css', `
-    @font-face { font-family: Journal; src: url('/fonts/open-sans-v17-all-charsets-regular-2e3b1d34.woff2') format('woff2') }
+    @font-face { font-family: Journal; src: url('${journalFont}') format('woff2') }
     body { font-family: Journal, sans-serif; margin: 2rem; }
     a { padding: .25rem; }
     li { margin: 1rem; }
