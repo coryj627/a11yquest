@@ -39,7 +39,7 @@ async function main() {
   const evidence = await visit(chromium, journey.plan, journey.scope, {
     cancel,
     arrive: () => process.send('arrive'),
-    predict: links => request('prediction', { links }),
+    predict: (links, proof) => request('prediction', { links, proof }),
     read: key => request(key, key),
   }, journey);
   const observation = fingerprint(evidence);

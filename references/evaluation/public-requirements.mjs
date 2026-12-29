@@ -137,7 +137,10 @@ export function comparison(browser, mode, incremental = false, target) {
       else assert.equal(final, undefined);
       router?.confirm(incremental ? final : commitment);
     },
-    async predict(session, paths, arrived) {
+    needsReturn(paths) {
+      return router?.missingRoot() && paths.includes('/');
+    },
+    async predict(session, paths, arrived, proof) {
       assert(router || stages.length === Number(arrived));
       cdp = session;
       assert.equal(sources.size, start.sources.size, 'Missing public input');
@@ -151,7 +154,7 @@ export function comparison(browser, mode, incremental = false, target) {
       const selected = arrived ? paths.filter(path => !header.has(path)) : paths;
       const inputs = fingerprint([html, [...sources].sort(), paths, elements]);
       if (router) {
-        const keys = router.begin(selected, arrived, inputs);
+        const keys = router.begin(selected, arrived, inputs, proof);
         return digest => {
           assert(typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest));
           if (incremental) assert.equal(digest, fingerprint([...keys].sort()), 'Initial requirements differ');

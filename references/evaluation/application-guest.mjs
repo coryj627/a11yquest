@@ -91,7 +91,7 @@ function bundle(result, mode = 'application') {
   const runners = [mode + '-replay'];
   if (mode !== 'application') runners.push('comparison-browser', 'first-party');
   if (mode === 'on-demand') {
-    runners.push('on-demand-guest', 'router-page');
+    runners.push('on-demand-guest', 'router-page', 'return-link');
     if (result.scope.study) runners.push('browser-declarations', 'public-requirements');
     if (result.scope.study === 'router') runners.push('router-records', 'router-evidence');
   }

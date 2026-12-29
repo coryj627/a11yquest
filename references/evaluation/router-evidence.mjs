@@ -118,11 +118,21 @@ export function routerRequirements(start, pushes, documentKey, target) {
     assert(script.test(src));
     return fingerprint({ source: '/', path: src, type: 'script' });
   }
+  function missingRoot() {
+    return onward?.size === 0 && !start.links.has('/');
+  }
   return {
-    begin(paths, arrived, inputs) {
+    missingRoot,
+    begin(paths, arrived, inputs, proof) {
       assert(!stage && stages.length === Number(arrived) && !pending.size);
       assert(paths.length && paths.length <= 64 && new Set(paths).size === paths.length);
       const source = arrived ? target ?? '/blog' : '/';
+      if (proof !== undefined) {
+        assert(arrived && missingRoot());
+        assert.deepEqual(paths, ['/']);
+        assert.match(proof, /^[a-f0-9]{64}$/);
+        onward.add('/');
+      }
       stage = { inputs, trees: paths.length, pages: 0, scripts: 0 };
       for (const path of paths) {
         const listed = arrived && onward ? onward.has(path) && (path === '/' || start.links.has(path)) : start.links.has(path);

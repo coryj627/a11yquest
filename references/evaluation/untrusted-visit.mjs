@@ -12,19 +12,21 @@ import { pinnedGrant } from './public-host-lab.mjs';
 // It establishes what ran on first contact, never the authenticity of a build.
 const completed = new WeakMap();
 
-export function exploration(input, height, requested) {
+export function exploration(input, height, requested, observeReturn = false) {
+  assert(typeof observeReturn === 'boolean' && (!observeReturn || requested));
+  const clientReturn = observeReturn ? { input, height } : undefined;
   const task = requested === undefined ? undefined : firstPartyTask(requested);
   assert(['keyboard', 'click'].includes(input) && [600, 800].includes(height));
   const spend = oneVisit();
   return async (parser, port, signal, run) => {
     spend();
-    const host = publicHost(parser, localRead.bind(null, port), undefined, signal, task);
+    const host = publicHost(parser, localRead.bind(null, port), undefined, signal, task, clientReturn);
     try {
       // Read the document once inside this grant. Its external hint can
       // identify a required refusal only. It never authorizes a host read.
       const document = await host.read(host.document);
       const scope = Object.freeze({ firstVisit: 'untrusted-v1', height, study: 'router', external: host.external,
-        ...(task && { task }) });
+        ...(task && { task }), ...(observeReturn && { observeReturn }) });
       const plan = comparisonPlan(scope, input);
       const commitments = [];
       let started = false, arrived = false;
@@ -37,8 +39,9 @@ export function exploration(input, height, requested) {
           }
           return host.read(key);
         },
-        predict(links) {
+        async predict(links, proof) {
           assert(started);
+          if (proof !== undefined) await host.verifyReturn(links, proof);
           host.predict(links);
           return fingerprint([...host.required()].sort());
         },
@@ -61,7 +64,7 @@ export function exploration(input, height, requested) {
       const publicRecord = host.finish();
       const journey = { plan, scope, ...publicRecord, observation };
       completed.set(journey, structuredClone({
-        review: fingerprint(journey), publicRecord, commitments, external: scope.external, observation, task,
+        review: fingerprint(journey), publicRecord, commitments, external: scope.external, observation, task, clientReturn,
       }));
       return journey;
     } finally { host.cancel(); }

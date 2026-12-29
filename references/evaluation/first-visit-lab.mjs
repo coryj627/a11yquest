@@ -21,10 +21,10 @@ export async function run(t, site, grant, operate) {
   }));
 }
 
-export async function explore(t, site, height, input, { wrap = channel => channel, inspect, task } = {}) {
+export async function explore(t, site, height, input, { wrap = channel => channel, inspect, task, observeReturn } = {}) {
   let evidence, requests;
   const journey = await observed(undefined, () =>
-    run(t, site, exploration(input, height, task), async (plan, scope, channel) => {
+    run(t, site, exploration(input, height, task, observeReturn), async (plan, scope, channel) => {
       evidence = await visit(chromium, plan, scope, wrap(channel));
       return fingerprint(evidence);
     }), reads => {
@@ -43,6 +43,7 @@ export async function verifyZip(t, site, journey) {
   assert.throws(() => replay(journey, zip), /Unknown review/);
   journey.receipts.push(receipt);
   const fresh = await observed(undefined, () => run(t, site, replay(journey, zip)));
-  assert.deepEqual(fresh, { receipts: journey.receipts, stages: journey.stages });
+  assert.deepEqual(fresh, { receipts: journey.receipts, stages: journey.stages,
+    ...(journey.returnLink && { returnLink: journey.returnLink }) });
   return zip;
 }

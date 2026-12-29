@@ -24,7 +24,8 @@ export function checked(host, external, compare) {
   let expected, complete = false;
   const commitments = [];
   return {
-    predict(visible) {
+    async predict(visible, proof) {
+      if (proof !== undefined) await host.verifyReturn(visible, proof);
       host.predict(visible);
       expected = compare.predict(visible);
       return expected;
@@ -64,16 +65,25 @@ export function pinnedGrant(record, journey, zip, options) {
   const spend = oneVisit();
   return async (parser, port, signal) => {
     spend();
-    const host = publicHost(parser, localRead.bind(null, port), record.publicRecord, signal, record.task);
+    const host = publicHost(parser, localRead.bind(null, port), record.publicRecord, signal, record.task, record.clientReturn);
     let index = 0;
     const channel = checked(host, record.external, { predict: () => record.commitments[index++] });
-    let refusal;
+    let refusal, stopped = false;
     try {
       const observation = await runZip(zip.cwd, record.review, {
         ...channel,
+        cancel() {
+          // A runner rejection cancels concurrent host reads. Their aborts
+          // must not mask that stop. A prior host refusal still takes priority.
+          stopped = true;
+          channel.cancel();
+        },
         async read(key) {
           try { return await channel.read(key); }
-          catch (error) { refusal ??= error; throw error; }
+          catch (error) {
+            if (!stopped || error.name !== 'AbortError') refusal ??= error;
+            throw error;
+          }
         },
       }, options);
       assert.equal(observation, record.observation);

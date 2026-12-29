@@ -86,7 +86,7 @@ export function validate({ request, headers, data }) {
 
 // Wait for completion of the measured build's actual requests, including
 // the deliberate external refusal. A timer or idle page cannot supply proof.
-async function monitor(page, origin, external, { capture, deliver, arrive, cancel, predict, confirm, task }) {
+async function monitor(page, origin, external, { capture, deliver, arrive, cancel, predict, confirm, task, witness }) {
   const path = task?.path ?? '/blog';
   const context = page.context();
   const reads = new Map(), finished = new Set(), captured = [];
@@ -169,6 +169,13 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
       assert(!seen.has(key) && seen.size < (predict ? 64 : armed ? total : homeCount));
       seen.add(key);
       reads.set(request, identity);
+      // The offline witness has no arrival responses. Keep its single
+      // expected prefetch paused until the disconnected browser closes.
+      if (armed && witness) {
+        assert.equal(key, witness.hold);
+        blog.resolve();
+        return;
+      }
       if (predict && identity.type === 'fetch') await gate.promise;
       check();
       if (required && !required.has(key)) {
@@ -185,6 +192,13 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
   });
   return {
     check,
+    async observe() {
+      check();
+      assert(armed && witness && transitions === 1);
+      const proof = await witness.observe(session);
+      check();
+      return proof;
+    },
     async beforeAction() {
       if (confirm) await confirm(session, false);
       check();
@@ -201,6 +215,14 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
       timeout.onabort = () => stop('Incomplete delivery');
       const done = (armed ? blog : home).promise;
       try {
+        if (armed && witness) {
+          await done;
+          check();
+          assert.equal(transitions, 1);
+          assert.equal(current, origin + path);
+          assert.deepEqual(seen.difference(delivered), new Set([witness.hold]));
+          return;
+        }
         if (predict) {
           const keys = await Promise.race([predict(session, armed), done]);
           check();
@@ -336,6 +358,7 @@ export async function measure(page, origin, external, input, policy) {
     const before = await view(page, task);
     assert.equal(before.focus, input === 'keyboard');
     const pinned = await prepareInteractive(page, target, action);
+    const click = [{ trusted: true, detail: input === 'keyboard' ? 0 : 1 }];
     const witness = await target.evaluateHandle((link, keyboard) => {
       if (keyboard && link !== document.activeElement) throw Error('Focus moved');
       const clicks = [];
@@ -348,11 +371,16 @@ export async function measure(page, origin, external, input, policy) {
       else await pinned.act();
       await page.waitForURL(origin + path);
       await page.getByRole('heading', { name: heading, exact: true, level: 1 }).waitFor();
+      if (policy.clientReturn) {
+        assert.equal(page.url(), origin + path);
+        assert.deepEqual(await witness.jsonValue(), click);
+      }
       await guard.settle();
       assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
       assert.equal(page.url(), origin + path);
-      assert.deepEqual(await witness.jsonValue(), [{ trusted: true, detail: input === 'keyboard' ? 0 : 1 }]);
+      assert.deepEqual(await witness.jsonValue(), click);
     } finally { await witness.dispose(); await pinned.dispose(); }
+    if (policy.witness) return guard.observe();
     const after = await view(page, task);
     if (!task || task.header || after.link) assert.equal(after.current, 'page');
     assert.equal(after.mainHeading, heading);

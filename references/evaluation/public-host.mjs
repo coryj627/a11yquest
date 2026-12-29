@@ -12,6 +12,7 @@ import { externalHint } from './comparison-host.mjs';
 import { routerRequest } from './public-requirements.mjs';
 import { routeRecord } from './router-evidence.mjs';
 import { imports } from './router-records.mjs';
+import { witnessReturn } from './return-witness.mjs';
 
 // Operator policy for this loopback application only. No URL, filename,
 // query or HTTP field comes from an intercepted request or exported ZIP.
@@ -24,13 +25,16 @@ const image = /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F(city-deluge|
 const article = /^\/blog\/[a-z]+(?:-[a-z]+)*$/;
 const keyOfScript = path => fingerprint({ source: '/', path, type: 'script' });
 
-export function publicHost(parser, read, previous, signal = new AbortController().signal, requested) {
+export function publicHost(parser, read, previous, signal = new AbortController().signal, requested, clientReturn) {
   const task = requested === undefined ? undefined : firstPartyTask(requested);
   const resources = new Map(), groups = new Map(), parents = new Map();
   const base = new Set(), header = new Set(), articles = new Set(), listed = new Set();
   let build, links, external, arrived = false;
   const target = task?.path ?? '/blog';
   const persistent = new Set();
+  const root = fingerprint('/');
+  const files = new Map();
+  let checkpoint, confirmed, checking = false, initialRoot = false;
   function allow(request, headers = {}, disposition) {
     const key = fingerprint(request);
     if (!resources.has(key)) {
@@ -64,6 +68,7 @@ export function publicHost(parser, read, previous, signal = new AbortController(
     assert(markup.links.length <= 256 && markup.scripts.length && (task || markup.styles.length));
     if (task) {
       const initial = initialRoutes(markup, task);
+      initialRoot = markup.links.includes('/');
       for (const path of initial) group(path, header);
       const hints = markup.preloads.filter(path => path.startsWith('https://'));
       assert(hints.length <= 1);
@@ -133,11 +138,41 @@ export function publicHost(parser, read, previous, signal = new AbortController(
   return {
     ...session, document, required,
     get external() { return external; },
+    async read(key) {
+      const response = await session.read(key);
+      if (clientReturn && !arrived && !initialRoot && !groups.has(root)) files.set(key, structuredClone(response));
+      return response;
+    },
+    async verifyReturn(visible, proof) {
+      try {
+        assert(task && clientReturn && arrived && !links && !checking && !confirmed);
+        checking = true;
+        assert(!initialRoot && !persistent.size && !articles.size && !groups.has(root) && files.size);
+        assert.deepEqual(visible, [root]);
+        assert(typeof proof === 'string' && /^[a-f0-9]{64}$/.test(proof));
+        if (previous) assert.equal(proof, previous.returnLink);
+        const observed = await witnessReturn(files, checkpoint, { ...clientReturn, task, external });
+        assert.equal(observed, proof, 'Independent return evidence differs');
+        // Reconstruct just the already visited root tree, never a path
+        // supplied by the browser. Normal stage and parent checks follow.
+        group('/', articles);
+        confirmed = observed;
+      } catch (error) {
+        session.cancel();
+        throw error;
+      } finally { files.clear(); }
+    },
+    finish() {
+      const record = session.finish();
+      if (previous) assert.equal(confirmed, previous.returnLink);
+      return confirmed ? { ...record, returnLink: confirmed } : record;
+    },
     predict(visible) {
       session.predict(visible);
       links = [...visible];
     },
     arrive() {
+      if (files.size) checkpoint = session.checkpoint();
       session.arrive();
       arrived = true;
       links = undefined;
