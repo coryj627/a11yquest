@@ -1,8 +1,9 @@
-// One owner build only. The reference can read a private loopback instance.
+// Opt-in local fixtures only. The reference can read a private loopback instance.
 // A trusted harness supplies delivery. The guest has no direct network route.
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { fingerprint, isolated } from './application-runtime.mjs';
+import { firstPartyTask, imageName, pageSegment } from './first-party.mjs';
 import { interactiveTarget, prepareInteractive } from '../../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 import { observedContainers } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
 
@@ -27,7 +28,7 @@ const image = /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F(?:city-delug
 
 // Never map an address to a local path. Pin the full query and the router
 // headers which select distinct representations of the same resource.
-function identify(request, page, origin) {
+function identify(request, page, origin, task) {
   const url = new URL(request.url());
   const type = request.resourceType();
   const headers = request.headers();
@@ -39,21 +40,29 @@ function identify(request, page, origin) {
   assert(!request.redirectedFrom() && !headers.authorization && !headers.cookie && !headers['next-action']);
   assert.equal(request.isNavigationRequest(), type === 'document');
   const source = type === 'document' ? '/' : new URL(page.url()).pathname;
-  if (source === '/blog') assert.equal(type, 'fetch');
+  if (source === (task?.path ?? '/blog')) assert.equal(type, 'fetch');
   const identity = { source, path, type };
   if (type === 'document') assert.equal(path, '/');
   else if (type === 'fetch') {
-    assert.equal(url.pathname.startsWith('/blog/'), source === '/blog');
-    assert(routerPath.test(url.pathname) && /^\?_rsc=[\w-]{16}$/.test(url.search));
+    if (!task) {
+      assert.equal(url.pathname.startsWith('/blog/'), source === '/blog');
+      assert(routerPath.test(url.pathname));
+    }
+    assert(/^\?_rsc=[\w-]{16}$/.test(url.search));
     assert.equal(headers.rsc, '1');
     assert.equal(headers['next-router-prefetch'], '1');
     assert.equal(headers['next-url'], source);
     assert(!headers['next-router-state-tree']);
     const segment = headers['next-router-segment-prefetch'];
-    assert(segment === '/_tree' || segment === (url.pathname.startsWith('/blog/') ? '/blog/$d$slug/__PAGE__'
-      : url.pathname === '/' ? '/__PAGE__' : url.pathname + '/__PAGE__'));
+    const expected = task ? pageSegment(source, url.pathname)
+      : url.pathname.startsWith('/blog/') ? '/blog/$d$slug/__PAGE__'
+      : url.pathname === '/' ? '/__PAGE__' : url.pathname + '/__PAGE__';
+    assert(segment === '/_tree' || segment === expected);
     identity.segment = segment;
-  } else if (type === 'image') assert(image.test(path));
+  } else if (type === 'image') {
+    if (task) imageName(path);
+    else assert(image.test(path));
+  }
   else if (type === 'font') assert(/^\/_next\/static\/media\/[\w.-]+\.woff2$/.test(path));
   else {
     assert(['script', 'stylesheet'].includes(type));
@@ -77,13 +86,14 @@ export function validate({ request, headers, data }) {
 
 // Wait for completion of the measured build's actual requests, including
 // the deliberate external refusal. A timer or idle page cannot supply proof.
-async function monitor(page, origin, external, { capture, deliver, arrive, cancel, predict, confirm }) {
+async function monitor(page, origin, external, { capture, deliver, arrive, cancel, predict, confirm, task }) {
+  const path = task?.path ?? '/blog';
   const context = page.context();
   const reads = new Map(), finished = new Set(), captured = [];
   const home = Promise.withResolvers(), blog = Promise.withResolvers();
   const seen = new Set(), delivered = new Set();
   let required, gate = Promise.withResolvers();
-  let refused, blocked, failure, armed = false, current, transitions = 0;
+  let refused, blocked = Boolean(task && external === null), failure, armed = false, current, transitions = 0;
   let startup = 0, homeFrames = 0;
   const stop = reason => {
     if (failure) return;
@@ -127,7 +137,7 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
     progress();
   });
   page.on('framenavigated', frame => {
-    const matches = armed ? current === origin + '/' && frame.url() === origin + '/blog'
+    const matches = armed ? current === origin + '/' && frame.url() === origin + path
       : frame.url() === origin + '/' && ++homeFrames <= 2;
     if (frame !== page.mainFrame() || !matches) stop('Unexpected frame');
     current = frame.url();
@@ -137,7 +147,7 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
   session.on('Page.frameRequestedNavigation', () => stop('Unexpected document navigation'));
   session.on('Page.navigatedWithinDocument', event => {
     // The router initializes history once at the existing address.
-    const matches = armed ? event.url === origin + '/blog' && ++transitions === 1
+    const matches = armed ? event.url === origin + path && ++transitions === 1
       : event.url === origin + '/' && ++startup === 1;
     if (event.navigationType !== 'historyApi' || !matches) return stop('Unexpected history transition');
     if (armed && !failure) {
@@ -153,9 +163,9 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
         refused = request;
         return await route.abort('blockedbyclient');
       }
-      const identity = identify(request, page, origin);
+      const identity = identify(request, page, origin, task);
       const key = fingerprint(identity);
-      assert.equal(identity.source, armed ? '/blog' : '/');
+      assert.equal(identity.source, armed ? path : '/');
       assert(!seen.has(key) && seen.size < (predict ? 64 : armed ? total : homeCount));
       seen.add(key);
       reads.set(request, identity);
@@ -225,20 +235,22 @@ async function monitor(page, origin, external, { capture, deliver, arrive, cance
       await context.close();
       check();
       assert(complete());
-      assert.equal(current, origin + '/blog');
+      assert.equal(current, origin + path);
       assert.equal(transitions, 1);
       return (await Promise.all(captured)).sort((a, b) => fingerprint(a.request).localeCompare(fingerprint(b.request)));
     },
   };
 }
 
-async function view(page) {
-  const sample = await page.evaluate(async () => {
+async function view(page, task) {
+  const selector = (task && !task.header ? '' : 'header nav ') + 'a[href="' + (task?.path ?? '/blog') + '"]';
+  const sample = await page.evaluate(async selector => {
     await document.fonts.ready;
     await Promise.all([...document.images].map(img => img.decode()));
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const link = document.querySelector('header nav a[href="/blog"]');
+    const link = document.querySelector(selector);
     function paint(element) {
+      if (!element) return null;
       const style = getComputedStyle(element);
       const { x, y, width, height } = element.getBoundingClientRect();
       return {
@@ -252,19 +264,21 @@ async function view(page) {
       clientWidth: document.documentElement.clientWidth, title: document.title, theme: document.documentElement.dataset.theme,
       images: [...document.images].map(img => [img.naturalWidth, img.naturalHeight]),
       fonts: [...document.fonts].filter(font => font.status === 'loaded').map(font => font.family).sort(),
-      mainHeading: document.querySelector('h1').innerText,
+      mainHeading: document.querySelector('h1')?.innerText,
       link: paint(link), heading: paint(document.querySelector('h1')), banner: paint(document.querySelector('header')),
-      current: link.getAttribute('aria-current'), focus: document.activeElement === link,
-      focusVisible: link.matches(':focus-visible'), active: document.activeElement.localName,
+      current: link?.getAttribute('aria-current'), focus: document.activeElement === link,
+      focusVisible: link?.matches(':focus-visible'), active: document.activeElement.localName,
     };
-  });
+  }, selector);
+  if (!task) assert(sample.link && sample.heading && sample.banner);
   const session = await page.context().newCDPSession(page);
   try {
     await session.send('DOM.enable');
     await session.send('CSS.enable');
     const { root } = await session.send('DOM.getDocument');
-    for (const [part, selector] of [['link', 'header nav a[href="/blog"]'], ['heading', 'h1']]) {
-      const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    for (const [part, query] of [['link', selector], ['heading', 'h1']]) {
+      if (!sample[part]) continue;
+      const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: query });
       const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
       sample[part].rendered = fonts.map(item => item.familyName).sort();
       assert(fonts.length);
@@ -273,16 +287,37 @@ async function view(page) {
   return sample;
 }
 
+// Derive the actual landmark chain, then use the normal candidate,
+// scope and pinned-element checks again before acting.
+async function requestedLink(page, task) {
+  const paths = [];
+  function collect(nodes, within) {
+    for (const node of nodes) {
+      if (typeof node === 'string') continue;
+      const { role, name = '' } = node;
+      if (role === 'link' && name === task.label) paths.push(within);
+      if (node.children) collect(node.children, observedContainers.includes(role) ? [...within, { role, name }] : within);
+    }
+  }
+  collect(await page.ariaSnapshotJSON({ timeout: 3000 }), []);
+  assert.equal(paths.length, 1);
+  return { ...step, control: { role: 'link', name: task.label }, scopePath: paths[0],
+    navigation: { area: task.header ? 'header' : 'page' } };
+}
+
 export async function measure(page, origin, external, input, policy) {
   assert(['keyboard', 'click'].includes(input));
+  const { task } = policy;
+  const path = task?.path ?? '/blog', heading = task?.heading ?? destination;
   const guard = await monitor(page, origin, external, policy);
   try {
     page.setDefaultTimeout(5000);
     await page.goto(origin + '/');
     await guard.settle();
-    const action = { ...step, url: origin + '/blog' };
+    const action = { ...(task ? await requestedLink(page, task) : step), url: origin + path };
     const target = await interactiveTarget(page, action, byRole, observedContainers);
-    const home = await view(page);
+    const home = await view(page, task);
+    assert(home.link);
     const tabs = [];
     if (input === 'keyboard') {
       for (let i = 0; i < 12; i++) {
@@ -298,7 +333,7 @@ export async function measure(page, origin, external, input, policy) {
       }
     }
     await guard.beforeAction();
-    const before = await view(page);
+    const before = await view(page, task);
     assert.equal(before.focus, input === 'keyboard');
     const pinned = await prepareInteractive(page, target, action);
     const witness = await target.evaluateHandle((link, keyboard) => {
@@ -311,19 +346,19 @@ export async function measure(page, origin, external, input, policy) {
       guard.arm();
       if (input === 'keyboard') await page.keyboard.press('Enter');
       else await pinned.act();
-      await page.waitForURL(origin + '/blog');
-      await page.getByRole('heading', { name: destination, exact: true, level: 1 }).waitFor();
+      await page.waitForURL(origin + path);
+      await page.getByRole('heading', { name: heading, exact: true, level: 1 }).waitFor();
       await guard.settle();
       assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
-      assert.equal(page.url(), origin + '/blog');
+      assert.equal(page.url(), origin + path);
       assert.deepEqual(await witness.jsonValue(), [{ trusted: true, detail: input === 'keyboard' ? 0 : 1 }]);
     } finally { await witness.dispose(); await pinned.dispose(); }
-    const after = await view(page);
-    assert.equal(after.current, 'page');
-    assert.equal(after.mainHeading, destination);
-    assert.equal(page.url(), origin + '/blog');
+    const after = await view(page, task);
+    if (!task || task.header || after.link) assert.equal(after.current, 'page');
+    assert.equal(after.mainHeading, heading);
+    assert.equal(page.url(), origin + path);
     const responses = await guard.close();
-    return { responses, evidence: { input, home, tabs, before, after } };
+    return { responses, evidence: { input, home, tabs, before, after, ...(task && { scope: action.scopePath }) } };
   } catch (error) {
     guard.check();
     throw error;
@@ -332,6 +367,11 @@ export async function measure(page, origin, external, input, policy) {
 
 export function comparisonPlan(inventory, input) {
   assert(['keyboard', 'click'].includes(input));
+  if (inventory.task) {
+    const { label, header, heading, path } = firstPartyTask(inventory.task);
+    return { start: '/', control: { role: 'link', name: label }, scope: header ? 'header' : 'page',
+      input, destination: heading, path, digest: fingerprint(inventory) };
+  }
   return { start: '/', control, scope: step.scopePath, input, destination, path: '/blog', digest: fingerprint(inventory) };
 }
 

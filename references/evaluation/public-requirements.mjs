@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { fingerprint } from './application-runtime.mjs';
+import { raster } from './first-party.mjs';
 import { declarations } from './browser-declarations.mjs';
 
 const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const script = /^\/_next\/static\/chunks\/[\w-]+\.js$/;
 const limit = 64;
 
-export function initial(markup) {
+export function initial(markup, target) {
   const base = new Map(), sources = new Set();
   function include(type, path, pattern) {
     assert(typeof path === 'string' && pattern.test(path), 'Unsupported declaration');
@@ -23,7 +24,7 @@ export function initial(markup) {
   for (const path of markup.styles) include('stylesheet', path, /^\/_next\/static\/chunks\/[\w-]+\.css$/);
   for (const path of markup.fonts) include('font', path, /^\/_next\/static\/media\/[\w.-]+\.woff2$/);
   for (const path of markup.images) {
-    include('image', path, /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F[a-z-]+\.png&w=1080&q=75$/);
+    include('image', path, target ? raster : /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F[a-z-]+\.png&w=1080&q=75$/);
   }
   // A preload by itself says nothing about execution. The real broker
   // still verifies the one expected external refusal independently.
@@ -92,7 +93,7 @@ export function score(proposal, required) {
   return { matched, extra, missing: expected.size, exact: !expected.size && !Object.keys(extra).length };
 }
 
-export function comparison(browser, mode, incremental = false) {
+export function comparison(browser, mode, incremental = false, target) {
   if (incremental) assert.equal(mode, 'router');
   assert(['strict', 'compare', 'router'].includes(mode));
   const sources = new Map(), late = new Map(), stages = [];
@@ -105,11 +106,11 @@ export function comparison(browser, mode, incremental = false) {
       try {
         await parser.context().route('**/*', route => route.abort());
         const markup = await declarations(parser, body, mode === 'router' ? mode : true);
-        start = initial(markup);
+        start = initial(markup, target);
         html = text.decode(body);
         if (mode === 'router') {
           const { routerRequirements } = await import('./router-evidence.mjs');
-          router = routerRequirements(start, markup.pushes, key);
+          router = routerRequirements(start, markup.pushes, key, target);
         }
       } finally { await parser.close(); }
     },
@@ -145,7 +146,8 @@ export function comparison(browser, mode, incremental = false) {
         code.includes('digest("SHA-256"') && code.includes('subarray(0,12)')), 'Unknown router');
       const elements = await tags(session);
       if (!arrived) header = new Set(paths);
-      assert(header.isSubsetOf(new Set(paths)));
+      if (target) assert(header.has(target));
+      else assert(header.isSubsetOf(new Set(paths)));
       const selected = arrived ? paths.filter(path => !header.has(path)) : paths;
       const inputs = fingerprint([html, [...sources].sort(), paths, elements]);
       if (router) {

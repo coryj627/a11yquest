@@ -177,7 +177,7 @@ export function broker(resources, load, expected, signal, policy) {
     async read(key) {
       const entry = resources.get(key);
       require(entry && !used.has(key) && (!prior || prior.has(key)));
-      require(entry.request.source === (arrived ? '/blog' : '/') && required.has(key));
+      require(entry.request.source === (arrived ? policy.target ?? '/blog' : '/') && required.has(key));
       require(entry.request.type === 'document' ? !used.size : receipts.size > 0);
       if (policy.parents && !policy.base.has(key) && entry.request.segment !== '/_tree') {
         const parents = policy.parents.get(key);

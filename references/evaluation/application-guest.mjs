@@ -89,7 +89,7 @@ function bundle(result, mode = 'application') {
     'README.md': source('references/evaluation/' + mode + '-replay.md'),
   };
   const runners = [mode + '-replay'];
-  if (mode !== 'application') runners.push('comparison-browser');
+  if (mode !== 'application') runners.push('comparison-browser', 'first-party');
   if (mode === 'on-demand') {
     runners.push('on-demand-guest', 'router-page');
     if (result.scope.study) runners.push('browser-declarations', 'public-requirements');

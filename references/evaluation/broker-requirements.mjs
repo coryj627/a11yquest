@@ -94,16 +94,17 @@ export function prerequisites(policy, resources) {
   return parents;
 }
 
-// This build prefetches intersecting links once. The shared header stays
-// mounted on arrival. A different link class needs a separate evaluation.
+// Retain the first stage's receipts even when the activated page link
+// unmounts. All declared header links must remain visible.
 export function stageKeys(policy, links, arrived) {
   const { header, articles, groups, base } = policy;
   assert(Array.isArray(links) && links.length <= groups.size);
   const visible = new Set(links);
-  assert(visible.size === links.length && header.isSubsetOf(visible));
+  const retained = arrived ? policy.persistent ?? header : header;
+  assert(visible.size === links.length && retained.isSubsetOf(visible));
   const extra = visible.difference(header);
   assert(arrived ? extra.size && extra.isSubsetOf(articles) : !extra.size, 'Unsupported link set');
   const keys = new Set(base);
-  for (const link of visible) for (const key of groups.get(link)) keys.add(key);
+  for (const link of visible.union(header)) for (const key of groups.get(link)) keys.add(key);
   return keys;
 }
