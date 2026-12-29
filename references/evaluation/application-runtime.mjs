@@ -39,9 +39,10 @@ export function application(start, responses) {
 
 // The only allowed document transitions are the initial load and one
 // matching, same-window anchor navigation per explicitly armed link.
-export function boundary(context, page, files, expected, delivery) {
+export function boundary(context, page, files, expected, delivery, refusals) {
   let next, current, committing, refused, anchor;
   const received = [];
+  let attempts = 0;
   const pending = new Set();
   const used = new Set();
   const remaining = expected?.slice();
@@ -52,7 +53,9 @@ export function boundary(context, page, files, expected, delivery) {
   for (const event of ['dialog', 'download', 'worker', 'frameattached', 'crash', 'pageerror']) {
     page.on(event, () => stop('Unexpected ' + event));
   }
-  context.on('requestfailed', () => stop('Failed request'));
+  context.on('requestfailed', request => {
+    if (!refusals?.failed(request)) stop('Failed request');
+  });
   context.on('requestfinished', request => pending.delete(request));
   page.on('framenavigated', frame => {
     if (frame !== page.mainFrame() || !committing || frame.url() !== committing) stop('Unexpected navigation');
@@ -65,6 +68,19 @@ export function boundary(context, page, files, expected, delivery) {
     const url = request.url();
     try {
       check();
+      if (++attempts > 96 || request.method() !== 'GET' || request.postDataBuffer() !== null ||
+          request.frame() !== page.mainFrame()) throw Error('Request refused');
+      // Only a declared, non-navigation refusal can terminate here. It
+      // consumes a request slot and never reaches the delivery callback.
+      if (refusals?.has(url)) {
+        if (committing || !current || request.isNavigationRequest() || current !== request.frame().url() ||
+            request.redirectedFrom() || request.headers().cookie || request.headers()['proxy-authorization']) {
+          throw Error('Request refused');
+        }
+        await refusals.deny(route);
+        check();
+        return;
+      }
       const file = files.get(url) ?? delivery?.asset(url);
       const document = file?.type === 'document';
       // Bind each response to the document that requested it. Order within
@@ -73,9 +89,7 @@ export function boundary(context, page, files, expected, delivery) {
       if (!document && (!current || owner !== current || committing)) throw Error('Unconfirmed document');
       const id = file && fingerprint([owner, file.id]);
       const index = remaining?.indexOf(id);
-      if (!file || index === -1 || received.length >= 96 ||
-          request.method() !== 'GET' || request.postDataBuffer() !== null ||
-          request.frame() !== page.mainFrame() || request.resourceType() !== file.type ||
+      if (!file || index === -1 || request.resourceType() !== file.type ||
           request.isNavigationRequest() !== document || (document && next !== url)) {
         throw Error('Request refused');
       }
@@ -118,11 +132,14 @@ export function boundary(context, page, files, expected, delivery) {
       stop('Socket refused');
       return socket.close().catch(() => {});
     });
+    await refusals?.install(session, stop);
     await context.route('**/*', intercept);
     return session;
   }
   function settled() {
     confirm();
+    refusals?.confirm();
+    check();
     if (pending.size) throw Error('Incomplete delivery');
   }
   function receipt() {

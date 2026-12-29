@@ -92,8 +92,10 @@ function bundle(result, mode = 'application') {
   if (mode !== 'application') runners.push('comparison-browser', 'first-party');
   if (mode === 'on-demand') {
     runners.push('on-demand-guest', 'router-page', 'return-link');
-    if (result.scope.study === 'multipage') runners.push('multipage-guest', 'multipage-assets');
-    else if (result.scope.study) runners.push('browser-declarations', 'public-requirements');
+    if (result.scope.study === 'multipage') {
+      runners.push('multipage-guest', 'multipage-assets', 'article-dependencies', 'external-refusals');
+      if (result.coverage) files['README.md'] = result.coverage.notice + '\n\n' + files['README.md'];
+    } else if (result.scope.study) runners.push('browser-declarations', 'public-requirements');
     if (result.scope.study === 'router') runners.push('router-records', 'router-evidence');
   }
   for (const name of ['isolated-launch', 'application-runtime', ...runners]) {

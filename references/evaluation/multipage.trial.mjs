@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { checkEdition } from './article-reference.mjs';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { fingerprint } from './application-runtime.mjs';
@@ -14,6 +15,7 @@ import { receipt } from './on-demand-guest.mjs';
 import { measure } from './multipage-guest.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { discover, replay, review } from './multipage-host.mjs';
+import { edition, index as section, trails, walks, external } from './article-edition.fixture.mjs';
 import { forest, guides, home, island, journal, journalFont } from './multipage-areas.fixture.mjs';
 
 const build = process.env.A11YQUEST_BOOK_BUILD;
@@ -49,7 +51,8 @@ async function server(run, change, fixture) {
       assert(request.method === 'GET' && !headers.authorization && !headers['proxy-authorization'] &&
         !headers.cookie && !headers['content-length'] && !headers['transfer-encoding'] && reads.length < 96);
       // Use the fixture's own document inventory, independent of the guest's observed links.
-      const file = resource(url, fixture?.get(url)?.startsWith('<!doctype html>') ? 'document' : undefined);
+      const file = resource(url, fixture?.get(url)?.startsWith('<!doctype html>') ? 'document' : undefined,
+        fixture?.has(url));
       const body = read(file);
       reads.push({ ...file, pin: receipt(file.id, file.headers, body) });
       response.writeHead(200, file.headers);
@@ -549,4 +552,135 @@ test('extensionless refusals keep host reads within the verified steps', options
     await assert.rejects(attempt(forest, grant, undefined, until(2), paths, site), /ZIP stopped/);
     assert(altered);
   });
+});
+
+const articlePath = end => ['/', section, end.path];
+const articleStart = reads => assert.deepEqual(reads, ['/']);
+
+test('article benchmark separates the original declaration stops from active markup', options, async t => {
+  const grant = () => discover(virtual + '/', scoped(trails), 'keyboard');
+  for (const [name, config] of [['combined', {}], ['versions only', { outside: false }],
+    ['external only', { versions: false }]]) {
+    await t.test(name, async () => {
+      await assert.rejects(attempt(trails, grant(), undefined, articleStart, articlePath(trails), edition(config)),
+        /Invalid declaration/);
+    });
+  }
+  const site = edition({ versions: false, outside: false });
+  const { evidence } = await attempt(trails, grant(), undefined, undefined, articlePath(trails), site);
+  assert.deepEqual(evidence.views.map(v => v.styles), [3, 3, 3]);
+  t.diagnostic(JSON.stringify(evidence.controls.map(control => control.tabs.length)));
+});
+
+const limitedGrant = (end, input, parent) => discover(virtual + '/', scoped(end), input, parent, { limited: true });
+
+for (const input of ['keyboard', 'click']) {
+  test('article benchmark with active versions and external refusals by ' + input, options, async t => {
+    const site = edition();
+    let parent;
+    for (const end of [trails, walks]) {
+      const run = grant => attempt(end, grant, undefined, undefined, articlePath(end), site);
+      const { journey, evidence } = await run(limitedGrant(end, input, parent));
+      assert.equal(journey.coverage.level, 'limited');
+      assert.deepEqual(journey.coverage, evidence.coverage);
+      assert.deepEqual(journey.coverage.pages.map(row => row.map(f => f.kind)),
+        Array(3).fill(['stylesheet', 'stylesheet', 'stylesheet', 'script']));
+      assert.deepEqual(evidence.views.map(v => [v.linked, v.styles, v.scripts, v.refusals]), Array(3).fill([6, 3, 2, 4]));
+      assert.equal(new Set(journey.coverage.pages.flat().map(block => block.id)).size, 12);
+      t.diagnostic(JSON.stringify(evidence.views.map(v => [v.sheetObjects, v.styles, v.scripts, v.face[3]])));
+      assert.deepEqual(evidence.controls.map(c => c.tabs.length), input === 'keyboard' ? [3, parent ? 7 : 6] : [0, 0]);
+      assert.deepEqual(journey.stages.map(stage => stage.length), [7, 7, 7]);
+      assert.equal(journey.receipts.length, 9);
+      if (parent) assert.deepEqual(journey.destinations[0], parent.destinations[0]);
+      const zip = await prepareZip(t, journey);
+      const result = await run(replay(journey, zip));
+      assert.deepEqual(result.coverage, journey.coverage);
+      assert.deepEqual(result.destinations, journey.destinations);
+      assert(readFileSync(join(zip.cwd, 'README.md'), 'utf8').includes(journey.coverage.notice));
+      const record = readFileSync(join(zip.cwd, 'journey.json'), 'utf8');
+      assert(external.every(url => !record.includes(url)) && !record.includes('?v='));
+      const comparison = await checkEdition(build, end, input);
+      assert.deepEqual(comparison.tabs, evidence.controls.map(c => c.tabs.length));
+      assert.deepEqual(comparison.colors, evidence.views.map(view => view.face[3]));
+      assert.deepEqual(comparison.paths, articlePath(end));
+      parent = journey;
+    }
+  });
+}
+
+test('article benchmark can conceal visual and keyboard changes', options, async () => {
+  const styled = await checkEdition(build, trails, 'keyboard', { css: 'h1 { color: #804020 }' });
+  assert.deepEqual(styled.paths, articlePath(trails));
+  assert.deepEqual(styled.colors, Array(3).fill('rgb(128, 64, 32)'));
+  const hidden = await checkEdition(build, trails, 'click', { css: 'main li:first-child { display: none }' });
+  assert.deepEqual(hidden, { paths: ['/', section], stop: 'hidden' });
+  const effect = { script: 'addEventListener("load", () => {' +
+    'const a = document.querySelector("main li a"); if (a) a.tabIndex = -1; })' };
+  const keyboard = await checkEdition(build, trails, 'keyboard', effect);
+  assert.deepEqual(keyboard, { paths: ['/', section], stop: 'unreachable' });
+  const click = await checkEdition(build, trails, 'click', effect);
+  assert.deepEqual(click.paths, articlePath(trails));
+});
+
+test('article benchmark refuses undeclared versions, missing evidence and changed replay', options, async t => {
+  const site = edition();
+  const run = (grant, change, inspect) => attempt(trails, grant, change, inspect, articlePath(trails), site);
+  const firstOnly = paths => {
+    assert.deepEqual(paths.filter(path => !path.includes('.')), ['/']);
+    assert(paths.every(path => site.has(path) || path === journalFont));
+  };
+  for (const [name, from, to, reason] of [
+    ['duplicated parameter', '?v=12', '?v=12&v=13', /Outside static policy/],
+    ['sensitive parameter', '?v=12', '?session=12', /Outside static policy/],
+    ['duplicate third-party declaration', external[1], external[0], /Ambiguous declaration/],
+    ['credentialed external URL', external[3], 'https://user@static.example.org/stats.js', /could not be verified/],
+  ]) {
+    await t.test(name, async () => {
+      const change = (file, body) => file.path === '/' ? Buffer.from(body.toString().replace(from, to)) : undefined;
+      await assert.rejects(run(limitedGrant(trails, 'keyboard'), change, articleStart), reason);
+    });
+  }
+  for (const [name, code, reason] of [
+    ['unlisted version', "const el = document.createElement('script'); el.src = '/edition.js?v=13';" +
+      'document.head.append(el)', /Outside page policy|Article evidence refused/],
+    ['additional external read', "fetch('https://new.example.org/extra.js').catch(() => {})", /Request refused/],
+    ['write', "fetch('/form',{method:'POST'}).catch(() => {})", /Request refused/],
+    ['untrusted element error', "document.querySelector('link[rel=stylesheet]').dispatchEvent(new Event('error'))",
+      /Article evidence refused/],
+    ['removed blocked element', "document.querySelector('link[href^=https]').remove()", /Article evidence refused/],
+    ['missing first-party behavior', "document.documentElement.classList.remove('navigation')", /Missing link/],
+  ]) {
+    await t.test(name, async () => {
+      const change = (file, body) => file.path === '/' ?
+        Buffer.from(body.toString().replace('</head>', '<script>{' + code + '}</script></head>')) : undefined;
+      await assert.rejects(run(limitedGrant(trails, 'keyboard'), change, firstOnly), reason);
+    });
+  }
+
+  const { journey } = await run(limitedGrant(trails, 'keyboard'));
+  const zip = await prepareZip(t, journey);
+  assert.throws(() => discover(virtual + '/', scoped(walks), 'keyboard', journey), /Changed coverage/);
+  for (const [name, path, from, to] of [
+    ['changed version', '/', '?v=12', '?v=13'],
+    ['changed blocked address', section, external[2], 'https://static.example.org/layout.css'],
+    ['changed first-party stylesheet', '/layout.css?v=12', '2em', '3em'],
+    ['changed first-party script', '/edition.js?v=12', 'current', 'updated'],
+  ]) {
+    await t.test(name, async () => {
+      const change = (file, body) => file.path === path ? Buffer.from(body.toString().replace(from, to)) : undefined;
+      await assert.rejects(run(replay(journey, zip), change, reads => {
+        assert(reads.includes(path) && !reads.includes(trails.path) && !reads.some(read => read.includes('v=13')));
+      }), /Response changed/);
+    });
+  }
+  await t.test('substituted refusal metadata after host verification', async () => {
+    const grant = replay(journey, zip, {
+      alter(response, key) {
+        if (key === resource(section, 'document').id) response.dependencies.pop();
+      },
+    });
+    await assert.rejects(run(grant, undefined, paths => assert.equal(paths.at(-1), section)), /ZIP stopped/);
+  });
+  journey.coverage.notice = '';
+  assert.throws(() => replay(journey, zip), /Unknown review/);
 });

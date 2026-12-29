@@ -2,6 +2,7 @@
 // bound to its requesting page. The ZIP returns only an evidence digest.
 import assert from 'node:assert/strict';
 import { boundary, fingerprint, isolated } from './application-runtime.mjs';
+import { articleGuard, coveragePage, inventory, warning } from './article-dependencies.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { bytes, destination, documents, label, resource } from './multipage-assets.mjs';
 import { virtual } from './comparison-browser.mjs';
@@ -227,11 +228,12 @@ export async function measure(page, origin, plan, deliver, complete) {
   const docs = documents(plan);
   const files = new Map(docs.map(file => [origin + file.path, file]));
   const stages = [], controls = [], views = [], destinations = [];
+  const blocks = plan.limited ? articleGuard(origin, files) : undefined;
   let index = 0, current = new Set(), sealed = false;
   const guard = boundary(page.context(), page, files, undefined, {
     asset(url) {
       assert(url.startsWith(origin + '/') && files.size < 64);
-      const file = resource(url.slice(origin.length));
+      const file = resource(url.slice(origin.length), undefined, plan.limited);
       assert.notEqual(file.type, 'document');
       files.set(url, file);
       return file;
@@ -245,7 +247,7 @@ export async function measure(page, origin, plan, deliver, complete) {
       current.add(file.id);
       await deliver(route, file, index);
     },
-  });
+  }, blocks);
   const witness = await observer(await guard.install());
   try {
     page.setDefaultTimeout(5000);
@@ -262,8 +264,17 @@ export async function measure(page, origin, plan, deliver, complete) {
       const heading = plan.names ? plan.names[index - 1] : plan.pages[index].heading;
       const target = proposal ?? destinations.at(-1);
       const contents = target?.area === 'navigation' ? target.navigation : plan.navigation;
-      views.push(await sample(page, heading, witness, contents, !!plan.pages));
+      const view = await sample(page, heading, witness, contents, !!plan.pages);
       guard.settled();
+      if (blocks) {
+        // Chromium can expose link.sheet even after a network refusal.
+        const loaded = blocks.loads();
+        view.sheetObjects = view.styles;
+        view.styles = loaded.stylesheet;
+        view.scripts = loaded.script;
+        view.refusals = loaded.blocked;
+      }
+      views.push(view);
       sealed = true;
       const stage = [...current].sort();
       await complete(index, stage, proposal);
@@ -291,6 +302,11 @@ export async function measure(page, origin, plan, deliver, complete) {
 export async function visit(chromium, plan, scope, channel, prior) {
   assert.deepEqual(scope, { study: 'multipage', firstVisit: 'untrusted-v1', ...(plan.names && { discover: true }) });
   const pins = new Map(prior?.receipts), received = new Map();
+  const pages = [];
+  if (prior && plan.limited) {
+    assert.equal(prior.coverage.notice, warning);
+    assert.equal(prior.coverage.level, 'limited');
+  }
   let size = 0;
   try {
     return await isolated(chromium, false, async (context, page) => {
@@ -303,6 +319,13 @@ export async function visit(chromium, plan, scope, channel, prior) {
         assert(size <= 12 * 1024 ** 2);
         const pin = receipt(key, response.headers, body);
         if (prior) assert.equal(pin, pins.get(key), 'Changed response');
+        if (plan.limited && file.type === 'document') {
+          const entries = response.dependencies.map(({ path, kind }) => [path, kind]);
+          file.dependencies = inventory(entries, virtual);
+          const blocked = coveragePage(file.dependencies, pin);
+          if (prior) assert.deepEqual(blocked, prior.coverage.pages[index]);
+          pages.push(blocked);
+        }
         if (received.has(key)) assert.equal(pin, received.get(key));
         received.set(key, pin);
         await route.fulfill({ status: 200, headers: response.headers, body });
@@ -311,11 +334,12 @@ export async function visit(chromium, plan, scope, channel, prior) {
           assert.deepEqual(stage, prior.stages[index]);
           if (proposal) assert.deepEqual(proposal, prior.destinations[index]);
         }
-        const digest = fingerprint([...received].sort());
+        const digest = fingerprint(plan.limited ? [[...received].sort(), pages[index]] : [...received].sort());
         const proof = proposal ? fingerprint([digest, proposal]) : digest;
         assert.equal(await channel.predict(stage, proof), fingerprint([index, stage, proof]));
       });
       if (prior) assert.deepEqual([...received].sort(), prior.receipts);
+      if (plan.limited) evidence.coverage = { level: 'limited', notice: warning, pages };
       return evidence;
     });
   } catch (error) {

@@ -31,28 +31,6 @@ export function activeDocument(root, multiple) {
   return { source, script, stylesheet, order, controls, ...(multiple && { external }) };
 }
 
-// Use a browser-only binding instead of reading reports from application
-// console output. Bind it to this frame and each fresh document context.
-export async function observeAssets(native, observe, key, report, stop, multiple) {
-  const { session, current } = native;
-  let context, document;
-  session.on('Runtime.executionContextCreated', ({ context: world }) => {
-    if (world.name !== key) return;
-    document = current();
-    if (!document || world.auxData?.isDefault !== false || world.auxData.frameId !== document.frame) return stop('world');
-    context = world.id;
-  });
-  session.on('Runtime.bindingCalled', ({ name, executionContextId, payload }) => {
-    if (name !== key) return;
-    if (!context || context !== executionContextId || document !== current()) return stop('world');
-    report(payload);
-  });
-  await session.send('Runtime.enable');
-  await session.send('Runtime.addBinding', { name: key, executionContextName: key });
-  await session.send('Page.addScriptToEvaluateOnNewDocument', { worldName: key,
-    source: '(' + observe + ')(' + JSON.stringify(key) + ', ' + activeDocument + ', ' + multiple + ')' });
-}
-
 // Each new document owns its own request map. A repeated declaration can
 // share one Chromium request, so reject it even if both elements load.
 export function firstParty(native, counts, stop, testOnly) {

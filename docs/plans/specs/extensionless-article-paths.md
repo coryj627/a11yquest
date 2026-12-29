@@ -53,7 +53,7 @@ Changing just the trailing slash of the first link broke the revision's first-li
 
 ## Scope
 
-The [public article assessment](document-compatibility.md#other-restrictions-on-every-document) also recorded external dependencies and parameterized asset URLs. Those remain outside this experiment. Only the local discovery trial accepts the new document paths. No public site, model, human author or screen reader participated. The app and its public execution permissions are unchanged. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) still need [independent author sessions](independent-authoring.md#follow-up-after-the-directed-exercises).
+The [public article assessment](document-compatibility.md#other-restrictions-on-every-document) also recorded external dependencies and parameterized asset URLs. Those remain outside this experiment. [Issue #402](https://github.com/coryj627/a11yquest/issues/402) tests both in a separate [local article benchmark](article-dependency-benchmark.md). Only the local discovery trial accepts the new document paths. No public site, model, human author or screen reader participated. The app and its public execution permissions are unchanged. [#56](https://github.com/coryj627/a11yquest/issues/56) and [#118](https://github.com/coryj627/a11yquest/issues/118) still need [independent author sessions](independent-authoring.md#follow-up-after-the-directed-exercises).
 
 ## Reproduce
 

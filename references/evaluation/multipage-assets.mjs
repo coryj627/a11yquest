@@ -9,13 +9,16 @@ const media = {
   svg: ['image', 'image/svg+xml'], woff2: ['font', 'font/woff2'],
 };
 
-export function resource(path, expected) {
+export function resource(path, expected, versioned = false) {
   assert(typeof path === 'string' && path.length <= 200 && allowed(path.replaceAll('_', '-')), 'Outside static policy');
   // Only a document grant can give an extensionless path an HTML type.
   // Preserve the literal slash in the request, receipt and next URL base.
   const article = expected === 'document' && (path === '/' ||
     /^\/(?:[a-z0-9][a-z0-9_-]*\/){0,3}[a-z0-9][a-z0-9_-]*\/?$/.test(path));
-  const suffix = /^\/(?:[a-z0-9_-]+\/){0,3}[a-z0-9_-]+(?:\.min)?\.(js|css|svg|woff2|html)$/.exec(path)?.[1];
+  // The opt-in publication uses one short integer edition on JS and CSS.
+  // Keep the complete address in both the wire request and the identifier.
+  const base = versioned ? path.replace(/(?<=\.(?:js|css))\?v=[1-9]\d{0,2}$/, '') : path;
+  const suffix = /^\/(?:[a-z0-9_-]+\/){0,3}[a-z0-9_-]+(?:\.min)?\.(js|css|svg|woff2|html)$/.exec(base)?.[1];
   assert(article || suffix, 'Outside static policy');
   const [type, mime] = media[article ? 'html' : suffix];
   if (expected) assert.equal(type, expected);
@@ -46,6 +49,7 @@ export function destination(current, raw) {
 
 export function documents(plan) {
   assert(['keyboard', 'click'].includes(plan.input));
+  if (plan.limited !== undefined) assert(plan.names && plan.limited === true);
   if (plan.names) {
     assert(Array.isArray(plan.names) && plan.names.length === 2 && plan.names.every(label));
     assert(plan.names[0] !== plan.names[1] && !plan.pages && !plan.navigation);
