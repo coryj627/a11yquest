@@ -42,7 +42,11 @@ export async function visit(chromium, plan, scope, channel, expected) {
           links = paths.map(fingerprint).sort();
           if (prior) assert.deepEqual(links, expected.stages[Number(arrived)]);
           const keys = await channel.predict(links);
-          compare?.(keys);
+          const predicted = compare?.(keys);
+          if (scope.study === 'router') {
+            if (prior && arrived) assert.equal(keys, fingerprint([...prior.keys()].sort()));
+            return predicted;
+          }
           if (prior) {
             assert(keys.every(key => prior.has(key)));
             if (arrived) assert.deepEqual(keys, [...prior.keys()].sort());
@@ -52,19 +56,21 @@ export async function visit(chromium, plan, scope, channel, expected) {
         async confirm(session, arrived) {
           const paths = await visible(session, arrived);
           assert.deepEqual(paths.map(fingerprint).sort(), links, 'Changed visible links');
+          study?.confirm();
         },
         cancel: channel.cancel,
         arrive: channel.arrive,
         async deliver(route, key, request) {
           if (prior) assert(prior.has(key));
-          if (study && request.type === 'script') await study.beforeRead(key, request.path);
+          if (study && request.type !== 'document') await study.beforeRead(key, request);
           const { data, headers } = await channel.read(key);
           const body = validate({ request, data, headers });
           bytes += body.length;
           assert(bytes <= 12 * 1024 ** 2);
           const pin = receipt(key, headers, body);
           if (prior) assert(prior.get(key) === pin);
-          if (study && request.type === 'document') await study.document(body);
+          if (study && request.type === 'fetch') study.response(key, body);
+          else if (study && request.type === 'document') await study.document(body, key);
           else if (study && ['script', 'stylesheet'].includes(request.type)) study.source(key, body);
           await route.fulfill({ status: 200, headers, body });
           delivered.set(key, pin);

@@ -2,16 +2,12 @@
 // Only the isolated controller makes a public prediction, before the host
 // returns its required keys or permits the held router requests.
 import assert from 'node:assert/strict';
-import { constants, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { fingerprint } from './application-runtime.mjs';
-import { copyBuild } from './comparison-host.mjs';
-import { segmentChunks } from './dependency-records.mjs';
 import { approve, deployment } from './on-demand-broker.mjs';
 import { visit } from './on-demand-guest.mjs';
-import { observed, prepareZip, runZip } from './on-demand-lab.mjs';
+import { alternate, observed, prepareZip, runZip } from './on-demand-lab.mjs';
 
 const build = process.env.A11YQUEST_COMPARISON_BUILD;
 const options = { skip: !build, timeout: 60000 };
@@ -91,27 +87,6 @@ async function compare(t, site, input, height) {
     assert.throws(() => approve(strict, input, journey));
   }
   return { report, journey };
-}
-
-// Change one module's public address only in the router's response. The
-// copy has identical startup HTML, scripts, stylesheet and link layout.
-// Only a later DOM observation can reveal the new address to the predictor.
-function alternate(t) {
-  const copy = join(copyBuild(t, build), '.next');
-  const segment = name => join(copy, 'server/app', name + '.segments', name === 'index' ? '' : name, '__PAGE__.segment.rsc');
-  const old = readFileSync(segment('shop'));
-  const changes = segmentChunks(old).difference(segmentChunks(readFileSync(segment('index'))));
-  assert.equal(changes.size, 1);
-  const [path] = changes;
-  const replacement = path.replace(/[^/]+\.js$/, name => 'z' + name.slice(1));
-  assert.notEqual(path, replacement);
-  const original = old.toString();
-  const changed = original.replaceAll(path, replacement);
-  assert(!changed.includes(path) && segmentChunks(Buffer.from(changed)).has(replacement));
-  copyFileSync(join(copy, path.slice('/_next/'.length)), join(copy, replacement.slice('/_next/'.length)),
-    constants.COPYFILE_EXCL);
-  writeFileSync(segment('shop'), changed);
-  return copy;
 }
 
 test('identical public inputs can require different scripts on fresh visits and ZIPs', options, async t => {

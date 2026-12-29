@@ -72,6 +72,28 @@ export function requirements(build, parse, document, arrival, resources) {
   return { base, header, articles, groups, binding };
 }
 
+// #384. The host enforces predecessor receipts using its own deployment
+// groups. This graph and the expected keys never travel to the controller.
+export function prerequisites(policy, resources) {
+  const parents = new Map();
+  for (const group of policy.groups.values()) {
+    const keys = [...group];
+    const trees = keys.filter(key => resources.get(key).request.segment === '/_tree');
+    const pages = keys.filter(key => {
+      const { segment } = resources.get(key).request;
+      return segment && segment.endsWith('/__PAGE__');
+    });
+    assert(trees.length === 1 && pages.length === 1);
+    parents.set(pages[0], new Set(trees));
+    for (const key of keys) {
+      if (policy.base.has(key) || resources.get(key).request.type !== 'script') continue;
+      if (!parents.has(key)) parents.set(key, new Set());
+      parents.get(key).add(pages[0]);
+    }
+  }
+  return parents;
+}
+
 // This build prefetches intersecting links once. The shared header stays
 // mounted on arrival. A different link class needs a separate evaluation.
 export function stageKeys(policy, links, arrived) {
