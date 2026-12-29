@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { fingerprint } from './application-runtime.mjs';
-import { visit } from './on-demand-guest.mjs';
+import { visit as routerVisit } from './on-demand-guest.mjs';
 
 const pending = new Map();
 let stopped = false;
@@ -36,6 +36,7 @@ async function main() {
     process.send(message);
     return wait.promise;
   }
+  const visit = journey.scope.study === 'multipage' ? (await import('./multipage-guest.mjs')).visit : routerVisit;
   const evidence = await visit(chromium, journey.plan, journey.scope, {
     cancel,
     arrive: () => process.send('arrive'),

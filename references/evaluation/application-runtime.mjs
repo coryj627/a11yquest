@@ -1,4 +1,4 @@
-// Evaluation only. The trusted host supplies all responses before launch.
+// Evaluation only. The trusted host supplies responses or a read-only channel.
 // There is deliberately no client for a live origin or pass-through branch.
 import { hash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -39,7 +39,7 @@ export function application(start, responses) {
 
 // The only allowed document transitions are the initial load and one
 // matching, same-window anchor navigation per explicitly armed link.
-function boundary(context, page, files, expected) {
+export function boundary(context, page, files, expected, delivery) {
   let next, current, committing, refused, anchor;
   const received = [];
   const pending = new Set();
@@ -63,9 +63,9 @@ function boundary(context, page, files, expected) {
   async function intercept(route) {
     const request = route.request();
     const url = request.url();
-    const file = files.get(url);
     try {
       check();
+      const file = files.get(url) ?? delivery?.asset(url);
       const document = file?.type === 'document';
       // Bind each response to the document that requested it. Order within
       // that document can vary, but moving a read to another page cannot.
@@ -89,7 +89,8 @@ function boundary(context, page, files, expected) {
       received.push(id);
       used.add(url);
       pending.add(request);
-      await route.fulfill({ status: 200, headers: file.headers, body: file.body });
+      if (delivery) await delivery.send(route, file, owner);
+      else await route.fulfill({ status: 200, headers: file.headers, body: file.body });
     } catch {
       stop('Request refused');
       await route.abort().catch(() => {});
@@ -118,10 +119,15 @@ function boundary(context, page, files, expected) {
       return socket.close().catch(() => {});
     });
     await context.route('**/*', intercept);
+    return session;
+  }
+  function settled() {
+    confirm();
+    if (pending.size) throw Error('Incomplete delivery');
   }
   function receipt() {
-    confirm();
-    if (pending.size || remaining?.length || used.size !== files.size) throw Error('Incomplete delivery');
+    settled();
+    if (remaining?.length || used.size !== files.size) throw Error('Incomplete delivery');
     return received.slice().sort();
   }
   async function finish() {
@@ -131,7 +137,7 @@ function boundary(context, page, files, expected) {
     if (received.length !== record.length) throw Error('Late request');
     return record;
   }
-  return { install, confirm, arm, check, finish };
+  return { install, confirm, settled, arm, check, finish };
 }
 
 export async function guest(chromium, start, responses, expected, operate, narrow = false) {

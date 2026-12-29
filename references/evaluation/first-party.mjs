@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { unsafeGuestAction } from '../../skills/a11yquest-playwright/scripts/interactive.mjs';
 
 const literal = /^[a-z]+(?:-[a-z]+)*$/;
-function allowed(path) {
+export function allowed(path) {
   return !unsafeGuestAction(path) && !/\b(?:api|admin|private|secret|token|session|callback|redirect|oauth)\b/i.test(path);
 }
 
