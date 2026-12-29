@@ -10,11 +10,11 @@ import { activeDocument, firstParty, observeAssets } from './active-coverage.mjs
 
 // Embedded in the existing offline, scriptless Chromium parse. Only the
 // active trial supplies an inventory for the script and stylesheet nodes.
-function simpleDocument(html, inventory) {
+export function simpleDocument(html, inventory) {
   // A fragment parse would drop attributes on the document and body.
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   const elements = parsed.querySelectorAll('*');
-  if (elements.length > 512) throw Error();
+  if (elements.length > 512) throw Error('elementLimit');
   let source;
   for (const el of elements) {
     if (inventory && (el instanceof HTMLScriptElement || el instanceof HTMLLinkElement)) continue;
@@ -23,9 +23,11 @@ function simpleDocument(html, inventory) {
       if (source || el.attributes.length !== 1 || !el.getAttribute('src') || el.textContent) throw Error();
       source = el.getAttribute('src');
     } else if (el instanceof HTMLAnchorElement) {
-      if (!el.hasAttribute('href') || el.attributes.length !== 1) throw Error();
-    } else if (!/^(HTML|HEAD|BODY|TITLE|HEADER|NAV|MAIN|H[1-6]|P|DIV|SPAN|FOOTER)$/.test(el.tagName) || el.attributes.length) {
-      throw Error();
+      if (!el.hasAttribute('href') || el.attributes.length !== 1) throw Error('anchor');
+    } else if (!/^(HTML|HEAD|BODY|TITLE|HEADER|NAV|MAIN|H[1-6]|P|DIV|SPAN|FOOTER)$/.test(el.tagName)) {
+      throw Error(el.tagName === 'META' ? 'metadata' : 'element');
+    } else if (el.attributes.length) {
+      throw Error(el === parsed.documentElement ? 'rootAttributes' : 'attributes');
     }
   }
   return inventory ? inventory(parsed) : source;

@@ -139,6 +139,7 @@ Each row is tracked separately. Keep pull requests independently reviewable. Pre
 | [#359](https://github.com/coryj627/a11yquest/issues/359) | [Verify concurrent first-party files under limited coverage](specs/concurrent-coverage.md) with reordered deliveries and fresh ZIP replay. | [#357](specs/active-coverage.md) |
 | [#361](https://github.com/coryj627/a11yquest/issues/361) | [Derive first-party file lists from each original page](specs/declared-coverage.md) and verify changing counts and empty lists on fresh ZIP replay. | [#359](specs/concurrent-coverage.md) |
 | [#363](https://github.com/coryj627/a11yquest/issues/363) | [Verify multiple blocked scripts and stylesheets across pages](specs/external-refusals.md) with separate evidence for each refusal and fresh ZIP replay. | [#361](specs/declared-coverage.md) |
+| [#365](https://github.com/coryj627/a11yquest/issues/365) | [Assess the original article route against the experimental guest](specs/document-compatibility.md) using public documents and isolated parsing. | [#363](specs/external-refusals.md) |
 | [#120](https://github.com/coryj627/a11yquest/issues/120) | [Accept a domain at local review](specs/guest-permissions.md#entering-a-domain) and show the exact HTTPS address before a guest visit. | #56 findings |
 | [#121](https://github.com/coryj627/a11yquest/issues/121) | [Show unsupported interactions in order](specs/guided-discovery.md#reviewing-an-unavailable-interaction) and prevent substitution of a link for an explicit method. | #56 findings |
 | [#123](https://github.com/coryj627/a11yquest/issues/123) | Use [one authorization per interactive guest journey](specs/guest-permissions.md#interactive-guest-journeys). Verify navigation, named sections and filter state again during replay. [Reassess the original separately](specs/independent-authoring.md#follow-up-after-the-directed-exercises). | #56 findings, #121 |
@@ -406,6 +407,8 @@ The [concurrent delivery comparison](specs/concurrent-coverage.md) verified thre
 The [per-page inventory trial](specs/declared-coverage.md) used one guest configuration for six simulated journeys. The document determined the files on each page within the existing limits. The guest checked both clicks and arrivals again on fresh ZIP replay. External scripts stayed blocked. Live behavior and the independent author sessions remain unverified.
 
 The [multiple-refusal comparison](specs/external-refusals.md) verified up to eight blocked dependencies across three simulated pages. When a file address reappeared, the new page had to supply fresh evidence. The warning now covers layout and hidden controls in this experiment. The ordinary guest still stops on external scripts and stylesheets.
+
+The [read-only assessment](specs/document-compatibility.md) found both requested links and matching headings in three public documents. The experiment rejects the language attribute on the first page before it can verify a blocked file. The file declarations also exceed its limits. A separate local preview in restricted mode lost the article title. The original guest interruption and both author checks remain open.
 
 ## When to close the milestone
 

@@ -4,19 +4,20 @@
 export function activeDocument(root, multiple) {
   const script = [], stylesheet = [], order = [], external = [];
   let source = null;
-  if (root.querySelectorAll('*').length > 512) throw Error();
+  if (root.querySelectorAll('*').length > 512) throw Error('elementLimit');
   for (const el of root.querySelectorAll('script,link')) {
     const js = el instanceof HTMLScriptElement;
     const path = el.getAttribute(js ? 'src' : 'href');
-    if (el.parentElement !== root.head || !path || el.textContent) throw Error();
+    if (el.parentElement !== root.head) throw Error('fileLocation');
+    if (!path || el.textContent) throw Error('fileContents');
     const withheld = multiple && path.startsWith('https://');
     if (js) {
-      if (el.attributes.length !== (el.defer ? 2 : 1)) throw Error();
+      if (el.attributes.length !== (el.defer ? 2 : 1)) throw Error('scriptAttributes');
       if (!el.defer && !withheld) {
-        if (multiple || source || script.length) throw Error();
+        if (multiple || source || script.length) throw Error('scriptMode');
         source = path;
       }
-    } else if (el.rel !== 'stylesheet' || el.attributes.length !== 2) throw Error();
+    } else if (el.rel !== 'stylesheet' || el.attributes.length !== 2) throw Error('linkShape');
     const kind = js ? 'script' : 'stylesheet';
     order.push([kind, Boolean(el.defer), Boolean(withheld)]);
     if (withheld) external.push({ kind, path });
@@ -24,7 +25,7 @@ export function activeDocument(root, multiple) {
   }
   // In the multiple-refusal trial, both blocked and delivered elements
   // consume the per-kind allowance. Keep the original single-script control.
-  if (root.scripts.length - Number(!!source) > 3 || root.querySelectorAll('link').length > 3) throw Error();
+  if (root.scripts.length - Number(!!source) > 3 || root.querySelectorAll('link').length > 3) throw Error('fileLimit');
   const controls = [...root.querySelectorAll('a,h1,h2,h3,h4,h5,h6')].map(el =>
     [el.tagName, el.getAttribute('href'), el.textContent]);
   return { source, script, stylesheet, order, controls, ...(multiple && { external }) };

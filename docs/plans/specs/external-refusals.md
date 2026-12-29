@@ -45,6 +45,8 @@ Keyboard automation and Guidepup Virtual checked the warning before exploration,
 
 The combined regression run passed all 276 tests, including 44 checks for multiple refusals. All seven ordinary guest controls passed separately. The checks used the repository’s pinned dependencies.
 
+The [separate read-only assessment](document-compatibility.md) applies these same document checks to an author-selected route. It leaves the simulated transport requirement and all execution limits in place.
+
 ## Reproduce
 
 With the pinned packages cached, run from the repository root. The loop repeats the positive comparisons in independent processes.
