@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { localRead } from './on-demand-broker.mjs';
 import { virtual } from './comparison-browser.mjs';
-import { bytes, destination, resource } from './multipage-assets.mjs';
+import { requirements } from '../../web/intent.mjs';
+import { bytes, destination, documents, resource } from './multipage-assets.mjs';
 import { discover, review } from './multipage-host.mjs';
 
 const pages = ['Start', 'Chapters', 'Travel'].map(heading => ({ heading, path: '/' + heading.toLowerCase() + '.html' }));
@@ -85,4 +86,28 @@ test('literal chapter destinations stay under the current directory', () => {
     'https://outside.invalid/x.html', '//outside.invalid/x.html', '/other/x.html', 'x%2fy.html', 'x\\y.html',
     '../next.html', 'x/../next.html', 'x//y.html', 'x.js', 'checkout.html', 'account/x.html', 'admin/panel.html',
     'javascript:void(0)', 'https://user:pass@outside.invalid/x.html']) assert.throws(() => resolve(raw));
+});
+
+test('area instructions are opt-in, separate for each link and never silently dropped', () => {
+  const start = virtual + pages[0].path;
+  const first = 'Go to Chapters using the header navigation, ';
+  for (const second of ['open Travel in the main content', 'find Travel in main content and open the article',
+    'go to Travel in the main content']) {
+    const text = first + second + '.';
+    const route = requirements(text, start, false, { mainContent: true });
+    assert.deepEqual(route.actions.map(a => [a.kind, a.name, a.navigation?.area, a.wording]),
+      [['link', 'Chapters', 'header', first.slice(0, -2)], ['link', 'Travel', 'main', second]]);
+    assert(!requirements(text, start).actions.some(action => action.navigation?.area === 'main'));
+    assert.equal(typeof discover(start, text, 'keyboard'), 'function');
+    assert.throws(() => review(text, pages, 'Contents', 'keyboard'));
+  }
+  for (const text of ['open Travel in the footer', 'open Travel or News in main content',
+    'open Travel in main content. Never open Travel.', 'open Travel in main content, then click Apply',
+    'open Travel using the header navigation in main content', 'open Checkout in main content',
+    'activate Travel under Topics in the side navigation']) {
+    assert.throws(() => discover(start, first + text, 'click'));
+  }
+  for (const areas of [['main'], ['main', 'side'], ['footer', 'main'], ['page', 'page', 'main'], null]) {
+    assert.throws(() => documents({ start: '/start.html', names: ['Chapters', 'Travel'], input: 'click', areas }));
+  }
 });

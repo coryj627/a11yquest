@@ -1,4 +1,4 @@
-// #394 and #396. Fixed and discovered three-document journeys.
+// #394, #396 and #398. Fixed and discovered three-document journeys.
 // Reconstruct subordinate paths from the current page's public responses.
 // Never accept a network address, header or query from the runner.
 import assert from 'node:assert/strict';
@@ -61,7 +61,7 @@ async function declarations(parser, file, body) {
 
 // A new disconnected browser gets only the just-completed document
 // and its verified deliveries. It receives no proposed destination.
-async function corroborate(document, entries, name) {
+async function corroborate(document, entries, name, area) {
   const files = new Map();
   for (const [file, response, pin] of entries) {
     const body = bytes(file, response);
@@ -75,7 +75,7 @@ async function corroborate(document, entries, name) {
     guard.arm(url);
     await page.goto(url, { waitUntil: 'load' });
     guard.confirm();
-    const link = await chapterLink(page, witness, name);
+    const link = await chapterLink(page, witness, name, area);
     await guard.finish();
     return link;
   });
@@ -145,7 +145,7 @@ function broker(parser, port, plan, prior) {
         const digest = fingerprint([...receipts].sort());
         if (plan.names?.[index]) {
           const entries = keys.map(key => [allowed.get(key), cached.get(key), receipts.get(key)]);
-          const link = await corroborate(docs[index], entries, plan.names[index]);
+          const link = await corroborate(docs[index], entries, plan.names[index], plan.areas?.[index]);
           signal.throwIfAborted();
           assert.equal(proof, fingerprint([digest, link]), 'Independent destination mismatch');
           if (prior) assert.deepEqual(link, prior.destinations[index]);
@@ -179,26 +179,31 @@ function broker(parser, port, plan, prior) {
   };
 }
 
-function requested(brief, start) {
-  const route = requirements(brief, start);
-  assert(!route.problem && !route.stop && !route.forbid.length);
-  assert.deepEqual(route.actions.map(({ kind, navigation }) => [kind, navigation]),
-    [['link', { area: 'page' }], ['link', { area: 'page' }]]);
-  return route.actions.map(action => action.name);
+function requested(brief, start, discovery = false) {
+  const route = requirements(brief, start, false, { mainContent: discovery });
+  assert(!route.problem && !route.stop && !route.forbid.length && route.actions.length === 2);
+  const areas = route.actions.map(({ kind, navigation }) => {
+    assert(kind === 'link' && navigation);
+    assert.deepEqual(Object.keys(navigation), ['area']);
+    assert(navigation.area === 'page' || (discovery && ['header', 'main'].includes(navigation.area)));
+    return navigation.area;
+  });
+  return { names: route.actions.map(action => action.name), ...(areas.some(area => area !== 'page') && { areas }) };
 }
 
 // The grant knows only the approved starting address and the two link
-// names. A revision retains the first independently observed link.
+// names with any requested areas. A revision retains the first verified link.
 export function discover(start, brief, input, original) {
   const path = new URL(start).pathname;
   assert.equal(start, source + path);
-  const plan = { start: path, names: requested(brief, start), input };
+  const plan = { start: path, ...requested(brief, start, true), input };
   documents(plan);
   if (original) {
     assert.equal(approved.get(original), fingerprint(original));
     assert.equal(original.plan.start, path);
     assert.equal(original.plan.input, input);
     assert.equal(original.plan.names[0], plan.names[0]);
+    assert.deepEqual(original.plan.areas, plan.areas, 'Changed area instructions');
     plan.parent = approved.get(original);
     plan.retain = fingerprint(original.destinations[0]);
   }
@@ -208,7 +213,7 @@ export function discover(start, brief, input, original) {
 export function review(brief, pages, navigation, input, original) {
   const plan = structuredClone({ pages, navigation, input });
   documents(plan);
-  assert.deepEqual(requested(brief, source + pages[0].path), pages.slice(1).map(page => page.heading));
+  assert.deepEqual(requested(brief, source + pages[0].path).names, pages.slice(1).map(page => page.heading));
   if (original) {
     assert.equal(approved.get(original), fingerprint(original));
     assert.deepEqual(pages.slice(0, 2), original.plan.pages.slice(0, 2));

@@ -39,18 +39,40 @@ export async function observer(session) {
   };
 }
 
+// Explicit areas narrow the search. A request without an area must
+// match once on the whole page before we infer its landmark.
+function areaRoot(page, area, navigation) {
+  if (area === 'page') return page;
+  if (area === 'main') return page.getByRole('main');
+  const root = area === 'header' ? page.getByRole('banner') : page;
+  return navigation === undefined ? root.getByRole('navigation') : exact(root, 'navigation', navigation);
+}
+
 // Called by Chromium outside the site's JS world. Discovery and trusted
 // input must agree on the same native anchor, even after a focus handler.
-async function inspectAnchor({ current, url, navigation, name, raw, keyboard, text }) {
+async function inspectAnchor({ current, url, area, navigation, name, raw, keyboard, text }) {
   if (keyboard === undefined) {
     await document.fonts.ready;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }
-  const links = [...document.links].filter(a => a.href === url &&
-    a.closest('nav')?.getAttribute('aria-label') === navigation);
+  // Check native ancestry again at the trusted event. A main link
+  // cannot be a nested menu or a sidebar with the same label.
+  function belongs(a) {
+    // A fixed-path grant already specifies its one named native index.
+    if (area === undefined) return a.closest('nav')?.getAttribute('aria-label') === navigation;
+    const nav = a.closest('nav,[role="navigation"]');
+    const header = a.closest('header,[role="banner"]');
+    const main = a.closest('main,[role="main"]');
+    if (a.closest('footer,[role="contentinfo"]')) return false;
+    if (area === 'main') return !!main && !nav && !header && !a.closest('aside,[role="complementary"]');
+    if (!nav || (nav.getAttribute('aria-label') ?? '') !== navigation) return false;
+    if (area === 'header') return !!header && header.contains(nav) && !main && !a.closest('aside,[role="complementary"]');
+    return !header;
+  }
+  const links = [...document.links].filter(a => a.href === url && belongs(a));
   const [el] = links;
   const valid = () => location.href === current && links.length === 1 && el instanceof HTMLAnchorElement &&
-    el.href === url && el.closest('nav')?.getAttribute('aria-label') === navigation &&
+    el.href === url && belongs(el) &&
     !document.querySelector('base') && !el.matches('[download],[ping],[onclick],[aria-expanded],[aria-haspopup]') &&
     (!el.target || el.target === '_self') && el.innerText.trim().replace(/^[0-9.]+\s+/, '') === name &&
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
@@ -72,26 +94,36 @@ async function inspectAnchor({ current, url, navigation, name, raw, keyboard, te
 
 // Both renderers locate the requested name independently. Match the
 // same native anchor, literal href and visible text in a separate JS world.
-export async function chapterLink(page, witness, name) {
-  const link = exact(page, 'link', name);
-  assert.equal(await link.count(), 1, 'Ambiguous chapter');
+export async function chapterLink(page, witness, name, requested = 'page') {
+  const link = exact(areaRoot(page, requested), 'link', name);
+  const matches = await link.count();
+  assert(matches, 'Missing link in requested area');
+  assert.equal(matches, 1, 'Ambiguous chapter');
   assert(await link.isVisible() && await link.isEnabled());
-  const nav = page.getByRole('navigation').filter({ has: link });
-  assert.equal(await nav.count(), 1, 'Missing navigation');
-  const navigation = await nav.getAttribute('aria-label');
-  assert(label(navigation));
-  assert.equal(await exact(page, 'navigation', navigation).count(), 1);
+  let area = requested;
+  if (requested === 'page') {
+    if (await link.and(exact(areaRoot(page, 'header'), 'link', name)).count()) area = 'header';
+    else if (await link.and(exact(areaRoot(page, 'navigation'), 'link', name)).count()) area = 'navigation';
+    else area = 'main';
+  }
+  const container = areaRoot(page, area).filter({ has: exact(page, 'link', name) });
+  assert.equal(await container.count(), 1, 'Missing link area');
+  const navigation = area === 'main' ? null : (await container.getAttribute('aria-label') ?? '');
+  if (area !== 'main') assert(label(navigation) || (area === 'header' && navigation === ''));
+  const scope = areaRoot(page, area, navigation);
+  assert.equal(await scope.count(), 1, 'Ambiguous link area');
+  assert.equal(await link.and(exact(scope, 'link', name)).count(), 1, 'Changed link area');
   const raw = await link.getAttribute('href');
   const current = page.url();
   const { path } = destination(current, raw);
   const url = new URL(path, current).href;
-  const text = await witness.inspect(inspectAnchor, { current, url, navigation, name, raw });
+  const text = await witness.inspect(inspectAnchor, { current, url, area, navigation, name, raw });
   assert(text && text.length <= 128, 'Unverified chapter link');
   assert.equal(await link.getAttribute('href'), raw);
-  return { from: new URL(current).pathname, navigation, name, raw, path, text };
+  return { from: new URL(current).pathname, area, navigation, name, raw, path, text };
 }
 
-async function sample(page, heading, nav, witness) {
+async function sample(page, heading, witness, contents, fixed) {
   const main = page.getByRole('main');
   assert.equal(await main.count(), 1);
   const first = main.getByRole('heading').first();
@@ -125,18 +157,30 @@ async function sample(page, heading, nav, witness) {
   });
   assert.equal(layout.heading, heading);
   assert(layout.linked && layout.styles && layout.fonts.length, 'Styles or fonts missing');
-  const links = nav.getByRole('link');
-  assert(await nav.isVisible() && await links.count() > 0, 'Contents missing');
-  // The current chapter can also expose an in-page link to its heading.
-  // Verify the document link separately. Activation still requires one match.
-  const addresses = await exact(nav, 'link', heading).evaluateAll(nodes => nodes.map(node => node.href));
-  assert.equal(addresses.filter(url => url === page.url()).length, 1);
-  assert(addresses.every(url => url === page.url() || url.startsWith(page.url() + '#')));
-  return { ...layout, level: node.level, links: await links.count() };
+  // A chapter index can expose both a current document and an
+  // in-page heading link. Article pages need no self-link.
+  let links = await page.getByRole('link').count();
+  if (contents) {
+    const nav = exact(page, 'navigation', contents);
+    const count = await nav.count();
+    assert(count <= 1 && (!fixed || count === 1), 'Ambiguous contents');
+    if (count) {
+      links = await nav.getByRole('link').count();
+      assert(await nav.isVisible() && links > 0, 'Contents missing');
+      const addresses = await exact(nav, 'link', heading).evaluateAll(nodes => nodes.map(node => node.href));
+      if (fixed || addresses.length) {
+        assert.equal(addresses.filter(url => url === page.url()).length, 1);
+        assert(addresses.every(url => url === page.url() || url.startsWith(page.url() + '#')));
+      }
+    }
+  }
+  return { ...layout, level: node.level, links };
 }
 
-async function activate(page, nav, guard, plan, next, url, witness, proposal) {
+async function activate(page, guard, plan, index, url, witness, proposal) {
   const { input } = plan;
+  const next = proposal ? { heading: proposal.name } : plan.pages[index];
+  const nav = areaRoot(page, proposal?.area, proposal ? proposal.navigation : plan.navigation);
   const link = exact(nav, 'link', next.heading);
   assert.equal(await link.count(), 1, 'Ambiguous contents link');
   assert(await link.isVisible() && await link.isEnabled());
@@ -145,6 +189,8 @@ async function activate(page, nav, guard, plan, next, url, witness, proposal) {
     for (let i = 0; i < 24; i++) {
       guard.confirm();
       await page.keyboard.press('Tab');
+      guard.confirm();
+      assert.equal(await link.count(), 1, 'Link changed before activation');
       const active = page.locator(':focus');
       const [node] = await active.ariaSnapshotJSON({ timeout: 1000 });
       tabs.push([node.role, fingerprint(node.name ?? '')]);
@@ -152,8 +198,12 @@ async function activate(page, nav, guard, plan, next, url, witness, proposal) {
     }
     assert.equal(await link.and(page.locator(':focus-visible')).count(), 1, 'Keyboard target missing');
   }
-  if (proposal) assert.deepEqual(await chapterLink(page, witness, next.heading), proposal, 'Link changed before activation');
-  const state = await witness.inspect(inspectAnchor, { current: page.url(), url, navigation: proposal?.navigation ?? plan.navigation,
+  if (proposal) {
+    const current = await chapterLink(page, witness, next.heading, plan.areas?.[index - 1]);
+    assert.deepEqual(current, proposal, 'Link changed before activation');
+  }
+  const state = await witness.inspect(inspectAnchor, { current: page.url(), url,
+    area: proposal?.area, navigation: proposal ? proposal.navigation : plan.navigation,
     keyboard: input === 'keyboard', name: next.heading, raw: proposal?.raw, text: proposal?.text });
   assert(state && state.focus === (input === 'keyboard'), 'Unverified chapter input');
   const pinned = await prepareAction(page, link, { url, input: 'click', presentation: 'text',
@@ -177,7 +227,6 @@ export async function measure(page, origin, plan, deliver, complete) {
   const docs = documents(plan);
   const files = new Map(docs.map(file => [origin + file.path, file]));
   const stages = [], controls = [], views = [], destinations = [];
-  let navigation = plan.navigation;
   let index = 0, current = new Set(), sealed = false;
   const guard = boundary(page.context(), page, files, undefined, {
     asset(url) {
@@ -205,17 +254,15 @@ export async function measure(page, origin, plan, deliver, complete) {
     for (;;) {
       guard.confirm();
       const name = plan.names?.[index];
-      const proposal = name && await chapterLink(page, witness, name);
+      const proposal = name && await chapterLink(page, witness, name, plan.areas?.[index]);
       if (proposal) {
-        navigation ??= proposal.navigation;
-        assert.equal(proposal.navigation, navigation);
         assert(!files.has(origin + proposal.path) && files.size < 64, 'Revisited document');
         if (!index && plan.retain) assert.equal(fingerprint(proposal), plan.retain, 'First link changed');
       }
-      const nav = exact(page, 'navigation', navigation);
-      assert.equal(await nav.count(), 1);
       const heading = plan.names ? plan.names[index - 1] : plan.pages[index].heading;
-      views.push(await sample(page, heading, nav, witness));
+      const target = proposal ?? destinations.at(-1);
+      const contents = target?.area === 'navigation' ? target.navigation : plan.navigation;
+      views.push(await sample(page, heading, witness, contents, !!plan.pages));
       guard.settled();
       sealed = true;
       const stage = [...current].sort();
@@ -231,8 +278,7 @@ export async function measure(page, origin, plan, deliver, complete) {
       current = new Set();
       index++;
       sealed = false;
-      const next = proposal ? { heading: name } : plan.pages[index];
-      controls.push(await activate(page, nav, guard, plan, next, origin + docs[index].path, witness, proposal));
+      controls.push(await activate(page, guard, plan, index, origin + docs[index].path, witness, proposal));
     }
     await guard.finish();
     return { views, controls, stages, ...(plan.names && { destinations }) };
