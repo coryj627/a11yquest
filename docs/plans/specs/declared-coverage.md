@@ -6,7 +6,7 @@
 
 **The isolated guest can derive the file list for each page without an advance inventory.** One configuration handled six variations of a three-page article journey. Every exploration and fresh ZIP replay verified the header link, the article link, both trusted clicks, both anchor navigations and the destination headings. Every guest refused the starting page’s external script before host lookup. Its effect on the journey and on keyboard access remains unknown. Keep the result **limited**.
 
-Keep the [ordinary guest policy](guest-permissions.md#script-outside-the-allowed-site) unchanged. This comparison used simulated DNS and HTTPS. It covers a single external script at the start, ordinary links, simple documents and first-party files declared in the head. Additional external dependencies, dynamic imports and other unapproved requests still stop the guest. No public visit, model call or human session took place.
+Keep the [ordinary guest policy](guest-permissions.md#script-outside-the-allowed-site) unchanged. This comparison used simulated DNS and HTTPS. It covers a single external script at the start, ordinary links, simple documents and first-party files declared in the head. Additional external dependencies stop this comparison. [Issue #363](external-refusals.md) evaluates multiple refusals separately. Dynamic imports and other unapproved requests remain outside scope. No public visit, model call or human session took place.
 
 ## What the guest checked
 

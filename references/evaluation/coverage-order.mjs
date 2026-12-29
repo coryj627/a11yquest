@@ -1,4 +1,4 @@
-// #359 and #361. A simulated host and a passive witness, outside both guests.
+// #359, #361 and #363. A simulated host and a passive witness, outside both guests.
 // Queue host replies only. Native events, hold deadlines and the guard's
 // responses are untouched. The witness never supplies approval evidence.
 import assert from 'node:assert/strict';
@@ -8,6 +8,7 @@ export function scheduleAssets(net, orders, origin, hash, burst) {
   const traffic = net.traffic = [];
   const paths = new Set(orders.flat());
   const outstanding = new Map();
+  const foreign = new Map();
   const responses = new Map();
   let batch, group, order;
   process.once('trial-assets', session => {
@@ -32,7 +33,15 @@ export function scheduleAssets(net, orders, origin, hash, burst) {
     }
     session.on('Network.requestWillBeSent', event => {
       const url = new URL(event.request.url);
-      if (url.origin !== origin || !paths.has(url.pathname)) return;
+      if (url.origin !== origin) {
+        // Passive witness for the simulated external files. Record the
+        // browser's request and failure, independent of guest counters.
+        const entry = { id: event.requestId, url: url.href, type: event.type, failures: 0, responses: 0 };
+        (group.external ??= []).push(entry);
+        foreign.set(event.requestId, entry);
+        return;
+      }
+      if (!paths.has(url.pathname)) return;
       outstanding.set(event.requestId, { group, path: url.pathname, type: event.type });
       group.peak = Math.max(group.peak, outstanding.size);
     });
@@ -50,7 +59,12 @@ export function scheduleAssets(net, orders, origin, hash, burst) {
       group.sent.push(path);
       group.released[path] = digest;
     });
+    session.on('Network.loadingFailed', ({ requestId, errorText, type }) => {
+      const entry = foreign.get(requestId);
+      if (entry?.type === type && errorText.startsWith('net::ERR_BLOCKED_BY_CLIENT')) entry.failures++;
+    });
     session.on('Network.responseReceived', ({ requestId, response, type }) => {
+      if (foreign.has(requestId)) foreign.get(requestId).responses++;
       const item = outstanding.get(requestId);
       if (!item) return;
       outstanding.delete(requestId);
