@@ -43,6 +43,8 @@ A separate local preview in the existing [restricted link mode](../web-authoring
 
 First test whether restricted mode can retain the same two names and order on realistic simulated pages. Keep an explicit coverage warning through review, handoff and fresh ZIP replay. Check both activations, exact destinations and headings again. Include cases where scripts or styles change the outcome. Keep the mode visible and deliberate. [Disabling scripts can hide a barrier](guest-permissions.md#comparing-link-navigation-with-and-without-scripts), so an interrupted interactive journey must never silently switch modes or receive credit for a restricted result.
 
+The [restricted article follow-up](restricted-article.md) completed this comparison in a disposable copy. It records separate public exploration and ZIP evidence while preserving the earlier stops.
+
 ## Reproduce the isolated checks
 
 All 300 checks passed, including 14 diagnostic checks, three article checks, seven ordinary guest controls and 276 guest regressions. Independent ZIP replays used simulated sites only.
