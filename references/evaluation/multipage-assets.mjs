@@ -50,6 +50,11 @@ export function destination(current, raw) {
 export function documents(plan) {
   assert(['keyboard', 'click'].includes(plan.input));
   if (plan.limited !== undefined) assert(plan.names && plan.limited === true);
+  if (plan.external !== undefined) {
+    assert(plan.names && !plan.limited && Array.isArray(plan.external) && plan.external.length > 0 &&
+      plan.external.length <= 4 && plan.external.every(key => /^[a-f0-9]{64}$/.test(key)));
+    assert.deepEqual(plan.external, [...new Set(plan.external)].sort(), 'Ambiguous provider scope');
+  }
   if (plan.names) {
     assert(Array.isArray(plan.names) && plan.names.length === 2 && plan.names.every(label));
     assert(plan.names[0] !== plan.names[1] && !plan.pages && !plan.navigation);

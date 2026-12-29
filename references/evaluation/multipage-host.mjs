@@ -6,7 +6,7 @@ import { boundary, fingerprint, isolated } from './application-runtime.mjs';
 import { localRead, oneVisit } from './on-demand-broker.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { bytes, documents, resource } from './multipage-assets.mjs';
-import { articleGuard, coveragePage, inventory, warning } from './article-dependencies.mjs';
+import { articleGuard, coverage, coveragePage, inventory, providerFile } from './article-dependencies.mjs';
 import { offline } from './public-host-lab.mjs';
 import { reviewedZip, runZip } from './on-demand-lab.mjs';
 import { chapterLink, observer, visit } from './multipage-guest.mjs';
@@ -18,7 +18,11 @@ const approved = new WeakMap();
 
 // Parse in a separate disconnected, script-disabled context. Use Chromium's
 // CSS parser for font faces rather than treating arbitrary text as URLs.
-async function declarations(parser, file, body, limited, response) {
+async function declarations(parser, file, body, plan, response) {
+  // External files are leaves. They can never grant a script, font or
+  // stylesheet, even if that path would be legal on the primary site.
+  if (file.origin) return [];
+  const article = plan.limited || plan.external;
   if (!['document', 'stylesheet'].includes(file.type)) return [];
   const content = new TextDecoder('utf-8', { fatal: true }).decode(body);
   const entries = await parser.evaluate(({ content, type }) => {
@@ -50,12 +54,12 @@ async function declarations(parser, file, body, limited, response) {
     }
     return entries;
   }, { content, type: file.type });
-  if (limited && file.type === 'document') {
-    response.dependencies = inventory(entries, source);
+  if (article && file.type === 'document') {
+    response.dependencies = inventory(entries, source, plan.external);
   }
   return entries.flatMap(([value, type]) => {
-    if (limited && ['script', 'stylesheet'].includes(type)) {
-      if (value.startsWith('https://')) return []; // Validated by inventory. No broker permission.
+    if (article && ['script', 'stylesheet'].includes(type)) {
+      if (value.startsWith('https://')) return plan.external ? providerFile(value, source, type) : [];
       return resource(value, type, true);
     }
     const parent = type === 'font' && value.startsWith('../') && file.path.lastIndexOf('/') > 0;
@@ -69,15 +73,15 @@ async function declarations(parser, file, body, limited, response) {
 
 // A new disconnected browser gets only the just-completed document
 // and its verified deliveries. It receives no proposed destination.
-async function corroborate(document, entries, name, area) {
+async function corroborate(document, entries, name, area, external) {
   const files = new Map();
   for (const [file, response, pin] of entries) {
     const body = bytes(file, response);
     assert.equal(receipt(file.id, response.headers, body), pin);
-    files.set(source + file.path, { ...file, body, dependencies: response.dependencies });
+    files.set((file.origin ?? source) + file.path, { ...file, body, dependencies: response.dependencies });
   }
   return isolated(chromium, false, async (context, page) => {
-    const blocks = files.get(source + document.path).dependencies && articleGuard(source, files);
+    const blocks = files.get(source + document.path).dependencies && articleGuard(source, files, external);
     const guard = boundary(context, page, files, undefined, undefined, blocks);
     const witness = await observer(await guard.install());
     const url = source + document.path;
@@ -90,10 +94,18 @@ async function corroborate(document, entries, name, area) {
   });
 }
 
-function broker(parser, port, plan, prior) {
+function broker(parser, port, plan, prior, providers) {
+  // Only the local operator supplies loopback port bindings. No browser
+  // message, site data or ZIP can change the map during a visit.
+  const ports = new Map(providers);
+  if (plan.external) {
+    assert(ports.size > 0 && ports.size <= plan.external.length &&
+      new Set([port, ...ports.values()]).size === ports.size + 1 &&
+      [...ports.values()].every(p => Number.isInteger(p) && p > 0 && p <= 65535), 'Invalid provider bindings');
+  } else assert(!ports.size, 'Unexpected provider bindings');
   const docs = documents(plan);
   const pins = new Map(prior?.receipts);
-  const destinations = [], coverage = [];
+  const destinations = [], pages = [];
   const cached = new Map(), receipts = new Map(), stages = [];
   const pending = new Set(), allowed = new Map(), required = new Set(), used = new Set();
   const controller = new AbortController();
@@ -124,17 +136,20 @@ function broker(parser, port, plan, prior) {
         let response = cached.get(key);
         if (!response) {
           assert(cached.size + pending.size <= 64);
-          response = await localRead(port, { request: file, headers: {}, svgImage: file.type === 'image' }, signal, reserve);
+          const destination = file.origin ? ports.get(file.origin) : port;
+          assert(destination, 'Unbound provider');
+          response = await localRead(destination, { request: file, headers: {}, svgImage: file.type === 'image' },
+            signal, reserve);
         }
         const body = bytes(file, response);
         if (cached.has(key)) reserve(body.length);
         const pin = receipt(key, response.headers, body);
         if (prior) assert.equal(pin, pins.get(key), 'Response changed');
-        for (const entry of await declarations(parser, file, body, plan.limited, response)) allow(entry);
+        for (const entry of await declarations(parser, file, body, plan, response)) allow(entry);
         if (response.dependencies) {
-          const blocked = coveragePage(response.dependencies, pin);
-          if (prior) assert.deepEqual(blocked, prior.coverage.pages[stages.length]);
-          coverage.push(blocked);
+          const page = coveragePage(response.dependencies, pin);
+          if (prior) assert.deepEqual(page, prior.coverage.pages[stages.length]);
+          pages.push(page);
         }
         signal.throwIfAborted();
         cached.set(key, response);
@@ -156,10 +171,10 @@ function broker(parser, port, plan, prior) {
         const keys = [...used].sort();
         assert.deepEqual(stage, keys);
         if (prior) assert.deepEqual(keys, prior.stages[index]);
-        const digest = fingerprint(plan.limited ? [[...receipts].sort(), coverage[index]] : [...receipts].sort());
+        const digest = fingerprint(pages.length ? [[...receipts].sort(), pages[index]] : [...receipts].sort());
         if (plan.names?.[index]) {
           const entries = keys.map(key => [allowed.get(key), cached.get(key), receipts.get(key)]);
-          const link = await corroborate(docs[index], entries, plan.names[index], plan.areas?.[index]);
+          const link = await corroborate(docs[index], entries, plan.names[index], plan.areas?.[index], plan.external);
           signal.throwIfAborted();
           assert.equal(proof, fingerprint([digest, link]), 'Independent destination mismatch');
           if (prior) assert.deepEqual(link, prior.destinations[index]);
@@ -188,9 +203,9 @@ function broker(parser, port, plan, prior) {
       if (plan.names) assert.equal(destinations.length, 2);
       const record = [...receipts].sort();
       if (prior) assert.deepEqual(record, prior.receipts);
-      if (plan.limited) assert.equal(coverage.length, stages.length);
+      if (plan.limited || plan.external) assert.equal(pages.length, stages.length);
       return { receipts: record, stages, ...(plan.names && { destinations }),
-        ...(plan.limited && { coverage: { level: 'limited', notice: warning, pages: coverage } }) };
+        ...(pages.length && { coverage: coverage(plan, pages) }) };
     },
   };
 }
@@ -207,18 +222,23 @@ function requested(brief, start, discovery = false) {
   return { names: route.actions.map(action => action.name), ...(areas.some(area => area !== 'page') && { areas }) };
 }
 
-// The grant knows only the approved starting address and the two link
-// names with any requested areas. A revision retains the first verified link.
-export function discover(start, brief, input, original, { limited = false } = {}) {
+// Discovery takes the start, two link names and optional areas. The
+// operator can bind a separate provider policy. Retain it on revision.
+export function discover(start, brief, input, original, { limited = false, external } = {}) {
   assert.equal(typeof limited, 'boolean');
   const path = new URL(start).pathname;
   assert.equal(start, source + path);
   const plan = { start: path, ...requested(brief, start, true), input, ...(limited && { limited }) };
+  if (external !== undefined) {
+    assert(Array.isArray(external) && external.length <= 4);
+    plan.external = external.map(url => providerFile(url, source).id).sort();
+  }
   documents(plan);
   if (original) {
     assert.equal(approved.get(original), fingerprint(original));
     assert.equal(original.plan.start, path);
     assert.equal(original.plan.limited, plan.limited, 'Changed coverage');
+    assert.deepEqual(original.plan.external, plan.external, 'Changed provider scope');
     assert.equal(original.plan.input, input);
     assert.equal(original.plan.names[0], plan.names[0]);
     assert.deepEqual(original.plan.areas, plan.areas, 'Changed area instructions');
@@ -244,11 +264,11 @@ export function review(brief, pages, navigation, input, original) {
 
 function grant(plan) {
   const spend = oneVisit();
-  return async port => {
+  return async (port, providers) => {
     spend();
     const scope = { study: 'multipage', firstVisit: 'untrusted-v1', ...(plan.names && { discover: true }) };
     return offline(async parser => {
-      const host = broker(parser, port, plan);
+      const host = broker(parser, port, plan, undefined, providers);
       try {
         const evidence = await visit(chromium, plan, scope, host);
         const journey = { scope, plan, ...host.finish(), observation: fingerprint(evidence) };
@@ -266,10 +286,10 @@ export function replay(journey, zip, options) {
   reviewedZip(zip, review);
   const spend = oneVisit();
   const prior = structuredClone(journey);
-  return async port => {
+  return async (port, providers) => {
     spend();
     return offline(async parser => {
-      const host = broker(parser, port, prior.plan, prior);
+      const host = broker(parser, port, prior.plan, prior, providers);
       try {
         const observation = await runZip(zip.cwd, review, host, options);
         assert.equal(observation, prior.observation);

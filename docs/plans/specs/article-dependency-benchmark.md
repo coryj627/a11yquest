@@ -79,3 +79,5 @@ A11YQUEST_VERIFY_INSTALL=1 node --test --test-concurrency=1 \
 ```
 
 All 99 multipage and policy checks passed, including the 23 focused browser checks. Both repeats passed. The earlier refusal and compatibility suites passed 224 checks. The [wider guest and broker suites](extensionless-article-paths.md#reproduce) passed 222. No checks were skipped. The suites overlap.
+
+The [isolated provider comparison](article-third-party-delivery.md) repeats the journey with declared external CSS and scripts supplied by separate local servers.
