@@ -137,16 +137,7 @@ function boundary(context, page, files, expected) {
 export async function guest(chromium, start, responses, expected, operate, narrow = false) {
   const { files, digest } = application(start, responses);
   if (expected && digest !== expected.digest) throw Error('Application changed');
-  const cleanup = [];
-  let browser;
-  try {
-    browser = await chromium.launch(launcher({ after: fn => cleanup.push(fn) }));
-    const context = await browser.newContext({
-      acceptDownloads: false, serviceWorkers: 'block', javaScriptEnabled: true,
-      storageState: { cookies: [], origins: [] }, viewport: { width: narrow ? 320 : 1280, height: 800 },
-    });
-    context.setDefaultTimeout(3000);
-    const page = await context.newPage();
+  return isolated(chromium, narrow, async (context, page) => {
     const guard = boundary(context, page, files, expected?.received);
     await guard.install();
     guard.arm(start);
@@ -162,6 +153,21 @@ export async function guest(chromium, start, responses, expected, operate, narro
       guard.check();
       throw error;
     }
+  });
+}
+
+// Each evaluation installs its own policy before the first navigation.
+export async function isolated(chromium, narrow, visit) {
+  const cleanup = [];
+  let browser;
+  try {
+    browser = await chromium.launch(launcher({ after: fn => cleanup.push(fn) }));
+    const context = await browser.newContext({
+      acceptDownloads: false, serviceWorkers: 'block', javaScriptEnabled: true,
+      storageState: { cookies: [], origins: [] }, viewport: { width: narrow ? 320 : 1280, height: 800 },
+    });
+    context.setDefaultTimeout(3000);
+    return await visit(context, await context.newPage());
   } finally {
     try { await browser?.close(); } finally { for (const remove of cleanup) remove(); }
   }
