@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { explore, run, verifyZip } from './first-visit-lab.mjs';
 import { observed } from './on-demand-lab.mjs';
+import { routerKey } from './public-requirements.mjs';
 import { replay } from './untrusted-visit.mjs';
 
 // #391 explicitly opts in. Without this flag the #390 control must
@@ -72,6 +73,19 @@ for (const [height, input] of [[800, 'keyboard'], [800, 'click'], [600, 'keyboar
     if (height === 800 && input === 'keyboard') {
       if (journey.returnLink) {
         await t.test('substituted observation cannot authorize a background read', changedObservation);
+        await t.test('the ZIP refuses a changed return tree before requesting its page', async t => {
+          const tree = routerKey(task.path, '/', '/_tree');
+          const child = routerKey(task.path, '/', '/__PAGE__');
+          const released = new Set();
+          const changed = replay(journey, zip, {
+            alter(response, key) {
+              released.add(key);
+              if (key === tree) response.headers['cache-control'] = 'private, max-age=7';
+            },
+          });
+          await assert.rejects(observed(journey.receipts.length - 1, () => run(t, build, changed)), /ZIP stopped/);
+          assert(released.has(tree) && !released.has(child));
+        });
       }
       let changed = false;
       const grant = replay(journey, zip, {

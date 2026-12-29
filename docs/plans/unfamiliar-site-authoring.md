@@ -447,6 +447,8 @@ The [untrusted first-visit experiment](specs/untrusted-first-visit.md) tested a 
 
 The [two-application comparison](specs/reusable-first-party-policy.md) reproduced the owner journey on all 12 fresh ZIPs. The second application reached About, then stopped on a background request for Home in all 12 cases. The guest could see a link that the router response had not declared. It released no return request and produced no ZIP. [#391](https://github.com/coryj627/a11yquest/issues/391) tracks that gap separately. These lab results leave the public guest and independent author sessions unchanged.
 
+In the [client-rendered return link experiment](specs/client-return-evidence.md), a separate disconnected Chromium instance reproduced the approved interaction using the responses already verified in that visit. Both browsers observed the same return link. The host released only the two required root prefetch reads. A fresh ZIP independently verified the counter journey with 13 GETs. All 24 final explorations and their 24 fresh ZIPs matched across both applications. The original control still stopped at 11. This remains a local result on one router version.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.

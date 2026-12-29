@@ -34,7 +34,7 @@ export function publicHost(parser, read, previous, signal = new AbortController(
   const persistent = new Set();
   const root = fingerprint('/');
   const files = new Map();
-  let checkpoint, confirmed, checking = false;
+  let checkpoint, confirmed, checking = false, initialRoot = false;
   function allow(request, headers = {}, disposition) {
     const key = fingerprint(request);
     if (!resources.has(key)) {
@@ -68,6 +68,7 @@ export function publicHost(parser, read, previous, signal = new AbortController(
     assert(markup.links.length <= 256 && markup.scripts.length && (task || markup.styles.length));
     if (task) {
       const initial = initialRoutes(markup, task);
+      initialRoot = markup.links.includes('/');
       for (const path of initial) group(path, header);
       const hints = markup.preloads.filter(path => path.startsWith('https://'));
       assert(hints.length <= 1);
@@ -139,14 +140,14 @@ export function publicHost(parser, read, previous, signal = new AbortController(
     get external() { return external; },
     async read(key) {
       const response = await session.read(key);
-      if (clientReturn && !arrived && !groups.has(root)) files.set(key, structuredClone(response));
+      if (clientReturn && !arrived && !initialRoot && !groups.has(root)) files.set(key, structuredClone(response));
       return response;
     },
     async verifyReturn(visible, proof) {
       try {
         assert(task && clientReturn && arrived && !links && !checking && !confirmed);
         checking = true;
-        assert(!persistent.size && !articles.size && !groups.has(root) && files.size);
+        assert(!initialRoot && !persistent.size && !articles.size && !groups.has(root) && files.size);
         assert.deepEqual(visible, [root]);
         assert(typeof proof === 'string' && /^[a-f0-9]{64}$/.test(proof));
         if (previous) assert.equal(proof, previous.returnLink);

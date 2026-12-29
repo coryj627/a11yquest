@@ -2,6 +2,12 @@
 
 [Milestone 6 plan](../unfamiliar-site-authoring.md#two-independent-author-sessions) · [Issue #391](https://github.com/coryj627/a11yquest/issues/391) · [Frozen comparison](reusable-first-party-policy.md) · [Local trial](../../../references/evaluation/first-party.trial.mjs)
 
+## Decision
+
+**The host and guest independently verified the return link on the counter example.** The original comparison still stopped at 11 GETs. With the experiment enabled, the same task completed in 13 GETs, then a fresh ZIP reproduced it. The additional browser did not make a site request. It reproduced the relevant page and held its own attempted prefetch. The owner application kept its earlier path without needing a second render.
+
+Keep this in the local experiment. A second rendering can corroborate a link without interpreting arbitrary script text. It cannot establish that the site code is trustworthy. An application can show the same misleading content twice. The rule permits two tightly constrained background reads of an already visited root. It cannot activate that link or extend the journey.
+
 ## Question
 
 The original policy stopped on the counter example. After the approved activation, a link to the starting address appeared in Chromium. Its destination had no connected link record in the router response. Neither a matching script literal nor the pending request can establish that the link was rendered. Keep that comparison available with the experiment turned off.
@@ -23,6 +29,40 @@ Start with [controlled pages](../../../references/evaluation/return-link.test.mj
 
 Keep the [original tasks, two heights and keyboard and click cases](reusable-first-party-policy.md#protocol-fixed-before-the-second-application). Compare the original mode with the opt-in rule. Freeze the new rule before testing it on either application. Preserve first attempts and report repeats separately. For each successful exploration require a separately installed ZIP and matching fresh replay. Reject tampered records, substituted link observations and changed response bytes.
 
+## First attempts and controls
+
+The first 16 synthetic checks passed. The next check used a miniature router that attempted the same prefetch with or without a rendered link. A real return link qualified. A dormant component, an unrelated literal, two links, a different target, a changed prefetch and altered first-stage evidence did not. Changing the visible name changed the digest. The test recorded zero host HTTP starts for the offline witness.
+
+The unchanged control stopped during destination prediction at 11 GETs on all four counter cases. The [candidate revision](https://github.com/coryj627/a11yquest/commit/2bf78a71e9be36c23a989db4c2e65ba27e152191) was [recorded before either candidate application run](https://github.com/coryj627/a11yquest/issues/391#issuecomment-8194779902). Its first four cases on each build and all eight ZIPs passed. The first keyboard case on the counter rejected a substituted digest without a return request.
+
+Two repeat series on each build reproduced all 16 ordinary journeys and their ZIPs. Three additional negative controls reported the wrong reason for a stop. On both owner repeats and one counter repeat, changing a script in transit caused the ZIP to stop. Its cancellation interrupted a concurrent read. That read's `AbortError` masked the runner's stop in the harness. The test expected `ZIP stopped` and failed. These failures remain separate from the successful pairs.
+
+The final harness preserves an earlier broker refusal and ignores a secondary abort after runner cancellation. It keeps the strict assertion. The host now also explicitly rejects a candidate if the starting HTML already lists the root, matching the guest's existing restriction. A new control changes a response header on the return tree after host verification. The ZIP must stop before the page read. No new permission was added after the freeze.
+
+## Final comparison
+
+Three complete series after the reporting fix passed all 24 explorations and 24 independently installed ZIP replays. Each series ran both input methods at both heights. Counts exclude the earlier trials, deliberate changes and disconnected witness renders. The broker reacquired all 516 responses during replay. Both the broker and the extracted runner checked the fingerprints.
+
+| Route and height | Initial GETs | Total GETs per visit | Explorations | Matching fresh ZIPs | Second render per visit |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Blog, 800 | 27 | 31 | 6/6 | 6/6 | No |
+| Blog, 600 | 27 | 29 | 6/6 | 6/6 | No |
+| About, 800 | 11 | 13 | 6/6 | 6/6 | Yes |
+| About, 600 | 11 | 13 | 6/6 | 6/6 | Yes |
+
+- **Delivery.** The owner retained the original external refusal. The counter's two additional reads were the root router tree and page. Tab reached Blog in four presses and About in three. The same keyboard and pointer observations matched on replay.
+- **Refusals.** All three counter series rejected a forged link digest before a root read. Each rejected a changed return tree in transit before the page read. The extracted runner stopped on all six script changes. Mutating the recorded digest invalidated replay authorization.
+- **Control.** With the option off, the final four counter cases again stopped before the root tree at 11 GETs. Both regression runs passed 144 checks without skips, including the original broker, storage and deployment-backed comparisons.
+- **Elapsed time.** Owner series took 15.79, 16.94 and 17.62 seconds. Counter series took 24.11, 24.97 and 24.59 seconds. These local times include installation and different negative controls. They cannot isolate the additional browser's cost.
+
+## Limits and cost
+
+Both fixtures are pre-rendered Next.js 16.5.1 applications with one requested navigation. The counter has no stylesheet dependency. The owner retains scripts, styling, fonts, images and an external refusal. The witness relies on one eligible anchor, one matching heading, no competing link, no persistent header links and the supported router prefetch. It shares observation code with the guest. Its input bytes, process, browser state and request interception are independent of the guest's reported result.
+
+The counter adds one isolated browser during exploration and one during replay. Each uses an in-memory copy of the verified first stage, bounded by the existing 64-resource, 2 MiB per response and 12 MiB total limits. The witness has no route to the server and its held request receives no response. The regular guest still has to finish within its original deadlines. No extra consent or calibration visit is needed inside this operator experiment. Slow or variable content can still stop verification.
+
+There was no public site access, provider transfer, assistive technology session or production rollout. The two independent author checks remain open.
+
 ## Reproduction
 
 Use the [same prepared builds and isolated browser prerequisites](reusable-first-party-policy.md#reproduction). Export `A11YQUEST_TEST_SECCOMP`. Select only one build per command.
@@ -34,4 +74,4 @@ A11YQUEST_RETURN_EVIDENCE=1 A11YQUEST_COMPARISON_BUILD="$OWNER_BUILD" node --tes
 A11YQUEST_RETURN_EVIDENCE=1 A11YQUEST_CONTEXT_BUILD="$COUNTER_BUILD" node --test references/evaluation/first-party.trial.mjs
 ```
 
-Leave the experiment flag unset for the second command. The original counter probe should still report four destination prediction stops and exit nonzero. A startup failure or skipped case supplies no evidence.
+Leave the experiment flag unset for the second command. The original counter probe should still report four destination prediction stops and exit nonzero. A startup failure or skipped case supplies no evidence. The first command should pass 17 checks. The enabled owner and counter commands should pass four and six respectively, including the two additional counter controls.

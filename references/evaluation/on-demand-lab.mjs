@@ -69,7 +69,7 @@ export async function runZip(cwd, review, session, options = {}) {
       else if (Array.isArray(message?.links)) {
         const response = await session.predict(message.links, message.proof);
         options.alterKeys?.(response);
-        child.send({ key: 'prediction', response }, error => { if (error) stop(); });
+        if (!stopped) child.send({ key: 'prediction', response }, error => { if (error) stop(); });
       } else if (typeof message === 'string' && /^[a-f0-9]{64}$/.test(message)) {
         const response = await session.read(message);
         options.alter?.(response, message);
