@@ -520,3 +520,17 @@ The session ended before saving, revision or download. There was no separate run
 The original message left it unclear whether the script request was sent. [#350](https://github.com/coryj627/a11yquest/issues/350) [distinguishes the two requests](specs/guest-permissions.md#script-outside-the-allowed-site). In separate simulated checks the guest contacted only the starting host, withheld the script request and stopped. A fresh replay of a clean control also stopped when an external script appeared. There is no evidence that this script was optional on the public site.
 
 **Separate local check.** After [#349](https://github.com/coryj627/a11yquest/issues/349), the unchanged sentence reached [review with two named links](specs/guided-discovery.md#finding-a-named-article) in order. The automated check cancelled before lookup. The revision and ZIP checks used unrelated simulated pages. They do not establish live compatibility or independent author completion.
+
+### Keyboard retest in restricted article mode
+
+[Milestone 6 plan](unfamiliar-site-authoring.md#two-independent-author-sessions) · [Authoring study](https://github.com/coryj627/a11yquest/issues/56) · [Visit decisions](https://github.com/coryj627/a11yquest/issues/118) · [Tested build](https://github.com/coryj627/a11yquest/commit/11e969c5cae2f8362ff4992d53def8f738b4c345)
+
+**The author saved the original journey using the keyboard after instructions from the facilitator. The result establishes navigation in a restricted page only.** This repeat in Chrome used the earlier site and the exact original sentence. The [first interactive interruption](#second-independent-visit) remains unresolved.
+
+The study required an explicit [restricted article choice](specs/restricted-article-authoring.md). The first review request lacked that choice. The study host refused it locally and linked the error to the steps field, although the wording needed no correction. Two unavailable actions and another local refusal followed. No page was requested during those decisions. The facilitator explained how to reach the checkbox by keyboard. A separate offline check verified a corrected study link to the checkbox.
+
+The author then allowed the starting document and each link separately, reviewed the plan and saved Revision 1. One isolated guest made three document requests. The browser reported two link navigations and verified both addresses and visible main headings. A local check confirmed the original sentence, the ordered links, three distinct pages and the limited coverage record in the reader handoff. The browser recorded 1,094 ms of work. Active author time was unmeasured. The guest closed and the temporary workspace was removed.
+
+**Author feedback.** The author understood that the browser used a stripped-down page and questioned its usefulness for accessibility automation. Removing scripts and linked stylesheets can hide barriers or change navigation. The author used the keyboard in the authoring app. Playwright clicked the target links. Keyboard and screen reader access on the target site remain unmeasured.
+
+The session stopped after the first save. There was no edit, download, separate run, model transfer or screen reader test. This assisted repeat does not establish independent completion, equivalence to the ordinary site or a reduction in interactive confirmations. Both issues remain open.

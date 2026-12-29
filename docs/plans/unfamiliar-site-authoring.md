@@ -416,6 +416,8 @@ The [restricted article experiment](specs/restricted-article.md) verified both l
 
 The [authoring app](web-authoring.md#follow-two-links-to-an-article) now offers [restricted article navigation](specs/restricted-article-authoring.md) as an explicit choice. Simulated original and revised journeys retained limited coverage through separate ZIP replays. The operator’s automated checks leave the author sessions open. A repeat of the earlier task can measure recovery. It cannot establish independent transfer to a new site.
 
+In the [keyboard retest](unfamiliar-site-sessions.md#keyboard-retest-in-restricted-article-mode), the author saved the original article journey after help locating the mode control. The author understood the limitation and questioned whether the stripped-down page represented the experience to be tested. Keep this as evidence of restricted navigation only. Both independent checks remain open.
+
 ## When to close the milestone
 
 - Complete direct navigation (L1-link), search (L2-search) and at least one cancellation journey (L4a-modal or L4b-cancel) from unconfigured URLs. Report [all seven cases](specs/unfamiliar-site-authoring.md#case-set) separately, including unsupported cases. Repeat at least one required case on a genuinely unfamiliar public site. A prepared example or local fixture cannot substitute for the independent site.
