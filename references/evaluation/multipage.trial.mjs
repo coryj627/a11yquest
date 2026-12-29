@@ -10,13 +10,14 @@ import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { fingerprint } from './application-runtime.mjs';
 import { observed, prepareZip } from './on-demand-lab.mjs';
-import { resource } from './multipage-assets.mjs';
+import { resource, selectorFile } from './multipage-assets.mjs';
 import { providerFile } from './article-dependencies.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { measure } from './multipage-guest.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { discover, replay, review } from './multipage-host.mjs';
-import { edition, index as section, trails, walks, external } from './article-edition.fixture.mjs';
+import { edition, index as section, trails, walks, external, selectors, layout, catalog, selectedEdition }
+  from './article-edition.fixture.mjs';
 import { forest, guides, home, island, journal, journalFont } from './multipage-areas.fixture.mjs';
 
 const build = process.env.A11YQUEST_BOOK_BUILD;
@@ -28,7 +29,7 @@ const revised = { heading: 'Foreword', path: '/foreword.html' };
 const navigation = 'Table of contents';
 const brief = end => 'Go to Getting Started, find ' + end.heading + ' and open the article.';
 
-async function server(run, change, fixture, provider) {
+async function server(run, change, fixture, provider, catalog) {
   const root = realpathSync(build);
   // Static public corpus, independent of which journey is requested.
   const documents = new Set([start.path, middle.path, original.path, revised.path]);
@@ -52,7 +53,9 @@ async function server(run, change, fixture, provider) {
       assert(request.method === 'GET' && !headers.authorization && !headers['proxy-authorization'] &&
         !headers.cookie && !headers['content-length'] && !headers['transfer-encoding'] && reads.length < 96);
       // Use the fixture's own document inventory, independent of the guest's observed links.
-      const file = provider ? providerFile(provider + url, virtual) :
+      const address = (provider ?? '') + url;
+      const entry = catalog?.find(([path]) => path === address);
+      const file = entry ? selectorFile(...entry, virtual) : provider ? providerFile(address, virtual) :
         resource(url, fixture?.get(url)?.startsWith('<!doctype html>') ? 'document' : undefined, fixture?.has(url));
       const body = read(file);
       reads.push({ ...file, pin: receipt(file.id, file.headers, body) });
@@ -695,12 +698,13 @@ const skip = 'addEventListener("focusin", e => { if (e.target.matches("body > a"
 const providerGrant = (end, input, parent) =>
   discover(virtual + '/', scoped(end), input, parent, { external });
 
-async function supplied(grant, { css = theme, script = skip, change, inspect, site = edition() } = {}) {
+async function supplied(grant, { css = theme, script = skip, change, inspect, site = edition(),
+  urls: addresses = external, catalog } = {}) {
   const origins = new Map();
-  for (const [i, url] of external.entries()) {
-    const { origin, pathname } = new URL(url);
+  for (const [i, url] of addresses.entries()) {
+    const { origin, pathname, search } = new URL(url);
     if (!origins.has(origin)) origins.set(origin, new Map());
-    origins.get(origin).set(pathname, ['/* type */', '/* grid */', css, script][i]);
+    origins.get(origin).set(pathname + search, ['/* type */', '/* grid */', css, script][i]);
   }
   const servers = new Map(), ports = new Map(), logs = [];
   const providers = origins.entries();
@@ -714,7 +718,7 @@ async function supplied(grant, { css = theme, script = skip, change, inspect, si
         servers.set(local.host, origin);
         logs.push(reads);
         return listen();
-      }, change, files, origin);
+      }, change, files, origin, catalog);
     }
     return server((address, files) => {
       const local = new URL(address);
@@ -725,17 +729,17 @@ async function supplied(grant, { css = theme, script = skip, change, inspect, si
         const actual = [...files, ...logs.flat()].map(f => [f.id, f.pin]).sort();
         assert.deepEqual(actual, receipts);
         assert.equal(servers.size, 3);
-        assert.deepEqual(logs.flat().map(f => f.origin + f.path).sort(), external.toSorted());
+        assert.deepEqual(logs.flat().map(f => f.origin + f.path).sort(), addresses.toSorted());
         return { ...result, receipts };
       }, reads => {
         const urls = reads.map(r => servers.get(r.port) + r.url);
         assert.equal(new Set(urls).size, urls.length);
         assert(reads.every(r => r.headers.length === 1 && r.headers[0] === 'host'));
-        assert(urls.every(url => external.includes(url) || (url.startsWith(virtual + '/') &&
+        assert(urls.every(url => addresses.includes(url) || (url.startsWith(virtual + '/') &&
           (site.has(url.slice(virtual.length)) || url === virtual + journalFont))));
         inspect?.(urls);
       }, '/', servers);
-    }, change, site);
+    }, change, site, undefined, catalog);
   }
   try { return await listen(); }
   finally { await assert.rejects(grant(), /Expired grant/); }
@@ -866,4 +870,111 @@ test('provider boundaries reject other origins, responses and changes on replay'
   });
   journey.plan.external.pop();
   assert.throws(() => replay(journey, zip), /Unknown review/);
+});
+
+const publication = () => ({ site: selectedEdition(), urls: selectors, catalog, css: theme, script: skip });
+const typedGrant = (end, input, parent) => discover(virtual + '/', scoped(end), input, parent, { catalog });
+test('typed article stays outside the original two provider policies', options, async () => {
+  const { site } = publication();
+  await assert.rejects(attempt(trails, limitedGrant(trails, 'keyboard'), undefined, articleStart,
+    articlePath(trails), site), /could not be verified/);
+  await assert.rejects(supplied(providerGrant(trails, 'keyboard'), { site,
+    inspect: urls => assert.deepEqual(urls, [virtual + '/']) }), /could not be verified/);
+});
+
+for (const input of ['keyboard', 'click']) {
+  test('typed article preserves query bytes and input on fresh ZIP by ' + input, options, async t => {
+    let parent;
+    for (const end of [trails, walks]) {
+      const fixture = publication();
+      const inspect = urls => {
+        const listing = urls.indexOf(virtual + section);
+        const initial = urls.indexOf(virtual + '/layout.css');
+        const edition = urls.indexOf(virtual + layout);
+        assert(initial > 0 && initial < listing && listing < edition && edition < urls.indexOf(virtual + end.path));
+        assert.deepEqual(urls.filter(url => url.startsWith(virtual + '/') &&
+          !url.slice(virtual.length).includes('.')), articlePath(end).map(path => virtual + path));
+      };
+      const run = grant => supplied(grant, { ...fixture, inspect });
+      const { journey, evidence } = await run(typedGrant(end, input, parent));
+      assert.equal(journey.receipts.length, 14);
+      assert.deepEqual(journey.stages.map(stage => stage.length), [11, 11, 11]);
+      assert.deepEqual(evidence.views.map(v => [v.styles, v.scripts, v.refusals]), Array(3).fill([6, 3, 0]));
+      const comparison = await checkEdition(build, end, input, fixture);
+      assert.deepEqual(comparison.paths, articlePath(end));
+      assert.deepEqual(comparison.tabs, evidence.controls.map(c => c.tabs.length));
+      assert.deepEqual(comparison.tabs, input === 'keyboard' ? [2, parent ? 6 : 5] : [0, 0]);
+      assert.deepEqual(comparison.colors, evidence.views.map(view => view.face[3]));
+      assert.deepEqual(comparison.colors, Array(3).fill('rgb(128, 64, 32)'));
+      if (parent) assert.deepEqual(journey.destinations[0], parent.destinations[0]);
+      const zip = await prepareZip(t, journey);
+      const record = readFileSync(join(zip.cwd, 'journey.json'), 'utf8');
+      assert([...selectors, 'edition=', 'theme=', '127.0.0.1'].every(value => !record.includes(value)));
+      const fresh = await run(replay(journey, zip));
+      for (const key of ['coverage', 'receipts', 'stages', 'destinations']) assert.deepEqual(fresh[key], journey[key]);
+      parent = journey;
+    }
+  });
+}
+
+test('typed article requires exact query, origin, type and independent receipts', options, async t => {
+  const grant = () => typedGrant(trails, 'keyboard');
+  const rootOnly = urls => assert.deepEqual(urls, [virtual + '/']);
+  const noArticle = urls => assert(!urls.includes(virtual + trails.path));
+  for (const [name, address, replacement] of [
+    ['other origin', selectors[3], selectors[3].replace('static.', 'other.')],
+    ['other version', selectors[3], selectors[3].replace('=12', '=13')],
+    ['changed path', selectors[3], selectors[3].replace('/load', '/data')],
+    ['changed theme', selectors[0], selectors[0].replace('=type', '=plain')],
+    ['reordered', selectors[1], selectors[1].replace('theme=grid&edition=2', 'edition=2&theme=grid')],
+    ['duplicated', selectors[3], selectors[3] + '&edition=12'],
+    ['extra', selectors[0], selectors[0] + '&session=1'],
+    ['removed', selectors[3], selectors[3].split('?')[0]],
+  ]) {
+    await t.test(name, async () => {
+      const fixture = publication();
+      fixture.site.set('/', fixture.site.get('/').replace(address, replacement));
+      await assert.rejects(supplied(grant(), { ...fixture, inspect: rootOnly }),
+        /Selector outside catalog|Unexpected provider selector|Protected selector|Missing selector/);
+    });
+  }
+  await t.test('operator type differs from document', async () => {
+    const different = catalog.slice();
+    different[3] = [selectors[3], 'stylesheet'];
+    const other = discover(virtual + '/', scoped(trails), 'keyboard', undefined, { catalog: different });
+    await assert.rejects(supplied(other, { ...publication(), inspect: rootOnly }), /Selector outside catalog/);
+  });
+  await t.test('response differs from approved type', async () => {
+    const change = (file, body, response) => {
+      if (file.origin && file.type === 'script') response.writeHead(200, { ...file.headers, 'content-type': 'text/css' });
+    };
+    await assert.rejects(supplied(grant(), { ...publication(), change,
+      inspect: urls => assert(!urls.includes(virtual + section)) }), /deep-equal/);
+  });
+  await t.test('other local edition', async () => {
+    const fixture = publication();
+    fixture.site.set(section, fixture.site.get(section).replace(layout, layout + '3'));
+    await assert.rejects(supplied(grant(), { ...fixture, inspect: urls => {
+      noArticle(urls);
+      assert.equal(urls.at(-1), virtual + section);
+    } }), /Selector outside catalog/);
+  });
+  const { journey } = await supplied(grant(), publication());
+  const zip = await prepareZip(t, journey);
+  assert.throws(() => discover(virtual + '/', scoped(walks), 'keyboard', journey,
+    { catalog: catalog.slice(0, 4) }), /Changed selector scope/);
+  for (const [name, address] of [['changed local bytes', layout], ['changed provider bytes', selectors[3]]]) {
+    await t.test(name, async () => {
+      const change = (file, body) => (file.origin ?? '') + file.path === address ?
+        Buffer.concat([body, Buffer.from(' ')]) : undefined;
+      await assert.rejects(supplied(replay(journey, zip), { ...publication(), change, inspect: noArticle }),
+        /Response changed/);
+    });
+  }
+  await t.test('substituted selector after verification', async () => {
+    const altered = replay(journey, zip, { alter(response, key) {
+      if (key === resource('/', 'document').id) response.dependencies.find(d => d.path === selectors[1]).path = selectors[0];
+    } });
+    await assert.rejects(supplied(altered, { ...publication(), inspect: rootOnly }), /ZIP stopped/);
+  });
 });

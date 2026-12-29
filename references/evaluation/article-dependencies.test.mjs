@@ -5,7 +5,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { assessDocument } from './document-compatibility.mjs';
 import { edition, external, index, trails, walks } from './article-edition.fixture.mjs';
-import { documents, resource } from './multipage-assets.mjs';
+import { documents, resource, selectorFile } from './multipage-assets.mjs';
 import { articleGuard, inventory, providerFile } from './article-dependencies.mjs';
 
 test('the publication reproduces the observed declaration mix and both earlier stops', async t => {
@@ -147,4 +147,33 @@ test('a paused provider read waits only for its own validated native request', a
   await assert.rejects(guard.beforeRead(external[2], 'stylesheet', owner), { name: 'AbortError' });
   emit('responseReceived', { requestId: '0', type: 'Stylesheet', loaderId: 'x', response: { url: external[0] } });
   assert.equal(failures.length, 5);
+});
+
+test('an exact catalog can bind a typed endpoint without opening general query access', () => {
+  const base = 'https://static.example.org/client/load';
+  const url = base + '?edition=7';
+  const js = selectorFile(url, 'script', virtual);
+  const css = selectorFile(url, 'stylesheet', virtual);
+  assert.notEqual(js.id, css.id);
+  assert.equal(js.headers['content-type'], 'text/javascript');
+  assert.equal(css.headers['content-type'], 'text/css');
+  assert.equal(js.path, '/client/load?edition=7');
+  assert.throws(() => providerFile(url, virtual));
+  assert.throws(() => resource('/layout.css?edition=1.2', 'stylesheet', true));
+  const local = selectorFile('/layout.css?edition=1.2', 'stylesheet', virtual);
+  const entries = [[url, 'script'], [local.path, 'stylesheet']];
+  assert.equal(inventory(entries, virtual, [js.id], [js.id, local.id]).length, 2);
+  assert.throws(() => inventory(entries, virtual, [js.id], [js.id]), /Selector outside catalog/);
+  assert.throws(() => inventory(entries, virtual, [js.id], [css.id, local.id]), /Selector outside catalog/);
+  for (const selector of ['?edition=', '?edition=0', '?edition=01', '?edition=1.222', '?edition=1%20',
+    '?edition=1#', '?edition=1&theme=blue', '?edition=1234', '?token=1', '?edition=2&edition=2',
+    '?theme=checkout&edition=7', '?theme=style+red&edition=7', '?edition=1\n']) {
+    assert.throws(() => selectorFile(base + selector, 'stylesheet', virtual));
+  }
+  for (const path of ['/script.js', '/api/asset.css', base + '.js', base + '/../other', virtual + '/endpoint',
+    'https://other.example.org/logout', 'https://other.example.org/api/asset',
+    'https://127.0.0.1/vendor', 'http://static.example.org/load']) {
+    assert.throws(() => selectorFile(path + '?edition=7', 'stylesheet', virtual));
+  }
+  assert.throws(() => selectorFile(url, 'document', virtual));
 });

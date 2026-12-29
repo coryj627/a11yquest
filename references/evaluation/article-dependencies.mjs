@@ -6,7 +6,7 @@ import { EventEmitter, once } from 'node:events';
 import { fingerprint } from './application-runtime.mjs';
 import { externalRefusals, observeAssets, observeDocument } from './external-refusals.mjs';
 import { publicAddress } from '../../skills/a11yquest-playwright/scripts/public-guest.mjs';
-import { resource } from './multipage-assets.mjs';
+import { resource, selectorFile } from './multipage-assets.mjs';
 
 // No origin-blind keys. Identical paths at two providers are distinct
 // resources, including in the replay's independently rebuilt inventory.
@@ -19,7 +19,7 @@ export function providerFile(url, source, expected) {
   return { ...file, origin: address.origin, id: fingerprint([address.origin, file.id]) };
 }
 
-export function inventory(entries, origin, external) {
+export function inventory(entries, origin, external, catalog) {
   assert(Array.isArray(entries) && entries.length <= 64, 'Declaration limit');
   const files = [], seen = new Set(), providers = [];
   for (const [path, kind] of entries) {
@@ -27,7 +27,11 @@ export function inventory(entries, origin, external) {
     assert(typeof path === 'string' && path.length <= 200 && !seen.has(path), 'Ambiguous declaration');
     seen.add(path);
     const outside = path.startsWith('https://');
-    if (outside) {
+    if (catalog && (outside || path.includes('?'))) {
+      const file = selectorFile(path, kind, origin);
+      assert(catalog.includes(file.id), 'Selector outside catalog');
+      if (outside) providers.push(file);
+    } else if (outside) {
       providers.push(providerFile(path, origin, kind));
     } else {
       assert(path.startsWith('/'), 'Expected root-relative asset');
@@ -148,7 +152,7 @@ export function articleGuard(origin, files, external) {
       await observeAssets(native, observeDocument, key, report, stop, true, rendered);
     },
     // The host accepts only an opaque key. Require independent browser
-    // evidence of this exact parser request before asking for a provider file.
+    // evidence of this exact parser request before asking for a scoped file.
     async beforeRead(url, kind, owner) {
       const current = doc;
       assert(external && current?.url === owner && !current.sealed, 'Unexpected provider document');

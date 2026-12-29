@@ -9,10 +9,10 @@ import { edition, external, index } from './article-edition.fixture.mjs';
 import { journalFont } from './multipage-areas.fixture.mjs';
 import { resource } from './multipage-assets.mjs';
 
-export async function checkEdition(build, end, input, { css = '', script = '' } = {}) {
-  const files = edition();
+export async function checkEdition(build, end, input, { css = '', script = '', site, urls = external, catalog } = {}) {
+  const files = site ? new Map(site) : edition();
   files.set(journalFont, readFileSync(join(build, journalFont)));
-  const substitutes = new Map(external.map((url, i) => [url, ['', '', css, script][i]]));
+  const substitutes = new Map(urls.map((url, i) => [url, ['', '', css, script][i]]));
   const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
   try {
     const page = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false, offline: true });
@@ -30,7 +30,10 @@ export async function checkEdition(build, end, input, { css = '', script = '' } 
       }
       if (remote) requests.push(url);
       const body = remote ? substitutes.get(url) : files.get(path);
-      const { headers } = resource(remote ? new URL(url).pathname : path, request.resourceType(), true);
+      const declared = catalog?.find(([address]) => address === (remote ? url : path));
+      const headers = declared ? {
+        'content-type': declared[1] === 'script' ? 'text/javascript' : 'text/css', 'x-content-type-options': 'nosniff',
+      } : resource(remote ? new URL(url).pathname : path, request.resourceType(), true).headers;
       return route.fulfill({ status: 200, headers, body });
     });
     await page.goto(virtual + '/');
@@ -38,7 +41,7 @@ export async function checkEdition(build, end, input, { css = '', script = '' } 
       await page.waitForLoadState('load');
       assert.equal(page.url(), virtual + path);
       assert.equal(unexpected, false);
-      assert.deepEqual(requests.splice(0).sort(), external.toSorted());
+      assert.deepEqual(requests.splice(0).sort(), urls.toSorted());
       const heading = page.getByRole('main').getByRole('heading').first();
       assert.equal(await heading.innerText(), title);
       assert(await heading.isVisible());
