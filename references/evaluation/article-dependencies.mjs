@@ -19,18 +19,25 @@ export function providerFile(url, source, expected) {
   return { ...file, origin: address.origin, id: fingerprint([address.origin, file.id]) };
 }
 
-export function inventory(entries, origin, external, catalog) {
+// A discovery state belongs to one visit, separately held by the host
+// and runner. Exact catalogs and withheld-file trials have no such state.
+export function inventory(entries, origin, external, catalog, discovery) {
   assert(Array.isArray(entries) && entries.length <= 64, 'Declaration limit');
   const files = [], seen = new Set(), providers = [];
+  let local = discovery?.local;
   for (const [path, kind] of entries) {
     if (kind !== 'stylesheet' && kind !== 'script') continue;
     assert(typeof path === 'string' && path.length <= 200 && !seen.has(path), 'Ambiguous declaration');
     seen.add(path);
     const outside = path.startsWith('https://');
-    if (catalog && (outside || path.includes('?'))) {
+    if ((catalog || discovery) && (outside || path.includes('?'))) {
       const file = selectorFile(path, kind, origin);
-      assert(catalog.includes(file.id), 'Selector outside catalog');
+      if (catalog) assert(catalog.includes(file.id), 'Selector outside catalog');
       if (outside) providers.push(file);
+      else if (discovery) {
+        assert(!local || local === file.id, 'Changed local edition');
+        local = file.id;
+      }
     } else if (outside) {
       providers.push(providerFile(path, origin, kind));
     } else {
@@ -41,7 +48,15 @@ export function inventory(entries, origin, external, catalog) {
   }
   assert(providers.length && providers.length <= 4 && providers.filter(f => f.type === 'script').length <= 1 &&
     providers.filter(f => f.type === 'stylesheet').length <= 3, 'Outside provider budget');
-  if (external) assert.deepEqual(providers.map(file => file.id).sort(), external, 'Outside provider scope');
+  const ids = providers.map(file => file.id).sort();
+  if (discovery) {
+    const roles = new Set(providers.map(file => fingerprint([file.origin, file.type])));
+    assert.deepEqual([...roles].sort(), external, 'Unapproved provider roles');
+    const key = fingerprint(ids);
+    assert(!discovery.providers || discovery.providers === key, 'Changed provider set');
+    discovery.providers = key;
+    discovery.local = local;
+  } else if (external) assert.deepEqual(ids, external, 'Outside provider scope');
   return files;
 }
 

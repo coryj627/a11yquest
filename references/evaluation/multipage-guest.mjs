@@ -234,7 +234,7 @@ export async function measure(page, origin, plan, deliver, complete) {
     asset(url) {
       assert(files.size < 64);
       const local = url.startsWith(origin + '/');
-      assert(local || (plan.external && !plan.catalog), 'Unexpected origin');
+      assert(local || (plan.external && !plan.catalog && !plan.fromHTML), 'Unexpected origin');
       const file = local ? resource(url.slice(origin.length), undefined, !!(plan.limited || plan.external)) :
         providerFile(url, origin);
       if (!local) assert(plan.external.includes(file.id), 'Outside provider scope');
@@ -308,6 +308,7 @@ export async function visit(chromium, plan, scope, channel, prior) {
   const pins = new Map(prior?.receipts), received = new Map();
   const pages = [];
   const article = plan.limited || plan.external;
+  const discovery = plan.fromHTML && { providers: prior?.providerSet ?? plan.retainProviders };
   if (prior && article) assert.deepEqual(prior.coverage, coverage(plan, prior.coverage.pages));
   let size = 0;
   try {
@@ -323,10 +324,10 @@ export async function visit(chromium, plan, scope, channel, prior) {
         if (prior) assert.equal(pin, pins.get(key), 'Changed response');
         if (article && file.type === 'document') {
           const entries = response.dependencies.map(({ path, kind }) => [path, kind]);
-          file.dependencies = inventory(entries, virtual, plan.external, plan.catalog);
+          file.dependencies = inventory(entries, virtual, plan.external, plan.catalog, discovery);
           // A filename need not indicate the type. Install only the exact
           // typed declarations verified against this document and review.
-          if (plan.catalog) for (const { path, kind } of file.dependencies) {
+          if (plan.catalog || plan.fromHTML) for (const { path, kind } of file.dependencies) {
             if (!path.includes('?')) continue;
             const selected = selectorFile(path, kind, virtual);
             const address = (selected.origin ?? virtual) + selected.path;
@@ -350,6 +351,7 @@ export async function visit(chromium, plan, scope, channel, prior) {
         assert.equal(await channel.predict(stage, proof), fingerprint([index, stage, proof]));
       });
       if (prior) assert.deepEqual([...received].sort(), prior.receipts);
+      if (plan.fromHTML) evidence.providerSet = discovery.providers;
       if (article) evidence.coverage = coverage(plan, pages);
       return evidence;
     });

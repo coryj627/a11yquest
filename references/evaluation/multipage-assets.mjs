@@ -31,8 +31,8 @@ function fileRecord(path, suffix, expected) {
     headers: { 'content-type': mime, 'x-content-type-options': 'nosniff' } };
 }
 
-// #406. Build the operator's exact lookup key. An address passing this
-// grammar still needs a matching catalog entry, including its response type.
+// Build the exact file identity. The caller checks it against either the
+// operator's catalog or the isolated HTML discovery policy before use.
 export function selectorFile(path, kind, source) {
   assert(typeof path === 'string' && path.length <= 200 && ['script', 'stylesheet'].includes(kind));
   const mark = path.indexOf('?');
@@ -83,6 +83,9 @@ export function documents(plan) {
     assert(plan.names && !plan.limited && Array.isArray(plan.external) && plan.external.length > 0 &&
       plan.external.length <= 4 && plan.external.every(key => /^[a-f0-9]{64}$/.test(key)));
     assert.deepEqual(plan.external, [...new Set(plan.external)].sort(), 'Ambiguous provider scope');
+  }
+  if (plan.fromHTML !== undefined) {
+    assert(plan.fromHTML === true && plan.external && plan.catalog === undefined, 'Conflicting file policy');
   }
   if (plan.catalog !== undefined) {
     assert(plan.external && Array.isArray(plan.catalog) && plan.catalog.length <= 5 &&

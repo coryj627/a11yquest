@@ -882,39 +882,50 @@ test('typed article stays outside the original two provider policies', options, 
     inspect: urls => assert.deepEqual(urls, [virtual + '/']) }), /could not be verified/);
 });
 
-for (const input of ['keyboard', 'click']) {
-  test('typed article preserves query bytes and input on fresh ZIP by ' + input, options, async t => {
-    let parent;
-    for (const end of [trails, walks]) {
-      const fixture = publication();
-      const inspect = urls => {
-        const listing = urls.indexOf(virtual + section);
-        const initial = urls.indexOf(virtual + '/layout.css');
-        const edition = urls.indexOf(virtual + layout);
-        assert(initial > 0 && initial < listing && listing < edition && edition < urls.indexOf(virtual + end.path));
-        assert.deepEqual(urls.filter(url => url.startsWith(virtual + '/') &&
-          !url.slice(virtual.length).includes('.')), articlePath(end).map(path => virtual + path));
-      };
-      const run = grant => supplied(grant, { ...fixture, inspect });
-      const { journey, evidence } = await run(typedGrant(end, input, parent));
-      assert.equal(journey.receipts.length, 14);
-      assert.deepEqual(journey.stages.map(stage => stage.length), [11, 11, 11]);
-      assert.deepEqual(evidence.views.map(v => [v.styles, v.scripts, v.refusals]), Array(3).fill([6, 3, 0]));
-      const comparison = await checkEdition(build, end, input, fixture);
-      assert.deepEqual(comparison.paths, articlePath(end));
-      assert.deepEqual(comparison.tabs, evidence.controls.map(c => c.tabs.length));
-      assert.deepEqual(comparison.tabs, input === 'keyboard' ? [2, parent ? 6 : 5] : [0, 0]);
-      assert.deepEqual(comparison.colors, evidence.views.map(view => view.face[3]));
-      assert.deepEqual(comparison.colors, Array(3).fill('rgb(128, 64, 32)'));
-      if (parent) assert.deepEqual(journey.destinations[0], parent.destinations[0]);
-      const zip = await prepareZip(t, journey);
-      const record = readFileSync(join(zip.cwd, 'journey.json'), 'utf8');
-      assert([...selectors, 'edition=', 'theme=', '127.0.0.1'].every(value => !record.includes(value)));
-      const fresh = await run(replay(journey, zip));
-      for (const key of ['coverage', 'receipts', 'stages', 'destinations']) assert.deepEqual(fresh[key], journey[key]);
-      parent = journey;
+async function compareArticles(t, input, grantFor, fixture) {
+  let parent;
+  for (const end of [trails, walks]) {
+    const inspect = urls => {
+      const listing = urls.indexOf(virtual + section);
+      const initial = urls.indexOf(virtual + '/layout.css');
+      const edition = urls.indexOf(virtual + fixture.catalog.at(-1)[0]);
+      assert(initial > 0 && initial < listing && listing < edition && edition < urls.indexOf(virtual + end.path));
+      assert.deepEqual(urls.filter(url => url.startsWith(virtual + '/') &&
+        !url.slice(virtual.length).includes('.')), articlePath(end).map(path => virtual + path));
+    };
+    const run = grant => supplied(grant, { ...fixture, inspect });
+    const { journey, evidence } = await run(grantFor(end, input, parent));
+    if (journey.plan.fromHTML) {
+      assert(!journey.plan.catalog);
+      assert.equal(journey.plan.retainProviders, parent?.providerSet);
+      assert.match(journey.providerSet, /^[a-f0-9]{64}$/);
+      assert.equal(journey.providerSet, evidence.providerSet);
+      if (parent) assert.equal(journey.providerSet, parent.providerSet);
     }
-  });
+    assert.equal(journey.receipts.length, 14);
+    assert.deepEqual(journey.stages.map(stage => stage.length), [11, 11, 11]);
+    assert.deepEqual(evidence.views.map(v => [v.styles, v.scripts, v.refusals]), Array(3).fill([6, 3, 0]));
+    const comparison = await checkEdition(build, end, input, fixture);
+    assert.deepEqual(comparison.paths, articlePath(end));
+    assert.deepEqual(comparison.tabs, evidence.controls.map(c => c.tabs.length));
+    assert.deepEqual(comparison.tabs, input === 'keyboard' ? [2, parent ? 6 : 5] : [0, 0]);
+    assert.deepEqual(comparison.colors, evidence.views.map(view => view.face[3]));
+    assert.deepEqual(comparison.colors, Array(3).fill('rgb(128, 64, 32)'));
+    if (parent) assert.deepEqual(journey.destinations[0], parent.destinations[0]);
+    const zip = await prepareZip(t, journey);
+    const record = readFileSync(join(zip.cwd, 'journey.json'), 'utf8');
+    const privateValues = [...fixture.urls, ...fixture.urls.map(url => new URL(url).origin), 'edition=', 'theme=', '127.0.0.1'];
+    assert(privateValues.every(value => !record.includes(value)));
+    const fresh = await run(replay(journey, zip));
+    assert.equal(fresh.providerSet, journey.providerSet);
+    for (const key of ['coverage', 'receipts', 'stages', 'destinations']) assert.deepEqual(fresh[key], journey[key]);
+    parent = journey;
+  }
+}
+
+for (const input of ['keyboard', 'click']) {
+  test('typed article preserves query bytes and input on fresh ZIP by ' + input, options,
+    t => compareArticles(t, input, typedGrant, publication()));
 }
 
 test('typed article requires exact query, origin, type and independent receipts', options, async t => {
@@ -977,4 +988,91 @@ test('typed article requires exact query, origin, type and independent receipts'
     } });
     await assert.rejects(supplied(altered, { ...publication(), inspect: rootOnly }), /ZIP stopped/);
   });
+});
+
+// #410. Only the servers and ordinary Chromium control have the fixture
+// catalog. The guest uses the same provider permissions for both layouts.
+const roles = [
+  ['https://type.example.org', 'stylesheet'],
+  ['https://static.example.org', 'stylesheet'],
+  ['https://static.example.org', 'script'],
+];
+const htmlGrant = (end, input, parent) => discover(virtual + '/', scoped(end), input, parent, { roles });
+
+function relocatedFiles() {
+  const fixture = publication();
+  const urls = ['https://type.example.org/styles/body?edition=7',
+    'https://static.example.org/columns?theme=light&edition=9',
+    'https://static.example.org/columns?theme=dark&edition=9',
+    'https://static.example.org/scripts/start?edition=6.1'];
+  const location = '/layout.css?edition=7.8';
+  for (const path of ['/', section, trails.path, walks.path]) {
+    let html = fixture.site.get(path);
+    selectors.forEach((url, i) => { html = html.replace(url, urls[i]); });
+    fixture.site.set(path, html.replace(layout, location));
+  }
+  fixture.site.set(location, fixture.site.get(layout));
+  fixture.site.delete(layout);
+  return { ...fixture, urls, catalog: catalog.map(([, type], i) => [urls[i] ?? location, type]) };
+}
+
+for (const input of ['keyboard', 'click']) {
+  for (const [name, make] of [['initial', publication], ['relocated', relocatedFiles]]) {
+    test('HTML discovery matches ordinary Chromium and fresh ZIP for ' + name + ' by ' + input, options,
+      t => compareArticles(t, input, htmlGrant, make()));
+  }
+}
+
+test('HTML discovery keeps host permissions and previously observed identities separate', options, async t => {
+  const initial = () => htmlGrant(trails, 'keyboard');
+  const rootOnly = urls => assert.deepEqual(urls, [virtual + '/']);
+  const first = urls => assert(!urls.includes(virtual + section));
+  const alternate = relocatedFiles();
+  await assert.rejects(supplied(typedGrant(trails, 'keyboard'), { ...alternate, inspect: rootOnly }),
+    /Selector outside catalog/);
+  for (const [name, address, reason] of [
+    ['unlisted origin', 'https://another.example.org/client/load?edition=12', /Unapproved provider roles/],
+    ['stylesheet provider serving script', 'https://type.example.org/client/load?edition=12', /Unapproved provider roles/],
+    ['protected path', 'https://static.example.org/checkout?edition=12', /Unexpected provider path/],
+    ['sensitive query', selectors[3] + '&session=2', /Protected selector/],
+    ['untyped endpoint', selectors[3].split('?')[0], /Missing selector/],
+  ]) {
+    await t.test(name, async () => {
+      const fixture = publication();
+      fixture.site.set('/', fixture.site.get('/').replace(selectors[3], address));
+      await assert.rejects(supplied(initial(), { ...fixture, inspect: rootOnly }), reason);
+    });
+  }
+  await t.test('changed address on a later page is refused before loading its assets', async () => {
+    const fixture = publication();
+    fixture.site.set(section, fixture.site.get(section).replace(selectors[3], alternate.urls[3]));
+    await assert.rejects(supplied(initial(), { ...fixture,
+      inspect: urls => assert.equal(urls.at(-1), virtual + section) }), /Changed provider set/);
+  });
+  await t.test('a script cannot add an eligible looking file', async () => {
+    const script = 'const child=document.createElement("script"); ' +
+      'child.src="https://static.example.org/other?edition=1";document.head.append(child)';
+    await assert.rejects(supplied(initial(), { ...publication(), script, inspect: first }),
+      /Request refused|Article evidence refused/);
+  });
+  await t.test('write attempt', async () => {
+    await assert.rejects(supplied(initial(), { ...publication(), inspect: first,
+      script: 'fetch("/form", {method: "POST"}).catch(() => {})' }), /Request refused/);
+  });
+  const { journey } = await supplied(initial(), publication());
+  const zip = await prepareZip(t, journey);
+  assert.throws(() => discover(virtual + '/', scoped(walks), 'keyboard', journey,
+    { roles: roles.slice(1) }), /Changed provider scope/);
+  assert.throws(() => typedGrant(walks, 'keyboard', journey), /Changed file policy/);
+  await assert.rejects(supplied(htmlGrant(walks, 'keyboard', journey), { ...alternate, inspect: rootOnly }),
+    /Changed provider set/);
+  await assert.rejects(supplied(replay(journey, zip), { ...alternate, inspect: rootOnly }), /Response changed/);
+  await assert.rejects(supplied(replay(journey, zip), { ...publication(), script: skip + ' ', inspect: first }),
+    /Response changed/);
+  const altered = replay(journey, zip, { alter(response, key) {
+    if (key === resource('/', 'document').id) {
+      response.dependencies.find(d => d.path === selectors[3]).path = alternate.urls[3];
+    }
+  } });
+  await assert.rejects(supplied(altered, { ...publication(), inspect: rootOnly }), /ZIP stopped/);
 });

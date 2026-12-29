@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { virtual } from './comparison-browser.mjs';
+import { fingerprint } from './application-runtime.mjs';
 import { assessDocument } from './document-compatibility.mjs';
 import { edition, external, index, trails, walks } from './article-edition.fixture.mjs';
 import { documents, resource, selectorFile } from './multipage-assets.mjs';
@@ -176,4 +177,38 @@ test('an exact catalog can bind a typed endpoint without opening general query a
     assert.throws(() => selectorFile(path + '?edition=7', 'stylesheet', virtual));
   }
   assert.throws(() => selectorFile(url, 'document', virtual));
+});
+
+test('HTML discovery checks provider permissions before locking a visit to its exact file set', () => {
+  const provider = 'https://static.example.org';
+  const roles = ['script', 'stylesheet'].map(kind => fingerprint([provider, kind])).sort();
+  const plan = { names: ['Guides', 'Forest trails'], start: '/', input: 'click', external: roles, fromHTML: true };
+  assert.equal(documents(plan).length, 1);
+  assert.throws(() => documents({ ...plan, catalog: roles }));
+  assert.throws(() => documents({ ...plan, external: undefined }));
+  const script = [provider + '/load?edition=7', 'script'];
+  const css = [provider + '/design?edition=2', 'stylesheet'];
+  const another = [provider + '/another?edition=1', 'script'];
+  const first = ['/first.css?edition=1', 'stylesheet'];
+  const other = ['/other.css?edition=2', 'stylesheet'];
+  const state = {};
+  const check = (entries, scope = state) => inventory(entries, virtual, roles, undefined, scope);
+  for (const files of [[css], [script], [script, css, another], [script, css, first, other]]) {
+    assert.throws(() => check(files));
+    assert.deepEqual(state, {});
+  }
+  check([script, css]);
+  const original = state.providers;
+  assert.match(original, /^[a-f0-9]{64}$/);
+  check([css, first, script]);
+  assert.equal(state.providers, original);
+  assert.throws(() => check([script, css, other]), /Changed local edition/);
+  assert.throws(() => check([another, css]), /Changed provider set/);
+  assert.equal(state.providers, original);
+
+  // Origin and type alone cannot prove which file was intended for a new
+  // visit. Keep this counterexample alongside the positive controls.
+  const fresh = {};
+  check([another, css], fresh);
+  assert.notEqual(fresh.providers, original);
 });
