@@ -197,3 +197,26 @@ test('a second prediction cannot remove a requirement or extend the grant', asyn
   assert.throws(() => visit.predict(['header']), /Outside grant/);
   await assert.rejects(visit.read(resource), { name: 'AbortError' });
 });
+
+test('first-visit fingerprints require the whole stage and a completed receipt for each read', async () => {
+  const pending = Promise.withResolvers();
+  const stalled = session(entry => entry.request.type === 'document' ? home : pending.promise);
+  await stalled.read(start);
+  stalled.predict(['header']);
+  const inflight = stalled.read(resource);
+  assert.throws(() => stalled.checkpoint(), /Outside grant/);
+  pending.resolve(asset);
+  await assert.rejects(inflight, { name: 'AbortError' });
+
+  const visit = session(entry => entry.request.type === 'document' ? home : asset);
+  await visit.read(start);
+  await visit.read(resource);
+  const keys = visit.predict(['header']);
+  const proof = visit.checkpoint();
+  assert.equal(proof.required, fingerprint(keys));
+  assert.match(proof.receipts, /^[a-f0-9]{64}$/);
+  visit.arrive();
+  visit.predict(['header', 'item']);
+  assert.throws(() => visit.checkpoint(), /Outside grant/);
+  await assert.rejects(visit.read(fingerprint(router)), { name: 'AbortError' });
+});

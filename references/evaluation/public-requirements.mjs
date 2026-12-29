@@ -92,7 +92,8 @@ export function score(proposal, required) {
   return { matched, extra, missing: expected.size, exact: !expected.size && !Object.keys(extra).length };
 }
 
-export function comparison(browser, mode) {
+export function comparison(browser, mode, incremental = false) {
+  if (incremental) assert.equal(mode, 'router');
   assert(['strict', 'compare', 'router'].includes(mode));
   const sources = new Map(), late = new Map(), stages = [];
   let start, html, header, home, cdp, previous, router, commitment;
@@ -130,8 +131,10 @@ export function comparison(browser, mode) {
     response(key, body) {
       router?.accept(key, body);
     },
-    confirm() {
-      router?.confirm(commitment);
+    confirm(final) {
+      if (incremental) assert.match(final, /^[a-f0-9]{64}$/);
+      else assert.equal(final, undefined);
+      router?.confirm(incremental ? final : commitment);
     },
     async predict(session, paths, arrived) {
       assert(router || stages.length === Number(arrived));
@@ -149,7 +152,8 @@ export function comparison(browser, mode) {
         const keys = router.begin(selected, arrived, inputs);
         return digest => {
           assert(typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest));
-          commitment = digest;
+          if (incremental) assert.equal(digest, fingerprint([...keys].sort()), 'Initial requirements differ');
+          else commitment = digest;
           return keys;
         };
       }
