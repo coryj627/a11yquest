@@ -72,19 +72,25 @@ const source = path => readFileSync(new URL('../../' + path, import.meta.url));
 // Ship the same action checks without the live host transport. No deployment
 // files, raw observations, previous grants or local launch settings travel.
 export function comparisonBundle(journey) {
-  return bundle(journey, true);
+  return bundle(journey, 'comparison');
 }
 
-function bundle(result, comparison = false) {
+export function onDemandBundle(journey) {
+  return bundle(journey, 'on-demand');
+}
+
+function bundle(result, mode = 'application') {
   const pkg = JSON.parse(source('references/ilts-04/package.json'));
   delete pkg.scripts;
   const files = {
     'package.json': JSON.stringify(pkg),
     'package-lock.json': source('references/ilts-04/package-lock.json'),
     'journey.json': JSON.stringify(result, null, 2),
-    'README.md': source(comparison ? 'references/evaluation/comparison-replay.md' : 'references/evaluation/application-replay.md'),
+    'README.md': source('references/evaluation/' + mode + '-replay.md'),
   };
-  const runners = comparison ? ['comparison-browser', 'comparison-replay'] : ['application-replay'];
+  const runners = [mode + '-replay'];
+  if (mode !== 'application') runners.push('comparison-browser');
+  if (mode === 'on-demand') runners.push('on-demand-guest');
   for (const name of ['isolated-launch', 'application-runtime', ...runners]) {
     const path = 'references/evaluation/' + name + '.mjs';
     files[path] = source(path);
