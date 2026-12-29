@@ -9,6 +9,7 @@ import { fingerprint } from './application-runtime.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { comparisonPlan, validate } from './comparison-browser.mjs';
 import { externalHint, responseHeaders, withSite } from './comparison-host.mjs';
+import { requirements, stageKeys } from './broker-requirements.mjs';
 import { digest, inventory } from './deployed-assets.mjs';
 
 const MiB = 1024 ** 2;
@@ -17,8 +18,9 @@ const deployments = new WeakMap();
 // The owner provides deployment integrity information, not a page recording.
 // Use the installed framework to derive the same router parameters as the
 // application. No request can supply a new cache key or change a segment.
-export async function deployment(build) {
-  const { document, files, binding } = inventory(build, { destination: '/blog' });
+export async function deployment(build, height = 800) {
+  assert(Number.isInteger(height) && height >= 480 && height <= 1200);
+  const { document, arrival, files, binding } = inventory(build, { destination: '/blog' });
   const fromBuild = createRequire(join(dirname(build), 'package.json'));
   const { computeCacheBustingSearchParam } = fromBuild('next/dist/shared/lib/router/utils/cache-busting-search-param');
   const resources = new Map();
@@ -59,11 +61,14 @@ export async function deployment(build) {
       });
     }
   }
+  const { parse } = fromBuild('next/dist/compiled/node-html-parser');
+  const policy = requirements(build, parse, document, arrival, resources);
   const members = [...resources].map(([key, { headers, pin, disposition }]) =>
     [key, fingerprint([headers, pin, disposition])]).sort();
-  const scope = Object.freeze({ binding, external: externalHint(document), policy: fingerprint(members) });
+  const scope = Object.freeze({ binding, height, external: externalHint(document),
+    policy: fingerprint(members), requirements: policy.binding });
   const owner = Object.freeze({ count: resources.size, scope });
-  deployments.set(owner, { resources, build });
+  deployments.set(owner, { resources, build, policy });
   return owner;
 }
 
@@ -116,13 +121,14 @@ export function localRead(port, entry, signal, reserve) {
 
 // A synchronous reservation prevents concurrent duplicate or over-budget
 // reads. Any refusal cancels the other HTTP requests for this visit.
-export function broker(resources, load, expected, signal) {
+export function broker(resources, load, expected, signal, policy) {
   const controller = new AbortController();
   const active = AbortSignal.any([controller.signal, signal, AbortSignal.timeout(30000)]);
-  const prior = expected && new Map(expected);
+  const prior = expected && new Map(expected.receipts);
   const used = new Set(), receipts = new Map();
   const cancel = () => controller.abort();
-  let bytes = 0, arrived = false;
+  const stages = [];
+  let bytes = 0, arrived = false, required = policy.base, predicted = false;
   const stats = { reads: 0, verified: 0, peak: 0, bytes: 0 };
   function require(condition) {
     if (!condition) { cancel(); throw Error('Outside grant'); }
@@ -135,14 +141,33 @@ export function broker(resources, load, expected, signal) {
   }
   return {
     stats, cancel,
+    predict(links) {
+      try {
+        require(!predicted && receipts.size > 0);
+        const keys = stageKeys(policy, links, arrived);
+        require(required.isSubsetOf(keys) && keys.isSubsetOf(new Set(resources.keys())));
+        if (prior) {
+          assert.deepEqual(links, expected.stages[stages.length]);
+          require(keys.isSubsetOf(new Set(prior.keys())));
+        }
+        required = keys;
+        stages.push([...links]);
+        predicted = true;
+        return [...keys].sort();
+      } catch (error) {
+        cancel();
+        throw error;
+      }
+    },
     arrive() {
-      require(!arrived && receipts.size === 27 && used.size === receipts.size);
+      require(!arrived && predicted && receipts.size === required.size && used.size === receipts.size);
       arrived = true;
+      predicted = false;
     },
     async read(key) {
       const entry = resources.get(key);
       require(entry && !used.has(key) && (!prior || prior.has(key)));
-      require(entry.request.source === (arrived ? '/blog' : '/') && used.size < (arrived ? 31 : 27));
+      require(entry.request.source === (arrived ? '/blog' : '/') && required.has(key));
       require(entry.request.type === 'document' ? !used.size : receipts.size > 0);
       used.add(key);
       stats.reads++;
@@ -163,11 +188,11 @@ export function broker(resources, load, expected, signal) {
       }
     },
     finish() {
-      require(arrived && receipts.size === 31 && used.size === receipts.size);
+      require(arrived && predicted && used.size === receipts.size && required.isSubsetOf(new Set(receipts.keys())));
       const record = [...receipts].sort();
-      if (prior) assert.deepEqual(record, expected);
       cancel();
-      return record;
+      if (prior) assert.deepEqual(record, expected.receipts);
+      return { receipts: record, stages };
     },
   };
 }
@@ -175,7 +200,7 @@ export function broker(resources, load, expected, signal) {
 // Only the operator can create and spend a grant. Approval is separate for
 // each input method and each replay, including failed or cancelled visits.
 export function approve(owner, input, previous) {
-  const { resources, build } = deployments.get(owner);
+  const { resources, build, policy } = deployments.get(owner);
   const plan = comparisonPlan(owner.scope, input);
   if (previous !== undefined) {
     previous = structuredClone(previous);
@@ -183,7 +208,11 @@ export function approve(owner, input, previous) {
     assert.deepEqual(owner.scope, previous.scope);
     assert(/^[a-f0-9]{64}$/.test(previous.observation));
     const pins = new Map(previous.receipts);
-    assert(pins.size === 31 && previous.receipts.length === 31);
+    assert(previous.stages.length === 2 && pins.size === previous.receipts.length);
+    const home = stageKeys(policy, previous.stages[0], false);
+    const complete = stageKeys(policy, previous.stages[1], true);
+    assert(home.isSubsetOf(complete));
+    assert.deepEqual(new Set(pins.keys()), complete);
     for (const [key, pin] of pins) assert(resources.has(key) && /^[a-f0-9]{64}$/.test(pin));
   }
   const deadline = Date.now() + 300000;
@@ -195,15 +224,14 @@ export function approve(owner, input, previous) {
     return withSite(t, build, async (origin, child) => {
       const port = Number(new URL(origin).port);
       const session = broker(resources, (entry, active, reserve) =>
-        localRead(port, entry, active, reserve), previous?.receipts, signal);
+        localRead(port, entry, active, reserve), previous, signal, policy);
       const interrupted = () => session.cancel();
       child.once('exit', interrupted);
       try {
         signal.throwIfAborted();
         const observation = await run(session, structuredClone(plan));
         assert(typeof observation === 'string' && /^[a-f0-9]{64}$/.test(observation));
-        const receipts = session.finish();
-        const result = { plan, scope: owner.scope, receipts, observation };
+        const result = { plan, scope: owner.scope, ...session.finish(), observation };
         if (previous) assert.deepEqual(result, previous);
         return result;
       } finally {

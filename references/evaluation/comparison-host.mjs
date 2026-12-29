@@ -7,7 +7,7 @@ import { join, dirname, basename } from 'node:path';
 import { temporary } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
 
-export async function withSite(t, build, visit) {
+export function copyBuild(t, build) {
   assert.equal(basename(build), '.next');
   const cwd = temporary(t);
   for (const entry of ['package.json', 'public/assets/images/gallery', '.next']) {
@@ -16,6 +16,11 @@ export async function withSite(t, build, visit) {
     });
   }
   symlinkSync(join(dirname(build), 'node_modules'), join(cwd, 'node_modules'), 'dir');
+  return cwd;
+}
+
+export async function withSite(t, build, visit) {
+  const cwd = copyBuild(t, build);
   const child = fork(new URL('./comparison-site.mjs', import.meta.url), [], {
     cwd, execArgv: [], env: { PATH: process.env.PATH, HOME: cwd, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' },
   });

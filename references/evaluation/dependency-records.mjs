@@ -1,5 +1,5 @@
-// #257. After a guest has closed, compare only the original bytes and the
-// exact request it already made. Never resolve a new resource or run a bundle.
+// #257 compares original bytes after shutdown. #380 also reads trusted
+// deployment segments offline. Never fetch a resource or run a bundle here.
 import { createRequire } from 'node:module';
 import { publicAddress } from '../../skills/a11yquest-playwright/scripts/public-guest.mjs';
 import { chunkRegistration } from './public-navigation.mjs';
@@ -27,9 +27,13 @@ function imports(scripts) {
     check(Array.isArray(pair) && pair.length === 2 && pair[0] === 1 && typeof pair[1] === 'string');
     return pair[1];
   }).join('');
+  return records(text);
+}
+
+function records(text, segment = false) {
   check(text.isWellFormed() && Buffer.byteLength(text) <= 1024 * 1024);
   const bytes = Buffer.from(text);
-  const rows = new Map(), entries = [], open = new Set();
+  const rows = new Map(), entries = [], open = new Set(), values = new Set();
   const header = new RegExp('^(' + id + '):');
   let offset = 0, count = 0;
   while (offset < bytes.length) {
@@ -64,6 +68,13 @@ function imports(scripts) {
       check(open.delete(key));
       continue;
     }
+    // A deployed segment can stream a numeric lifetime before closing.
+    // Never treat the stream as a chunk path or relax document parsing.
+    if (segment && open.has(key)) {
+      check(!values.has(key) && /^(0|[1-9][0-9]{0,8})$/.test(line));
+      values.add(key);
+      continue;
+    }
     check(!rows.has(key));
     if (line === 'X') open.add(key);
     else if (line.startsWith('I[')) {
@@ -81,8 +92,7 @@ function imports(scripts) {
   return { rows, entries };
 }
 
-function compare(scripts, declarations, source, target) {
-  const { entries, rows } = imports(scripts);
+function resolveImports({ entries, rows }, target) {
   const modules = new Map(), chunks = new Set(), matching = new Set();
   let references = 0;
   for (const entry of entries) {
@@ -103,12 +113,22 @@ function compare(scripts, declarations, source, target) {
     const group = JSON.stringify([...paths]);
     check(!modules.has(key) || modules.get(key) === group);
     modules.set(key, group);
-    if (paths.has(target.pathname)) matching.add(key);
+    if (paths.has(target)) matching.add(key);
   }
+  return { modules, matching, chunks };
+}
+
+export function segmentChunks(bytes) {
+  return resolveImports(records(decoder.decode(bytes), true)).chunks;
+}
+
+function compare(scripts, declarations, source, target) {
+  const parsed = imports(scripts);
+  const { modules, matching, chunks } = resolveImports(parsed, target.pathname);
   const declared = new Set(declarations);
   const report = {
     listed: matching.size > 0,
-    imports: entries.length,
+    imports: parsed.entries.length,
     modules: modules.size,
     chunks: chunks.size,
     alsoDeclared: [...chunks].filter(file => declared.has(file)).length,

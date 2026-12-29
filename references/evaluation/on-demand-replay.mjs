@@ -29,17 +29,19 @@ async function main() {
     wait.resolve(message.response);
   });
   process.send({ review: key });
+  function request(key, message) {
+    if (stopped || pending.has(key)) throw Error('Invalid request');
+    const wait = Promise.withResolvers();
+    pending.set(key, wait);
+    process.send(message);
+    return wait.promise;
+  }
   const evidence = await visit(chromium, journey.plan, journey.scope, {
     cancel,
     arrive: () => process.send('arrive'),
-    read(key) {
-      if (stopped || pending.has(key)) throw Error('Invalid request');
-      const wait = Promise.withResolvers();
-      pending.set(key, wait);
-      process.send(key);
-      return wait.promise;
-    },
-  }, journey.receipts);
+    predict: links => request('prediction', { links }),
+    read: key => request(key, key),
+  }, journey);
   const observation = fingerprint(evidence);
   if (stopped || pending.size || observation !== journey.observation) throw Error('Changed result');
   process.send({ observation });
