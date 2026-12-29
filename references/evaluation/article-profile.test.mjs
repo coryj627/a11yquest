@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { virtual } from './comparison-browser.mjs';
-import { edition } from './article-edition.fixture.mjs';
+import { edition, selectedEdition, index, trails, walks } from './article-edition.fixture.mjs';
 import { profile } from './article-profile.mjs';
 
 test('screen declaration compatibility without sending or recording file addresses', async t => {
@@ -22,6 +22,15 @@ test('screen declaration compatibility without sending or recording file address
   assert.deepEqual(baseline.counts, {
     localStyle: { version: 3 }, externalStyle: { plain: 3 }, localScript: { version: 2 }, externalScript: { plain: 1 },
   });
+  const site = selectedEdition();
+  for (const path of ['/', index, trails.path, walks.path]) {
+    const report = await examine(site.get(path));
+    assert.deepEqual(report, { declarations: 9, outsideHead: 0, shape: 'unsupported',
+      first: ['externalScript', 'pathAndQuery'], counts: {
+        localScript: { plain: 2 }, localStyle: path === '/' ? { plain: 3 } : { plain: 2, query: 1 },
+        externalScript: { pathAndQuery: 1 }, externalStyle: { pathAndQuery: 3 },
+      } });
+  }
   const script = url => '<script src="' + url + '"></script>';
   const style = url => '<link rel="stylesheet" href="' + url + '">';
   const src = 'https://other.example.org';

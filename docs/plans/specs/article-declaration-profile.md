@@ -33,3 +33,5 @@ node --test references/evaluation/article-profile.test.mjs references/evaluation
 ```
 
 The controls check declaration counts, fixed rejection categories, missing or late browser evidence and an oversized list. The classifier sends no requests. The public visit used a private one-use harness and cannot be reproduced from the repository alone. The [author sessions](../unfamiliar-site-authoring.md#two-independent-author-sessions) remain open.
+
+The [exact-address comparison](typed-article-assets.md) reproduces the distribution with synthetic query parameters and separate local providers.

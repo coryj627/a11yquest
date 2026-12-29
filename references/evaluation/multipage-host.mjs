@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { boundary, fingerprint, isolated } from './application-runtime.mjs';
 import { localRead, oneVisit } from './on-demand-broker.mjs';
 import { receipt } from './on-demand-guest.mjs';
-import { bytes, documents, resource } from './multipage-assets.mjs';
+import { bytes, documents, resource, selectorFile } from './multipage-assets.mjs';
 import { articleGuard, coverage, coveragePage, inventory, providerFile } from './article-dependencies.mjs';
 import { offline } from './public-host-lab.mjs';
 import { reviewedZip, runZip } from './on-demand-lab.mjs';
@@ -55,10 +55,11 @@ async function declarations(parser, file, body, plan, response) {
     return entries;
   }, { content, type: file.type });
   if (article && file.type === 'document') {
-    response.dependencies = inventory(entries, source, plan.external);
+    response.dependencies = inventory(entries, source, plan.external, plan.catalog);
   }
   return entries.flatMap(([value, type]) => {
     if (article && ['script', 'stylesheet'].includes(type)) {
+      if (plan.catalog && value.includes('?')) return selectorFile(value, type, source);
       if (value.startsWith('https://')) return plan.external ? providerFile(value, source, type) : [];
       return resource(value, type, true);
     }
@@ -224,12 +225,17 @@ function requested(brief, start, discovery = false) {
 
 // Discovery takes the start, two link names and optional areas. The
 // operator can bind a separate provider policy. Retain it on revision.
-export function discover(start, brief, input, original, { limited = false, external } = {}) {
+export function discover(start, brief, input, original, { limited = false, external, catalog } = {}) {
   assert.equal(typeof limited, 'boolean');
   const path = new URL(start).pathname;
   assert.equal(start, source + path);
   const plan = { start: path, ...requested(brief, start, true), input, ...(limited && { limited }) };
-  if (external !== undefined) {
+  if (catalog !== undefined) {
+    assert(!limited && external === undefined && Array.isArray(catalog) && catalog.length <= 5);
+    const records = catalog.map(([url, kind]) => selectorFile(url, kind, source));
+    plan.catalog = records.map(file => file.id).sort();
+    plan.external = records.filter(file => file.origin).map(file => file.id).sort();
+  } else if (external !== undefined) {
     assert(Array.isArray(external) && external.length <= 4);
     plan.external = external.map(url => providerFile(url, source).id).sort();
   }
@@ -239,6 +245,7 @@ export function discover(start, brief, input, original, { limited = false, exter
     assert.equal(original.plan.start, path);
     assert.equal(original.plan.limited, plan.limited, 'Changed coverage');
     assert.deepEqual(original.plan.external, plan.external, 'Changed provider scope');
+    assert.deepEqual(original.plan.catalog, plan.catalog, 'Changed selector scope');
     assert.equal(original.plan.input, input);
     assert.equal(original.plan.names[0], plan.names[0]);
     assert.deepEqual(original.plan.areas, plan.areas, 'Changed area instructions');

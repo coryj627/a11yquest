@@ -99,7 +99,7 @@ export function boundary(context, page, files, expected, delivery, refusals) {
         next = undefined;
         committing = url;
       }
-      if (refusals && file.origin) {
+      if (refusals && (file.origin || file.selector)) {
         await refusals.beforeRead(url, file.type, owner);
         check();
       }

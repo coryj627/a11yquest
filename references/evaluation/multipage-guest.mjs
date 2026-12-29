@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { boundary, fingerprint, isolated } from './application-runtime.mjs';
 import { articleGuard, coverage, coveragePage, inventory, providerFile } from './article-dependencies.mjs';
 import { receipt } from './on-demand-guest.mjs';
-import { bytes, destination, documents, label, resource } from './multipage-assets.mjs';
+import { bytes, destination, documents, label, resource, selectorFile } from './multipage-assets.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { prepareAction } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
 
@@ -234,7 +234,7 @@ export async function measure(page, origin, plan, deliver, complete) {
     asset(url) {
       assert(files.size < 64);
       const local = url.startsWith(origin + '/');
-      assert(local || plan.external, 'Unexpected origin');
+      assert(local || (plan.external && !plan.catalog), 'Unexpected origin');
       const file = local ? resource(url.slice(origin.length), undefined, !!(plan.limited || plan.external)) :
         providerFile(url, origin);
       if (!local) assert(plan.external.includes(file.id), 'Outside provider scope');
@@ -249,7 +249,7 @@ export async function measure(page, origin, plan, deliver, complete) {
       assert(!request.redirectedFrom() && !headers.cookie && !headers.authorization && !headers['proxy-authorization']);
       if (file.type === 'document' && index) witness.confirm();
       current.add(file.id);
-      await deliver(route, file, index);
+      await deliver(route, file, index, files);
     },
   }, blocks);
   const witness = await observer(await guard.install());
@@ -312,7 +312,7 @@ export async function visit(chromium, plan, scope, channel, prior) {
   let size = 0;
   try {
     return await isolated(chromium, false, async (context, page) => {
-      const evidence = await measure(page, virtual, plan, async (route, file, index) => {
+      const evidence = await measure(page, virtual, plan, async (route, file, index, files) => {
         const key = file.id;
         if (prior) assert(prior.stages[index].includes(key) && pins.has(key));
         const response = await channel.read(key);
@@ -323,7 +323,16 @@ export async function visit(chromium, plan, scope, channel, prior) {
         if (prior) assert.equal(pin, pins.get(key), 'Changed response');
         if (article && file.type === 'document') {
           const entries = response.dependencies.map(({ path, kind }) => [path, kind]);
-          file.dependencies = inventory(entries, virtual, plan.external);
+          file.dependencies = inventory(entries, virtual, plan.external, plan.catalog);
+          // A filename need not indicate the type. Install only the exact
+          // typed declarations verified against this document and review.
+          if (plan.catalog) for (const { path, kind } of file.dependencies) {
+            if (!path.includes('?')) continue;
+            const selected = selectorFile(path, kind, virtual);
+            const address = (selected.origin ?? virtual) + selected.path;
+            assert(files.has(address) || files.size < 64);
+            files.set(address, selected);
+          }
           const pageRecord = coveragePage(file.dependencies, pin);
           if (prior) assert.deepEqual(pageRecord, prior.coverage.pages[index]);
           pages.push(pageRecord);

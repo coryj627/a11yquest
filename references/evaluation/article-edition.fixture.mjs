@@ -48,3 +48,27 @@ export function edition({ versions = true, outside = true } = {}) {
   files.set(version('/navigation.js'), 'document.documentElement.classList.add("navigation");');
   return files;
 }
+
+// #406. These are synthetic selectors. The catalog comes from the
+// operator and is independent of the document under test.
+export const selectors = ['https://type.example.org/theme?theme=type&edition=1',
+  'https://static.example.org/theme?theme=grid&edition=2',
+  'https://static.example.org/theme?theme=ink&edition=3',
+  'https://static.example.org/client/load?edition=12'];
+export const layout = '/layout.css?edition=1.2';
+export const catalog = [...selectors.map((url, i) => [url, i === 3 ? 'script' : 'stylesheet']), [layout, 'stylesheet']];
+
+export function selectedEdition() {
+  const site = edition({ versions: false });
+  for (const path of ['/', index, trails.path, walks.path]) {
+    let html = site.get(path);
+    external.forEach((url, i) => { html = html.replace(url, selectors[i]); });
+    // Preserve the first incompatible declaration from the observation.
+    const asyncScript = '<script async src="' + selectors[3] + '"></script>';
+    html = html.replace(asyncScript, '').replace('<head>', '<head>' + asyncScript);
+    if (path !== '/') html = html.replace('/layout.css', layout);
+    site.set(path, html);
+  }
+  site.set(layout, site.get('/layout.css'));
+  return site;
+}
