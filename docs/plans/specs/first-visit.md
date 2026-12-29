@@ -66,3 +66,9 @@ A11YQUEST_VERIFY_INSTALL=1 node --test references/evaluation/first-visit.test.mj
 A11YQUEST_TEST_SECCOMP="$profile" A11YQUEST_VERIFY_INSTALL=1 \
   node --test --test-name-pattern='first-visit fingerprints' references/evaluation/isolated-browser.trial.mjs
 ```
+
+## Generator compatibility
+
+[Issue #373](https://github.com/coryj627/a11yquest/issues/373) corrects the [trial helper](../../../references/evaluation/mapped-delivery.mjs). A formatting change interrupted all three disconnected comparisons before launch on `e1feb18`. Match the dependency expression without its leading spaces. The helper still requires exactly one match in its disposable copy. The production generator and existing approvals are unchanged.
+
+With the [isolated setup](isolated-browser.md#reproduce), run `node --test --test-name-pattern='first-visit fingerprints|observed call|paired preload' references/evaluation/isolated-browser.trial.mjs` with the profile and offline install settings. All three comparisons passed with fresh containers and ZIP extractions after the change.

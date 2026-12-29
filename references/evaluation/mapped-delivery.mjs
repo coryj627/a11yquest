@@ -171,6 +171,7 @@ export function installMapping(insert, strategy, release = null) {
   insert('static-styles', '/* dependency */      if (doc === current && !doc.sealed && !doc.imported && !doc.scripts.has(input) &&',
     "      if (doc === current && !doc.sealed && !doc.scripts.has(input) && this.isolatedSource(doc, input,\n" +
     "          diagnoseScriptSource(doc, current, input) === 'missing')) return;");
-  insert('generate', "        .replace(/^\\/\\* dependency \\*\\/([^\\n]*\\n)/gm, (_, line) => dependencies ? line : '')",
-    "        .replace(/^\\/\\* dependency \\*\\/([^\\n]*\\n)/gm, (_, line) => dependencies || file === 'static-styles.mjs' ? line : '')", '');
+  // Match the expression exactly once, independently of the surrounding chain's indentation.
+  insert('generate', ".replace(/^\\/\\* dependency \\*\\/([^\\n]*\\n)/gm, (_, line) => dependencies ? line : '')",
+    ".replace(/^\\/\\* dependency \\*\\/([^\\n]*\\n)/gm, (_, line) => dependencies || file === 'static-styles.mjs' ? line : '')", '');
 }
