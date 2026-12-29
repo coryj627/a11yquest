@@ -1,6 +1,7 @@
-// #357. Synthetic publication, simulated DNS and TLS. No live visitor,
+// #357 and #359. Synthetic publication, simulated DNS and TLS. No live visitor,
 // app-specific exception, prior asset inventory or provider access.
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { workspace } from '../../web/workspace.mjs';
 import { start, transport, simulateDocuments } from '../playwright/document-transport.mjs';
 import { extract, replayExtraction, replayResult, temporary } from '../playwright/zip.mjs';
 import { trialGuest } from './guest-trial.mjs';
+import { scheduleAssets, verifyOrder } from './coverage-order.mjs';
 import { limitedCoverage } from './limited-coverage.mjs';
 import { configure, reviewCoverage } from './withheld-guest.mjs';
 
@@ -54,17 +56,44 @@ function publication() {
   };
 }
 
-const prepare = t => trialGuest(t, (insert, edit) => configure(insert, edit, true));
+const files = [style, script, '/layout.css', '/sections.js', '/links.css', '/reading.js'];
 
-function host(net) {
+function concurrentSite(order, burst = false) {
+  const site = publication();
+  site.order = order;
+  site.burst = burst;
+  const extra = files.slice(2, order.length).map(path => path.endsWith('.css')
+    ? '<link rel="stylesheet" href="' + path + '">'
+    : '<script defer src="' + path + '"></script>').join('');
+  const extend = html => html.replace('</head>', extra + '</head>');
+  site.body = extend(site.body);
+  site.article = extend(site.article);
+  site.scripts['/alpine'].body = extend(site.scripts['/alpine'].body);
+  // The deferred scripts must still run in declaration order. The cascade
+  // reveals the links only after both enhancements have run.
+  site.styles['/layout.css'] = '.enhanced nav a, .enhanced article a { display: none; }';
+  if (order.length === 4) site.styles['/layout.css'] += '.enhanced.sections nav a, .enhanced.sections article a { display: inline; }';
+  else site.styles['/links.css'] = '.enhanced.sections.reading nav a, .enhanced.sections.reading article a { display: inline; }';
+  site.scripts['/sections.js'] = { headers: { 'content-type': 'text/javascript' },
+    body: 'if (!document.documentElement.classList.contains("enhanced")) throw Error(); document.documentElement.classList.add("sections");' };
+  site.scripts['/reading.js'] = { headers: { 'content-type': 'text/javascript' },
+    body: 'if (!document.documentElement.classList.contains("sections")) throw Error(); document.documentElement.classList.add("reading");' };
+  return site;
+}
+
+const prepare = (t, perKind = 1) => trialGuest(t, (insert, edit) => configure(insert, edit, perKind));
+
+function host(net, site) {
   const hostname = new URL(start).hostname;
   assert.deepEqual([...new Set(net.lookups)], [hostname + '.']);
   assert(net.connections.every(c => c.servername === hostname));
-  assert(net.requests.every(path => [...pages, script, style].includes(path)));
+  const allowed = [...pages, ...(site.order ?? [style, script])];
+  assert(net.requests.every(path => allowed.includes(path)));
 }
 
 async function explore(t, app, site, omit, ordinary = false) {
   const net = Object.assign(transport(t.mock), site);
+  if (site.order) scheduleAssets(net, site.order, new URL(start).origin, hash, site.burst);
   const preview = await app('explorepreview', { url: start, brief });
   assert.equal(preview.problem, undefined);
   assert.deepEqual(net.lookups, []);
@@ -72,7 +101,7 @@ async function explore(t, app, site, omit, ordinary = false) {
   const allow = () => app('exploreallow', { token: preview.token });
   const visit = await allow();
   await assert.rejects(allow());
-  host(net);
+  host(net, site);
   t.diagnostic(JSON.stringify({ visit: visit.status, at: visit.refusal?.stop ?? visit.boundary ?? visit.reason,
     steps: visit.confirmed.length, requests: net.requests.length, elapsed: visit.browserMs }));
   assert(!JSON.stringify(visit).includes(external));
@@ -80,36 +109,48 @@ async function explore(t, app, site, omit, ordinary = false) {
   return { visit, net };
 }
 
-function verified(result, net) {
-  assert.deepEqual(result.coverage, limitedCoverage(true));
-  assert.deepEqual(result.firstParty, { documents: 3, parsed: 3, scriptLoads: 3, styleLoads: 3 });
+function verified(result, net, site) {
+  const order = site?.order ?? [style, script];
+  const n = order.length / 2;
+  assert.deepEqual(result.coverage, limitedCoverage(n));
+  assert.deepEqual(result.firstParty, { documents: 3, parsed: 3 * n, scriptLoads: 3 * n, styleLoads: 3 * n });
   assert.deepEqual(result.refusal, { pages: 3, denied: 1, failed: 1, network: 1, errors: 1, clicks: 2, anchors: 2 });
-  assert.deepEqual([result.requests, result.idPauses, result.idResponses], [9, 9, 9]);
-  assert.equal(net.connections.length, 9);
+  const width = order.length + 1;
+  const count = pages.length * width;
+  assert.deepEqual([result.requests, result.idPauses, result.idResponses], [count, count, count]);
+  assert.equal(net.connections.length, count);
   for (const [i, path] of pages.entries()) {
-    assert.equal(net.requests[i * 3], path);
-    assert.deepEqual(net.requests.slice(i * 3 + 1, i * 3 + 3).sort(), [style, script]);
+    assert.equal(net.requests[i * width], path);
+    assert.deepEqual(net.requests.slice(i * width + 1, (i + 1) * width).sort(), order.toSorted());
   }
+  if (site?.order) verifyOrder(net, site, pages);
 }
 
 async function replay(t, app, saved, site, omit) {
   const preview = await app('export', saved);
-  assert.deepEqual(preview.coverage, limitedCoverage(true));
+  const coverage = limitedCoverage(site.order ? site.order.length / 2 : 1);
+  assert.deepEqual(preview.coverage, coverage);
   const { cwd, contents } = await extract(t, app, preview);
   for (const secret of [external, 'fresh-marker', js, css]) assert(!contents.includes(secret));
   const read = path => JSON.parse(readFileSync(join(cwd, path)));
   const { plan } = read('replay.json');
-  assert.deepEqual(read('coverage.json').coverage, limitedCoverage(true));
+  assert.deepEqual(read('coverage.json').coverage, coverage);
   assert.equal(plan.assetDigests.length, 3);
   assert.equal(new Set(plan.assetDigests.map(pin => pin.document)).size, 3);
   const disclosure = JSON.stringify([saved, preview, app.handoff(saved.key)]);
+  if (site.order) {
+    for (const path of site.order) assert(!disclosure.includes(path));
+  }
   for (const pin of plan.assetDigests) {
-    for (const digest of Object.values(pin)) assert(!disclosure.includes(digest));
+    for (const digest of Object.values(pin).flat()) assert(!disclosure.includes(digest));
   }
   simulateDocuments(cwd, site.body, site.article, false, site.styles, site.scripts, site.viewport);
   appendFileSync(join(cwd, 'playwright.config.mjs'), [
     '', "import { writeFileSync } from 'node:fs';",
     'const sent = [];',
+    "import { hash } from 'node:crypto';",
+    site.order ? '(' + scheduleAssets + ')(state, ' + JSON.stringify(site.order) + ', ' +
+      JSON.stringify(new URL(start).origin) + ', hash, ' + Boolean(site.burst) + ');' : '',
     // Change the shared file only after navigation to exercise page binding.
     'let changed = false;',
     site.later ? 'state.onRequest = () => { if (state.requests.at(-1) === "/alpine") {' +
@@ -119,7 +160,7 @@ async function replay(t, app, saved, site, omit) {
     'process.once("trial-withheld", probe => {',
     '  probe.omit = ' + JSON.stringify(omit) + ';',
     '  process.once("exit", () => writeFileSync("observed.json", JSON.stringify({',
-    '    lookups: state.lookups, requests: state.requests, sent, changed,',
+    '    lookups: state.lookups, requests: state.requests, sent, changed, traffic: state.traffic,',
     '    connections: state.connections.map(({ servername }) => ({ servername }))',
     '  })));',
     '});', '',
@@ -132,7 +173,7 @@ async function replay(t, app, saved, site, omit) {
   }
   const net = read('observed.json');
   assert.equal(net.changed, Boolean(site.later));
-  host(net);
+  host(net, site);
   t.diagnostic(JSON.stringify({ replay: result.unassisted.outcome, at: result.refusal?.stop ?? result.boundary,
     steps: result.unassisted.confirmed.length, requests: net.requests.length, elapsed: result.elapsedMs }));
   assert(!JSON.stringify(result).includes(external));
@@ -150,10 +191,10 @@ test('limited coverage checks active pages again in an independently extracted Z
     ['Alpine Trails', start + 'alpine', 'Alpine Trails'],
   ]);
   const saved = await app('approve', { token: visit.approve });
-  assert.deepEqual(saved.coverage, limitedCoverage(true));
+  assert.deepEqual(saved.coverage, limitedCoverage(1));
   const packet = app.handoff(saved.key);
   assert.throws(() => app.handoff(saved.key, { ...packet, coverage: limitedCoverage() }), /handoff mismatch/);
-  assert.deepEqual(packet.coverage, limitedCoverage(true));
+  assert.deepEqual(packet.coverage, limitedCoverage(1));
   assert(packet.steps.every(step => step.observed.keyboardActivation === 'unmeasured'));
   assert(!JSON.stringify(packet).includes(external));
   const fresh = await replay(t, app, saved, publication());
@@ -167,16 +208,20 @@ test('incomplete or conflicting first-party evidence stops before a new grant', 
   const app = make(t);
   const { visit } = await explore(t, app, publication());
   const saved = await app('approve', { token: visit.approve });
-  const { cwd } = await extract(t, app, await app('export', saved));
-  const path = join(cwd, 'replay.json');
-  const original = JSON.parse(readFileSync(path));
-  for (const change of [
+  await rejectPlanChanges(t, app, saved, [
     plan => { delete plan.assetDigests; },
     plan => { plan.assetDigests.pop(); },
     plan => { delete plan.assetDigests[1].script; },
-    plan => { plan.assetDigests[2].stylesheet = '0'.repeat(64); },
+    plan => { plan.assetDigests[2].stylesheet[0] = '0'.repeat(64); },
     plan => { plan.coverage = limitedCoverage(); },
-  ]) {
+  ]);
+});
+
+async function rejectPlanChanges(t, app, saved, changes) {
+  const { cwd } = await extract(t, app, await app('export', saved));
+  const path = join(cwd, 'replay.json');
+  const original = JSON.parse(readFileSync(path));
+  for (const change of changes) {
     const copy = structuredClone(original);
     change(copy.plan);
     writeFileSync(path, JSON.stringify(copy));
@@ -184,10 +229,10 @@ test('incomplete or conflicting first-party evidence stops before a new grant', 
       { cwd, env: {}, stdio: 'pipe' }), /AssertionError/);
     assert(!existsSync(join(cwd, 'runs')));
   }
-});
+}
 
 test('active page limitations precede approval and export by keyboard and Virtual', t =>
-  reviewCoverage(t, publication(), brief, true));
+  reviewCoverage(t, publication(), brief, 1));
 
 test('ordinary and plain-document guests retain their stops on the same active page', async t => {
   const plain = await trialGuest(t, configure);
@@ -332,4 +377,155 @@ test('identical files still require the requested controls, clicks and arrivals'
       if (width === 375) assert.equal(result.refusal.clicks, 0);
     });
   }
+});
+
+test('concurrent files overlap on each page and reverse delivery in a fresh ZIP', async t => {
+  const make = await prepare(t, 3);
+  const app = make(t);
+  const site = concurrentSite(files);
+  const { visit, net } = await explore(t, app, site);
+  assert.equal(visit.status, 'complete', visit.reason);
+  verified(visit, net, site);
+  assert.deepEqual(visit.confirmed.map(step => [step.control.name, step.url, step.shows.name]), [
+    ['Guides', start + 'article', 'Guides'],
+    ['Alpine Trails', start + 'alpine', 'Alpine Trails'],
+  ]);
+  const saved = await app('approve', { token: visit.approve });
+  assert.deepEqual(saved.coverage, limitedCoverage(3));
+  const packet = app.handoff(saved.key);
+  assert.deepEqual(packet.coverage, saved.coverage);
+  assert.throws(() => app.handoff(saved.key, { ...packet, coverage: limitedCoverage(1) }), /handoff mismatch/);
+  assert(packet.steps.every(step => step.observed.keyboardActivation === 'unmeasured'));
+  const reversed = concurrentSite(files.toReversed());
+  const fresh = await replay(t, app, saved, reversed);
+  assert.equal(fresh.result.unassisted.outcome, 'limited');
+  verified(fresh.result, fresh.net, reversed);
+  assert.deepEqual(fresh.net.traffic.map(g => g.received), net.traffic.map(g => g.received.toReversed()));
+  t.diagnostic(JSON.stringify({ stylesAfterReady: fresh.net.traffic.map(g => g.stylesAfterReady) }));
+  await rejectPlanChanges(t, app, saved, [
+    plan => { plan.assetDigests[1].script.splice(1, 1); },
+    plan => { plan.assetDigests[2].stylesheet.reverse(); },
+    plan => { plan.assetDigests[0].script[2] = plan.assetDigests[0].script[0]; },
+    plan => { plan.coverage = limitedCoverage(1); },
+  ]);
+});
+
+for (const perKind of [2, 3]) test('concurrent files released together with ' + perKind + ' of each kind', async t => {
+  const make = await prepare(t, perKind);
+  const app = make(t);
+  const order = files.slice(0, perKind * 2);
+  const site = concurrentSite(order, true);
+  const { visit, net } = await explore(t, app, site);
+  assert.equal(visit.status, 'complete', visit.reason);
+  verified(visit, net, site);
+  const saved = await app('approve', { token: visit.approve });
+  const fresh = await replay(t, app, saved, concurrentSite(order, true));
+  assert.equal(fresh.result.unassisted.outcome, 'limited');
+  verified(fresh.result, fresh.net, site);
+});
+
+test('concurrent files retain the limitation before approval and export by keyboard and Virtual', t =>
+  reviewCoverage(t, concurrentSite(files), brief, 3));
+
+test('concurrent declarations and load evidence must identify every individual file', async t => {
+  const make = await prepare(t, 3);
+  for (const [name, reason, change, omit] of [
+    ['duplicate script', 'assetDuplicate', site => { site.body = site.body.replace('/reading.js', '/sections.js'); }],
+    ['duplicate stylesheet', 'assetDuplicate', site => { site.body = site.body.replace('/links.css', '/layout.css'); }],
+    ['extra script', 'inert', site => { site.body = site.body.replace('</head>', '<script defer src="/other.js"></script></head>'); }],
+    ['missing pair', 'assetCount', site => { site.body = concurrentSite(files.slice(0, 4)).body; }],
+    ['external script in deferred group', 'assetScope', site => { site.body = site.body.replace('/sections.js', external); }],
+    ['external stylesheet', 'assetScope', foreignStyle],
+    ['another blocking external script', 'inert', site => { site.body = site.body.replace(declaration, declaration.repeat(2)); }],
+    ['replaced loaded script element', 'element', site => {
+      site.scripts['/reading.js'].body += 'const previous = document.querySelector("script[defer]"); previous.replaceWith(previous.cloneNode(true));';
+    }],
+    ['unconfirmed external refusal', 'incomplete', null, 'network'],
+    ['middle script lacks load', 'scriptLoad', null, 'script:1'],
+    ['last stylesheet lacks load', 'styleLoad', null, 'stylesheet:2'],
+  ]) await t.test(name, async child => {
+    const site = concurrentSite(files);
+    change?.(site);
+    const { visit, net } = await explore(child, make(child), site, omit);
+    assert.equal(visit.status, 'interrupted');
+    assert.equal(visit.refusal.stop, reason);
+    assert.deepEqual(visit.confirmed, []);
+    assert.equal(visit.approve, undefined);
+    assert.equal(visit.coverage, undefined);
+    if (omit || reason === 'element') verifyOrder(net, site, ['/'], visit.refusal.stop);
+    else assert.deepEqual(net.requests, ['/']);
+  });
+});
+
+test('concurrent ZIP replays withhold a conflicting member and stop on missing evidence', async t => {
+  const make = await prepare(t, 3);
+  const app = make(t);
+  const original = concurrentSite(files);
+  const { visit, net } = await explore(t, app, original);
+  verified(visit, net, original);
+  const saved = await app('approve', { token: visit.approve });
+  const reverse = files.toReversed();
+  for (const [name, change, withheld, omit] of [
+    ...files.map(path => ['changed ' + path, site => {
+      if (path.endsWith('.js')) site.scripts[path].body += ' ';
+      else site.styles[path] += ' ';
+    }, path]),
+    ['swapped script bodies', site => {
+      [site.scripts[script], site.scripts['/sections.js']] = [site.scripts['/sections.js'], site.scripts[script]];
+    }, '/sections.js'],
+    ['swapped stylesheet bodies', site => {
+      [site.styles[style], site.styles['/layout.css']] = [site.styles['/layout.css'], site.styles[style]];
+    }, '/layout.css'],
+    ['identical script bytes with changed type', site => {
+      site.scripts['/sections.js'].headers['content-type'] = 'application/javascript';
+    }, '/sections.js'],
+    ['same script path on arrival', site => { site.later = script; }, script],
+    ['same stylesheet path on arrival', site => { site.later = style; }, style],
+    ['missing one trusted script load', null, null, 'script:1'],
+    ['missing one trusted stylesheet load', null, null, 'stylesheet:1'],
+    ['missing the final stylesheet report in reverse delivery', null, null, 'stylesheet:0'],
+    ['external refusal lacks browser evidence', null, null, 'network'],
+  ]) await t.test(name, async child => {
+    const site = concurrentSite(reverse);
+    change?.(site);
+    const { result, net } = await replay(child, app, saved, site, omit);
+    assert.equal(result.unassisted.outcome, 'indeterminate');
+    assert.deepEqual(result.unassisted.confirmed, site.later ? ['step-1'] : []);
+    if (!site.later) assert.equal(result.coverage, undefined);
+    const group = net.traffic.at(-1);
+    assert.equal(group.path, site.later ? '/alpine' : '/');
+    assert.equal(group.peak, reverse.length);
+    if (withheld) {
+      assert.equal(result.refusal.stop, 'assetChanged');
+      const i = reverse.indexOf(withheld);
+      assert.deepEqual(group.replies, reverse.slice(0, i + 1));
+      assert.deepEqual(group.sent, reverse.slice(0, i));
+      assert.deepEqual(group.received, group.sent);
+    } else {
+      const reason = omit === 'network' ? 'incomplete' : omit.startsWith('script:') ? 'scriptLoad' : 'styleLoad';
+      assert.equal(result.refusal.stop, reason);
+      verifyOrder(net, site, ['/']);
+    }
+  });
+});
+
+test('concurrent ZIP checks the loaded elements even with identical files', async t => {
+  const make = await prepare(t, 3);
+  const app = make(t);
+  const site = concurrentSite(files);
+  site.scripts['/reading.js'].body += [
+    'if (innerWidth < 700 && location.pathname === "/alpine") {',
+    '  const earlier = document.querySelector("script[defer]");',
+    '  earlier.replaceWith(earlier.cloneNode(true));',
+    '}',
+  ].join('\n');
+  const { visit, net } = await explore(t, app, site);
+  verified(visit, net, site);
+  const saved = await app('approve', { token: visit.approve });
+  const narrow = { ...site, order: files.toReversed(), viewport: { width: 640, height: 800 } };
+  const fresh = await replay(t, app, saved, narrow);
+  verifyOrder(fresh.net, narrow, pages, fresh.result.refusal.stop);
+  assert.equal(fresh.result.refusal.stop, 'element');
+  assert.equal(fresh.result.unassisted.outcome, 'indeterminate');
+  assert.deepEqual(fresh.result.unassisted.confirmed, ['step-1']);
 });

@@ -36,6 +36,8 @@ The first attempt stopped before a click after three first-party requests. A dia
 
 Two early negative tests had incorrect assumptions. A changed stylesheet URL on the starting page failed the reviewed document fingerprint before the asset rule. The initial last-page CSS comparison accidentally served the original bytes because the simulated request callback supplied no path argument. It returned limited and provided no evidence about changed CSS. Using the recorded request path and asserting the fixture change made both the script and stylesheet comparisons stop at the changed response.
 
+The [concurrent follow-up](concurrent-coverage.md) uses the same disposable guest to check several files of each kind. The results on this page describe the original one-script and one-stylesheet case.
+
 ## Reproduce
 
 Run from the repository root with the pinned packages cached. The [shared guest harness](../../../references/evaluation/withheld-guest.mjs) instruments only disposable copies. The ZIP tests extract a fresh package, install offline and require separate authorization.
