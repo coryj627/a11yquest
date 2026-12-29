@@ -1,12 +1,12 @@
 // One owner build only. The reference can read a private loopback instance.
-// Only the reference harness supplies a loopback transport.
+// A trusted harness supplies delivery. The guest has no direct network route.
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { fingerprint, isolated } from './application-runtime.mjs';
 import { interactiveTarget, prepareInteractive } from '../../skills/a11yquest-playwright/scripts/interactive-actions.mjs';
 import { observedContainers } from '../../skills/a11yquest-playwright/scripts/discovered.mjs';
 
-const virtual = 'https://field-station.example.org';
+export const virtual = 'https://field-station.example.org';
 const byRole = (root, { role, name }) => root.getByRole(role, { name, exact: true });
 const destination = 'All blog posts';
 const control = { role: 'link', name: 'Blog' };
@@ -77,14 +77,16 @@ export function validate({ request, headers, data }) {
 
 // Wait for completion of the measured build's actual requests, including
 // the deliberate external refusal. A timer or idle page cannot supply proof.
-async function monitor(page, origin, external, { capture, deliver }) {
+async function monitor(page, origin, external, { capture, deliver, arrive, cancel }) {
   const context = page.context();
   const reads = new Map(), finished = new Set(), captured = [];
   const home = Promise.withResolvers(), blog = Promise.withResolvers();
   let refused, blocked, failure, armed = false, current, transitions = 0;
   let startup = 0, homeFrames = 0;
   const stop = reason => {
-    failure ??= Error(reason);
+    if (failure) return;
+    failure = Error(reason);
+    cancel?.();
     home.resolve();
     blog.resolve();
   };
@@ -130,7 +132,10 @@ async function monitor(page, origin, external, { capture, deliver }) {
     // The router initializes history once at the existing address.
     const matches = armed ? event.url === origin + '/blog' && ++transitions === 1
       : event.url === origin + '/' && ++startup === 1;
-    if (event.navigationType !== 'historyApi' || !matches) stop('Unexpected history transition');
+    if (event.navigationType !== 'historyApi' || !matches) return stop('Unexpected history transition');
+    if (armed && !failure) {
+      try { arrive?.(); } catch { stop('Unverified arrival'); }
+    }
   });
   const seen = new Set();
   await context.route('**/*', async route => {
@@ -148,7 +153,7 @@ async function monitor(page, origin, external, { capture, deliver }) {
       assert(!seen.has(key) && seen.size < (armed ? total : homeCount));
       seen.add(key);
       reads.set(request, identity);
-      await deliver(route, key);
+      await deliver(route, key, identity);
     } catch {
       stop('Refused ' + request.resourceType());
       await route.abort().catch(() => {});

@@ -1,9 +1,8 @@
 // Run only with an explicitly selected, trusted local production build.
 import assert from 'node:assert/strict';
-import { execFileSync, fork } from 'node:child_process';
-import { once } from 'node:events';
-import { cpSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, dirname, basename } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { extract, temporary } from '../playwright/zip.mjs';
@@ -12,46 +11,16 @@ import { comparisonBundle } from './application-guest.mjs';
 import { fingerprint } from './application-runtime.mjs';
 import { measure, validate, compareGuest, comparisonPlan } from './comparison-browser.mjs';
 
+import { externalHint, withSite, responseHeaders } from './comparison-host.mjs';
+
 const build = process.env.A11YQUEST_COMPARISON_BUILD;
-async function withSite(t, visit) {
-  assert.equal(basename(build), '.next');
-  const cwd = temporary(t);
-  for (const entry of ['package.json', 'public/assets/images/gallery', '.next']) {
-    cpSync(join(dirname(build), entry), join(cwd, entry), {
-      recursive: true, filter: file => file !== join(build, 'cache'),
-    });
-  }
-  symlinkSync(join(dirname(build), 'node_modules'), join(cwd, 'node_modules'), 'dir');
-  const child = fork(new URL('./comparison-site.mjs', import.meta.url), [], {
-    cwd, execArgv: [], env: { PATH: process.env.PATH, HOME: cwd, NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production' },
-  });
-  try {
-    const [origin] = await once(child, 'message', { signal: AbortSignal.timeout(15000) });
-    assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
-    return await visit(origin);
-  } finally {
-    // No reference server remains available to the guest or extracted ZIP.
-    if (child.exitCode === null && !child.signalCode) {
-      const exit = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
-      if (child.connected) child.disconnect();
-      await exit;
-    }
-    assert.equal(child.exitCode, 0);
-  }
-}
 
 async function capture(request, identity) {
   const response = await request.response();
   assert.equal(response.status(), 200);
   const all = await response.allHeaders();
   assert(!all['set-cookie'] && !all.location);
-  const headers = {};
-  for (const name of ['content-type', 'x-nextjs-prerender', 'x-nextjs-postponed', 'content-security-policy',
-    'content-disposition', 'x-content-type-options', 'vary', 'cache-control']) {
-    if (all[name]) headers[name] = all[name];
-  }
-  // Chromium exposes the duplicated prerender field as a comma list.
-  if (headers['x-nextjs-prerender'] === '1\n1') headers['x-nextjs-prerender'] = '1, 1';
+  const headers = responseHeaders(all);
   const row = { request: identity, headers, data: (await response.body()).toString('base64') };
   validate(row);
   return row;
@@ -59,10 +28,8 @@ async function capture(request, identity) {
 
 async function baseline(t, input) {
   const { document, binding, files } = buildFiles(build, { destination: '/blog' });
-  const hints = [...document.toString().matchAll(/<link [^>]*href="(https:\/\/[^"]+)"/g)];
-  assert.equal(hints.length, 1);
-  const external = digest(hints[0][1]);
-  return withSite(t, async origin => {
+  const external = externalHint(document);
+  return withSite(t, build, async origin => {
     const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     try {
       const page = await browser.newPage({ serviceWorkers: 'block', acceptDownloads: false,
