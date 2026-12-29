@@ -1,0 +1,128 @@
+// #386. Evaluation only. Reconstruct permitted reads without deployment
+// inputs. A match is evidence of consistency, never permission to execute.
+import assert from 'node:assert/strict';
+import { unsafeGuestAction } from '../../skills/a11yquest-playwright/scripts/interactive.mjs';
+import { fingerprint } from './application-runtime.mjs';
+import { stageKeys } from './broker-requirements.mjs';
+import { declarations } from './browser-declarations.mjs';
+import { broker } from './on-demand-broker.mjs';
+import { externalHint } from './comparison-host.mjs';
+import { routerRequest } from './public-requirements.mjs';
+import { routeRecord } from './router-evidence.mjs';
+import { imports } from './router-records.mjs';
+
+// Operator policy for this loopback application only. No URL, filename,
+// query or HTTP field comes from an intercepted request or exported ZIP.
+const routes = new Set(['/', '/blog', '/stats', '/outreach', '/shop']);
+const script = /^\/_next\/static\/chunks\/[\w-]{13}\.js$/;
+const startup = /^\/_next\/static\/chunks\/(?:turbopack-)?[\w-]{13}\.js$/;
+const style = /^\/_next\/static\/chunks\/[\w-]{13}\.css$/;
+const font = /^\/_next\/static\/media\/[\w-]{18}\.p\.[\w-]{13}\.woff2$/;
+const image = /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F(city-deluge|supercell-plains|mountain-lightning)\.png&w=1080&q=75$/;
+const article = /^\/blog\/[a-z]+(?:-[a-z]+)*$/;
+const keyOfScript = path => fingerprint({ source: '/', path, type: 'script' });
+
+export function publicHost(parser, read, previous, signal = new AbortController().signal) {
+  const resources = new Map(), groups = new Map(), parents = new Map();
+  const base = new Set(), header = new Set(), articles = new Set(), listed = new Set();
+  let build, links, external, arrived = false;
+  function allow(request, headers = {}, disposition) {
+    const key = fingerprint(request);
+    if (!resources.has(key)) {
+      assert(resources.size < 64);
+      resources.set(key, { request, headers, disposition });
+    }
+    return key;
+  }
+  function asset(path, type, pattern) {
+    assert(typeof path === 'string' && pattern.test(path), 'Outside asset policy');
+    const match = type === 'image' && image.exec(path);
+    return allow({ source: '/', path, type }, match ? { accept: 'image/webp' } : {},
+      match ? 'attachment; filename="' + match[1] + '.webp"' : undefined);
+  }
+  function fetchKey(path, segment) {
+    const source = routes.has(path) ? '/' : '/blog';
+    return allow(routerRequest(source, path, segment), {
+      rsc: '1', 'next-router-prefetch': '1', 'next-router-segment-prefetch': segment, 'next-url': source,
+    });
+  }
+  function group(path, set) {
+    const id = fingerprint(path);
+    assert(!groups.has(id));
+    set.add(id);
+    groups.set(id, new Set([fetchKey(path, '/_tree')]));
+  }
+
+  const document = allow({ source: '/', path: '/', type: 'document' });
+  base.add(document);
+  async function start(body) {
+    const markup = await declarations(parser, body, 'host');
+    external = externalHint(body);
+    assert.deepEqual(new Set(markup.header), routes);
+    assert(markup.links.length <= 256 && markup.scripts.length && markup.styles.length);
+    build = imports(markup.pushes, true).rows.get('0').b;
+    assert(typeof build === 'string' && /^[\w-]{1,128}$/.test(build));
+    for (const path of markup.scripts) base.add(asset(path, 'script', startup));
+    for (const path of markup.styles) base.add(asset(path, 'stylesheet', style));
+    for (const path of markup.fonts) base.add(asset(path, 'font', font));
+    for (const path of markup.images) base.add(asset(path, 'image', image));
+    for (const path of routes) group(path, header);
+    for (const path of markup.links) {
+      if (!path.startsWith('/blog/')) continue;
+      assert(path.length <= 160 && article.test(path) && !unsafeGuestAction(path), 'Outside article policy');
+      listed.add(path);
+    }
+    assert(listed.size);
+  }
+
+  function discover(key, request, body, required) {
+    if (request.type === 'document') return start(body);
+    if (request.type !== 'fetch') return;
+    const path = request.path.split('?')[0];
+    const groupKeys = groups.get(fingerprint(path));
+    assert(groupKeys.has(key));
+    const page = request.segment !== '/_tree';
+    const destinations = page && path === '/blog' ? new Set() : undefined;
+    const record = routeRecord(body, path, page, destinations);
+    assert.equal(record.build, build);
+    const stem = request.source === '/blog' ? '/blog/$d$slug' : path === '/' ? '' : path;
+    assert.equal(record.segment, stem + '/__PAGE__');
+    function child(id) {
+      if (!parents.has(id)) parents.set(id, new Set());
+      parents.get(id).add(key);
+      groupKeys.add(id);
+      required.add(id);
+    }
+    if (!page) return child(fetchKey(path, record.segment));
+    assert.equal(request.segment, record.segment);
+    if (destinations) {
+      assert.deepEqual(destinations, listed);
+      for (const target of destinations) group(target, articles);
+    }
+    for (const path of record.declarations.union(record.chunks)) {
+      if (base.has(keyOfScript(path))) continue;
+      assert(request.source === '/' && record.declarations.has(path) && record.chunks.has(path),
+        'Uncorroborated script');
+      child(asset(path, 'script', script));
+    }
+  }
+
+  const policy = { base, header, articles, groups, parents, discover };
+  const session = broker(resources, read, previous, signal, policy);
+  function required() {
+    return links ? stageKeys(policy, links, arrived) : new Set(base);
+  }
+  return {
+    ...session, document, required,
+    get external() { return external; },
+    predict(visible) {
+      session.predict(visible);
+      links = [...visible];
+    },
+    arrive() {
+      session.arrive();
+      arrived = true;
+      links = undefined;
+    },
+  };
+}

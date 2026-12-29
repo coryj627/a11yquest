@@ -33,9 +33,13 @@ export function initial(markup) {
 
 // Reproduce the observed public client's prefetch key with Node's native
 // digest. Never use a pending request to infer its own key.
-export function routerKey(source, path, segment) {
+export function routerRequest(source, path, segment) {
   const param = hash('sha256', ['1', segment, '0', source].join(','), 'base64url').slice(0, 16);
-  return fingerprint({ source, path: path + '?_rsc=' + param, type: 'fetch', segment });
+  return { source, path: path + '?_rsc=' + param, type: 'fetch', segment };
+}
+
+export function routerKey(source, path, segment) {
+  return fingerprint(routerRequest(source, path, segment));
 }
 
 export function forecast(start, paths, source, tags = []) {
