@@ -1,10 +1,12 @@
 // #386. Evaluation only. Reconstruct permitted reads without deployment
 // inputs. A match is evidence of consistency, never permission to execute.
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { unsafeGuestAction } from '../../skills/a11yquest-playwright/scripts/interactive.mjs';
 import { fingerprint } from './application-runtime.mjs';
 import { stageKeys } from './broker-requirements.mjs';
 import { declarations } from './browser-declarations.mjs';
+import { firstPartyTask, imageName, initialRoutes, pageSegment, raster, routeAllowed } from './first-party.mjs';
 import { broker } from './on-demand-broker.mjs';
 import { externalHint } from './comparison-host.mjs';
 import { routerRequest } from './public-requirements.mjs';
@@ -22,10 +24,13 @@ const image = /^\/_next\/image\?url=%2Fassets%2Fimages%2Fgallery%2F(city-deluge|
 const article = /^\/blog\/[a-z]+(?:-[a-z]+)*$/;
 const keyOfScript = path => fingerprint({ source: '/', path, type: 'script' });
 
-export function publicHost(parser, read, previous, signal = new AbortController().signal) {
+export function publicHost(parser, read, previous, signal = new AbortController().signal, requested) {
+  const task = requested === undefined ? undefined : firstPartyTask(requested);
   const resources = new Map(), groups = new Map(), parents = new Map();
   const base = new Set(), header = new Set(), articles = new Set(), listed = new Set();
   let build, links, external, arrived = false;
+  const target = task?.path ?? '/blog';
+  const persistent = new Set();
   function allow(request, headers = {}, disposition) {
     const key = fingerprint(request);
     if (!resources.has(key)) {
@@ -36,12 +41,11 @@ export function publicHost(parser, read, previous, signal = new AbortController(
   }
   function asset(path, type, pattern) {
     assert(typeof path === 'string' && pattern.test(path), 'Outside asset policy');
-    const match = type === 'image' && image.exec(path);
-    return allow({ source: '/', path, type }, match ? { accept: 'image/webp' } : {},
-      match ? 'attachment; filename="' + match[1] + '.webp"' : undefined);
+    const name = type === 'image' && (task ? imageName(path) : image.exec(path)[1]);
+    return allow({ source: '/', path, type }, name ? { accept: 'image/webp' } : {},
+      name ? 'attachment; filename="' + name + '.webp"' : undefined);
   }
-  function fetchKey(path, segment) {
-    const source = routes.has(path) ? '/' : '/blog';
+  function fetchKey(source, path, segment) {
     return allow(routerRequest(source, path, segment), {
       rsc: '1', 'next-router-prefetch': '1', 'next-router-segment-prefetch': segment, 'next-url': source,
     });
@@ -50,29 +54,39 @@ export function publicHost(parser, read, previous, signal = new AbortController(
     const id = fingerprint(path);
     assert(!groups.has(id));
     set.add(id);
-    groups.set(id, new Set([fetchKey(path, '/_tree')]));
+    groups.set(id, new Set([fetchKey(set === header ? '/' : target, path, '/_tree')]));
   }
 
   const document = allow({ source: '/', path: '/', type: 'document' });
   base.add(document);
   async function start(body) {
     const markup = await declarations(parser, body, 'host');
-    external = externalHint(body);
-    assert.deepEqual(new Set(markup.header), routes);
-    assert(markup.links.length <= 256 && markup.scripts.length && markup.styles.length);
+    assert(markup.links.length <= 256 && markup.scripts.length && (task || markup.styles.length));
+    if (task) {
+      const initial = initialRoutes(markup, task);
+      for (const path of initial) group(path, header);
+      const hints = markup.preloads.filter(path => path.startsWith('https://'));
+      assert(hints.length <= 1);
+      external = hints.length ? hash('sha256', hints[0]) : null;
+      for (const path of markup.header) persistent.add(fingerprint(path));
+    } else {
+      external = externalHint(body);
+      assert.deepEqual(new Set(markup.header), routes);
+      for (const path of routes) group(path, header);
+    }
     build = imports(markup.pushes, true).rows.get('0').b;
     assert(typeof build === 'string' && /^[\w-]{1,128}$/.test(build));
     for (const path of markup.scripts) base.add(asset(path, 'script', startup));
     for (const path of markup.styles) base.add(asset(path, 'stylesheet', style));
     for (const path of markup.fonts) base.add(asset(path, 'font', font));
-    for (const path of markup.images) base.add(asset(path, 'image', image));
-    for (const path of routes) group(path, header);
+    for (const path of markup.images) base.add(asset(path, 'image', task ? raster : image));
     for (const path of markup.links) {
-      if (!path.startsWith('/blog/')) continue;
-      assert(path.length <= 160 && article.test(path) && !unsafeGuestAction(path), 'Outside article policy');
+      if (!path.startsWith(target + '/')) continue;
+      assert(task ? routeAllowed(path, target) : path.length <= 160 && article.test(path) && !unsafeGuestAction(path),
+        'Outside article policy');
       listed.add(path);
     }
-    assert(listed.size);
+    if (!task) assert(listed.size);
   }
 
   function discover(key, request, body, required) {
@@ -82,22 +96,26 @@ export function publicHost(parser, read, previous, signal = new AbortController(
     const groupKeys = groups.get(fingerprint(path));
     assert(groupKeys.has(key));
     const page = request.segment !== '/_tree';
-    const destinations = page && path === '/blog' ? new Set() : undefined;
-    const record = routeRecord(body, path, page, destinations);
+    const destinations = page && path === target ? new Set() : undefined;
+    const record = routeRecord(body, path, page, destinations, Boolean(task));
     assert.equal(record.build, build);
     const stem = request.source === '/blog' ? '/blog/$d$slug' : path === '/' ? '' : path;
-    assert.equal(record.segment, stem + '/__PAGE__');
+    assert.equal(record.segment, task ? pageSegment(request.source, path) : stem + '/__PAGE__');
     function child(id) {
       if (!parents.has(id)) parents.set(id, new Set());
       parents.get(id).add(key);
       groupKeys.add(id);
       required.add(id);
     }
-    if (!page) return child(fetchKey(path, record.segment));
+    if (!page) return child(fetchKey(request.source, path, record.segment));
     assert.equal(request.segment, record.segment);
     if (destinations) {
+      if (task && destinations.has('/')) {
+        if (header.has(fingerprint('/'))) destinations.delete('/');
+        else listed.add('/');
+      }
       assert.deepEqual(destinations, listed);
-      for (const target of destinations) group(target, articles);
+      for (const next of destinations) group(next, articles);
     }
     for (const path of record.declarations.union(record.chunks)) {
       if (base.has(keyOfScript(path))) continue;
@@ -107,7 +125,7 @@ export function publicHost(parser, read, previous, signal = new AbortController(
     }
   }
 
-  const policy = { base, header, articles, groups, parents, discover };
+  const policy = { base, header, articles, groups, parents, discover, target, persistent: task && persistent };
   const session = broker(resources, read, previous, signal, policy);
   function required() {
     return links ? stageKeys(policy, links, arrived) : new Set(base);

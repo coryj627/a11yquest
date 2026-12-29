@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, symlinkSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { temporary } from '../playwright/zip.mjs';
 import { digest } from './deployed-assets.mjs';
@@ -10,7 +10,8 @@ import { digest } from './deployed-assets.mjs';
 export function copyBuild(t, build) {
   assert.equal(basename(build), '.next');
   const cwd = temporary(t);
-  for (const entry of ['package.json', 'public/assets/images/gallery', '.next']) {
+  for (const entry of ['package.json', 'public/assets', '.next']) {
+    if (entry === 'public/assets' && !existsSync(join(dirname(build), entry))) continue;
     cpSync(join(dirname(build), entry), join(cwd, entry), {
       recursive: true, filter: file => file !== join(build, 'cache'),
     });

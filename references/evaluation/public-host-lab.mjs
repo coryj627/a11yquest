@@ -64,7 +64,7 @@ export function pinnedGrant(record, journey, zip, options) {
   const spend = oneVisit();
   return async (parser, port, signal) => {
     spend();
-    const host = publicHost(parser, localRead.bind(null, port), record.publicRecord, signal);
+    const host = publicHost(parser, localRead.bind(null, port), record.publicRecord, signal, record.task);
     let index = 0;
     const channel = checked(host, record.external, { predict: () => record.commitments[index++] });
     let refusal;

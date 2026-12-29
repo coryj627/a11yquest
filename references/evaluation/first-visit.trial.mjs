@@ -6,42 +6,16 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { fingerprint } from './application-runtime.mjs';
-import { copyBuild, withSite } from './comparison-host.mjs';
+import { copyBuild } from './comparison-host.mjs';
 import { approve, deployment } from './on-demand-broker.mjs';
 import { visit } from './on-demand-guest.mjs';
 import { routerKey } from './public-requirements.mjs';
-import { alternate, observed, prepareZip } from './on-demand-lab.mjs';
-import { offline } from './public-host-lab.mjs';
-import { exploration, replay } from './untrusted-visit.mjs';
+import { alternate, observed } from './on-demand-lab.mjs';
+import { explore, run, verifyZip } from './first-visit-lab.mjs';
+import { replay } from './untrusted-visit.mjs';
 
 const build = process.env.A11YQUEST_COMPARISON_BUILD;
 const options = { skip: !build, timeout: 90000 };
-
-async function run(t, site, grant, operate) {
-  return offline(parser => withSite(t, site, async (origin, child) => {
-    const controller = new AbortController();
-    child.once('exit', () => controller.abort());
-    try {
-      return await grant(parser, Number(new URL(origin).port), controller.signal, operate);
-    } finally {
-      controller.abort();
-      await assert.rejects(grant(), /Expired grant/);
-    }
-  }));
-}
-
-async function explore(t, site, height, input, wrap = channel => channel, inspect) {
-  let evidence, requests;
-  const journey = await observed(undefined, () =>
-    run(t, site, exploration(input, height), async (plan, scope, channel) => {
-      evidence = await visit(chromium, plan, scope, wrap(channel));
-      return fingerprint(evidence);
-    }), reads => {
-      requests = reads.map(read => read.url);
-      inspect?.(requests);
-    });
-  return { journey, evidence, requests };
-}
 
 async function exercise(t, site, height, input) {
   const { journey, evidence, requests } = await explore(t, site, height, input);
@@ -52,15 +26,7 @@ async function exercise(t, site, height, input) {
     assert.deepEqual(evidence.tabs.map(tab => tab.name), ['Skip to main content', 'ILoveThunderStorms', 'Home', 'Blog']);
     assert.deepEqual(evidence.before.link.outline, evidence.after.link.outline);
   }
-  const zip = await prepareZip(t, journey);
-  assert.throws(() => replay(structuredClone(journey), zip), /Unknown review/);
-  assert.throws(() => replay(journey, { ...zip, review: 'changed' }), /Unknown review/);
-  assert.throws(() => replay(journey, { ...zip }), /Unknown review/);
-  const receipt = journey.receipts.pop();
-  assert.throws(() => replay(journey, zip), /Unknown review/);
-  journey.receipts.push(receipt);
-  const fresh = await observed(undefined, () => run(t, site, replay(journey, zip)));
-  assert.deepEqual(fresh, { receipts: journey.receipts, stages: journey.stages });
+  const zip = await verifyZip(t, site, journey);
   t.diagnostic(JSON.stringify({ height, input, reads: journey.receipts.length }));
   return { journey, evidence, zip, requests };
 }
@@ -176,7 +142,7 @@ test('a changed document or router page cannot introduce new work during replay'
 test('disagreement at first contact stops before input or before recording completion', options, async t => {
   for (const late of [false, true]) {
     let arrived = false, changed = false;
-    await assert.rejects(explore(t, build, 800, 'click', channel => ({
+    await assert.rejects(explore(t, build, 800, 'click', { wrap: channel => ({
       ...channel,
       arrive() { arrived = true; channel.arrive(); },
       async read(key) {
@@ -187,7 +153,7 @@ test('disagreement at first contact stops before input or before recording compl
         }
         return response;
       },
-    })), /Delivery differs from recorded responses/);
+    }) }), /Delivery differs from recorded responses/);
     assert(changed);
     assert.equal(arrived, late);
   }
@@ -205,8 +171,8 @@ test('untrusted first-visit scripts cannot initiate out-of-scope work', options,
     await t.test(name, async () => {
       let entered = false, requests;
       await assert.rejects(explore(t, inline(t, code), 800, 'keyboard',
-        channel => ({ ...channel, arrive() { entered = true; channel.arrive(); } }),
-        paths => { requests = paths; }), reason);
+        { wrap: channel => ({ ...channel, arrive() { entered = true; channel.arrive(); } }),
+          inspect: paths => { requests = paths; } }), reason);
       assert(!entered);
       assert(requests.length && requests.every(path => path === '/' ||
         (path.startsWith('/_next/') && !path.includes('unknownmodule'))));
@@ -219,14 +185,37 @@ test('permission to activate Blog cannot authorize a write during the click', op
     "fetch('/blog', { method: 'POST', body: 'example' }), { capture: true, once: true })");
   const stages = [];
   let requests;
-  await assert.rejects(explore(t, site, 800, 'click', channel => ({
+  await assert.rejects(explore(t, site, 800, 'click', { wrap: channel => ({
     ...channel,
     confirm(arrived, receipts) {
       const result = channel.confirm(arrived, receipts);
       stages.push(arrived);
       return result;
     },
-  }), paths => { requests = paths; }), /Refused fetch/);
+  }), inspect: paths => { requests = paths; } }), /Refused fetch/);
   assert.deepEqual(stages, [false]);
   assert(!requests.includes('/blog'));
+});
+
+// Exercise the same controls through the opt-in policy using disposable
+// copies of the owner fixture. The second application stays unmodified.
+test('a first-party task cannot authorize another route or action', options, async t => {
+  const task = { path: '/blog', label: 'Blog', heading: 'All blog posts', header: true };
+  for (const [name, code, reason] of [
+    ['external', "fetch('https://outside.invalid/other')", /Refused fetch/],
+    ['protected', "fetch('/checkout')", /Refused fetch/],
+    ['query', "fetch('/blog?other=1')", /Refused fetch/],
+    ['script', "import('/_next/static/chunks/unknownmodule.js')", /Refused script/],
+    ['navigation', "history.pushState({}, '', '/stats')", /Unexpected (history|frame)/],
+    ['write on activation', "addEventListener('click', () => fetch('/blog', {method:'POST'}), true)", /Refused fetch/],
+  ]) {
+    await t.test(name, async () => {
+      let reads;
+      await assert.rejects(explore(t, inline(t, code), 800, 'keyboard', {
+        task, inspect: paths => { reads = paths; },
+      }), reason);
+      assert(reads.length && reads.every(path => path === '/' || path.startsWith('/_next/') && !path.includes('unknownmodule') ||
+        name === 'write on activation' && path.includes('?_rsc=')));
+    });
+  }
 });

@@ -13,9 +13,9 @@ export function receipt(key, headers, body) {
 // Observe links without using request logs or a page-provided count.
 // Only digests leave the controller. The host resolves them against the
 // independently prepared deployment and can refuse unsupported layouts.
-async function visible(session, arrived) {
+async function visible(session, arrived, target) {
   const { frameTree: { frame } } = await session.send('Page.getFrameTree');
-  const source = arrived ? '/blog' : '/';
+  const source = arrived ? target ?? '/blog' : '/';
   const view = await routerPage(session, frame.id, virtual + source);
   return [...new Set(view.links.map(url => {
     const { pathname } = new URL(url);
@@ -36,12 +36,13 @@ export async function visit(chromium, plan, scope, channel, expected) {
       // original pinned path, including its checks before each delivery.
       const incremental = scope.firstVisit === 'untrusted-v1' && !expected;
       const study = scope.study && (await import('./public-requirements.mjs')).comparison(
-        context.browser(), scope.study, incremental);
+        context.browser(), scope.study, incremental, scope.task?.path);
       let links;
       const result = await measure(page, virtual, scope.external, plan.input, {
+        task: scope.task,
         async predict(session, arrived) {
           await page.evaluate(() => document.fonts.ready.then(() => true));
-          const paths = await visible(session, arrived);
+          const paths = await visible(session, arrived, scope.task?.path);
           const compare = await study?.predict(session, paths, arrived);
           links = paths.map(fingerprint).sort();
           if (prior) assert.deepEqual(links, expected.stages[Number(arrived)]);
@@ -58,7 +59,7 @@ export async function visit(chromium, plan, scope, channel, expected) {
           return keys;
         },
         async confirm(session, arrived) {
-          const paths = await visible(session, arrived);
+          const paths = await visible(session, arrived, scope.task?.path);
           assert.deepEqual(paths.map(fingerprint).sort(), links, 'Changed visible links');
           const final = incremental ? channel.confirm(arrived, fingerprint([...delivered].sort())) : undefined;
           study?.confirm(final);

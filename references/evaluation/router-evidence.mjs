@@ -9,7 +9,7 @@ const script = /^\/_next\/static\/chunks\/[\w-]+\.js$/;
 
 // Follow the single children chain from record zero. A path-like string
 // elsewhere in the payload cannot supply a route or an import.
-export function routeRecord(body, path, page = false, articles) {
+export function routeRecord(body, path, page = false, articles, reusable = false) {
   assert(body.length && body.length <= 1024 ** 2);
   const parsed = records(decoder.decode(body), true, true);
   const root = parsed.rows.get('0');
@@ -62,22 +62,25 @@ export function routeRecord(body, path, page = false, articles) {
   while (render.length) {
     let item = render.pop();
     assert(++count <= 16384);
-    // The public host also checks Blog article links against Home. Follow
-    // only direct article elements and references to those elements.
+    // Only render children of this route can identify further links.
+    // Traversal of element references shares the same work limit.
     if (articles && typeof item === 'string' && /^\$L[0-9a-f]{1,8}$/.test(item)) {
       const ref = parsed.rows.get(item.slice(2));
-      if (Array.isArray(ref) && ref[0] === '$' && ref[1] === 'article') item = ref;
+      if (Array.isArray(ref) && ref[0] === '$' && (reusable || ref[1] === 'article')) item = ref;
     }
     if (!Array.isArray(item)) continue;
     if (item[0] === '$') {
+      if (articles && reusable && item[3]?.href === '/' &&
+          (item[1] === 'a' || typeof item[1] === 'string' && /^\$L[0-9a-f]{1,8}$/.test(item[1]))) articles.add('/');
       if (articles && item[1] === 'article') {
         const headings = item[3].children.filter(child => child?.[0] === '$' && child[1] === 'h3');
         assert.equal(headings.length, 1);
         const link = headings[0][3].children;
         assert(link[0] === '$' && /^\$L[0-9a-f]{1,8}$/.test(link[1]));
-        const path = link[3].href;
-        assert(typeof path === 'string' && path === '/blog/' + item[2] && !articles.has(path));
-        articles.add(path);
+        const prefix = (reusable ? path : '/blog') + '/';
+        const href = link[3].href;
+        assert(typeof href === 'string' && href === prefix + item[2] && !articles.has(href));
+        articles.add(href);
       }
       if (item[1] === 'script') {
         const src = item[3].src;
@@ -94,7 +97,8 @@ export function routeRecord(body, path, page = false, articles) {
 
 // Derive keys from the link before tree dispatch, from its tree before page
 // dispatch and from a verified page before any new script is released.
-export function routerRequirements(start, pushes, documentKey) {
+export function routerRequirements(start, pushes, documentKey, target) {
+  const onward = target && new Set();
   // This instance starts as soon as the initial document has verified.
   assert.equal(start.base.get(documentKey), 'document');
   const keys = new Set(start.base.keys()), reads = new Set([documentKey]), pending = new Map();
@@ -118,10 +122,11 @@ export function routerRequirements(start, pushes, documentKey) {
     begin(paths, arrived, inputs) {
       assert(!stage && stages.length === Number(arrived) && !pending.size);
       assert(paths.length && paths.length <= 64 && new Set(paths).size === paths.length);
-      const source = arrived ? '/blog' : '/';
+      const source = arrived ? target ?? '/blog' : '/';
       stage = { inputs, trees: paths.length, pages: 0, scripts: 0 };
       for (const path of paths) {
-        assert(start.links.has(path) && /^\/(?:[a-z-]+(?:\/[a-z-]+)?)?$/.test(path));
+        const listed = arrived && onward ? onward.has(path) && (path === '/' || start.links.has(path)) : start.links.has(path);
+        assert(listed && /^\/(?:[a-z-]+(?:\/[a-z-]+)?)?$/.test(path));
         add(routerKey(source, path, '/_tree'), { source, path });
       }
       stage.initial = fingerprint([...keys].sort());
@@ -134,7 +139,8 @@ export function routerRequirements(start, pushes, documentKey) {
     accept(key, body) {
       assert(stage && reads.has(key) && pending.has(key));
       const { source, path, segment } = pending.get(key);
-      const row = routeRecord(body, path, Boolean(segment));
+      const row = routeRecord(body, path, Boolean(segment), segment && path === target ? onward : undefined,
+        Boolean(target));
       assert(row.build === build, 'Unrelated router response');
       pending.delete(key);
       if (!segment) {

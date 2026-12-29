@@ -97,9 +97,10 @@ export async function prepareZip(t, journey) {
   const zip = onDemandBundle(journey);
   const { cwd, contents } = await extract(t, () => zip, zip);
   for (const text of ['node:http', 'route.continue(', 'on-demand-broker.mjs', 'comparison-site.mjs', build,
+    process.env.A11YQUEST_CONTEXT_BUILD,
     'next-router-state-tree=', 'chromium.launchPersistentContext', 'data:image/', 'broker-requirements.mjs',
     'deployed-assets.mjs', 'segmentChunks', 'next/dist/', '.segment.rsc',
-    'public-host.mjs', 'public-host-lab.mjs', 'untrusted-visit.mjs']) {
+    'public-host.mjs', 'public-host-lab.mjs', 'untrusted-visit.mjs'].filter(Boolean)) {
     assert(!contents.includes(text));
   }
   const { PATH, HOME, TMPDIR } = process.env;
