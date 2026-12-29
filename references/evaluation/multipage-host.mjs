@@ -1,14 +1,14 @@
-// #394. The operator authorizes the three static documents, in order.
+// #394 and #396. Fixed and discovered three-document journeys.
 // Reconstruct subordinate paths from the current page's public responses.
-// Never accept file paths, headers or query parameters from Chromium.
+// Never accept a network address, header or query from the runner.
 import assert from 'node:assert/strict';
-import { fingerprint } from './application-runtime.mjs';
+import { boundary, fingerprint, isolated } from './application-runtime.mjs';
 import { localRead, oneVisit } from './on-demand-broker.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { bytes, documents, resource } from './multipage-assets.mjs';
 import { offline } from './public-host-lab.mjs';
 import { reviewedZip, runZip } from './on-demand-lab.mjs';
-import { visit } from './multipage-guest.mjs';
+import { chapterLink, observer, visit } from './multipage-guest.mjs';
 import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { virtual as source } from './comparison-browser.mjs';
 import { requirements } from '../../web/intent.mjs';
@@ -59,15 +59,38 @@ async function declarations(parser, file, body) {
   });
 }
 
+// A new disconnected browser gets only the just-completed document
+// and its verified deliveries. It receives no proposed destination.
+async function corroborate(document, entries, name) {
+  const files = new Map();
+  for (const [file, response, pin] of entries) {
+    const body = bytes(file, response);
+    assert.equal(receipt(file.id, response.headers, body), pin);
+    files.set(source + file.path, { ...file, body });
+  }
+  return isolated(chromium, false, async (context, page) => {
+    const guard = boundary(context, page, files);
+    const witness = await observer(await guard.install());
+    const url = source + document.path;
+    guard.arm(url);
+    await page.goto(url, { waitUntil: 'load' });
+    guard.confirm();
+    const link = await chapterLink(page, witness, name);
+    await guard.finish();
+    return link;
+  });
+}
+
 function broker(parser, port, plan, prior) {
   const docs = documents(plan);
   const pins = new Map(prior?.receipts);
+  const destinations = [];
   const cached = new Map(), receipts = new Map(), stages = [];
   const pending = new Set(), allowed = new Map(), required = new Set(), used = new Set();
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
   const cancel = () => controller.abort();
-  let total = 0, deliveries = 0, failure;
+  let total = 0, deliveries = 0, failure, checking = false;
   function reserve(length) {
     total += length;
     assert(total <= 12 * 1024 ** 2);
@@ -85,7 +108,7 @@ function broker(parser, port, plan, prior) {
       try {
         signal.throwIfAborted();
         const file = allowed.get(key);
-        assert(file && !used.has(key) && ++deliveries <= 96, 'Outside page policy');
+        assert(!checking && file && !used.has(key) && ++deliveries <= 96, 'Outside page policy');
         if (prior) assert(pins.has(key) && prior.stages[stages.length].includes(key));
         used.add(key);
         pending.add(key);
@@ -110,41 +133,82 @@ function broker(parser, port, plan, prior) {
         throw error;
       }
     },
-    predict(stage, digest) {
+    async predict(stage, proof) {
       try {
         signal.throwIfAborted();
         const index = stages.length;
-        assert(index < docs.length && !pending.size && required.isSubsetOf(used), 'Incomplete page');
-        assert.deepEqual(stage, [...used].sort());
-        assert.equal(digest, fingerprint([...receipts].sort()));
-        if (prior) assert.deepEqual(stage, prior.stages[index]);
-        stages.push(stage);
+        assert(!checking && index < docs.length && !pending.size && required.isSubsetOf(used), 'Incomplete page');
+        checking = true;
+        const keys = [...used].sort();
+        assert.deepEqual(stage, keys);
+        if (prior) assert.deepEqual(keys, prior.stages[index]);
+        const digest = fingerprint([...receipts].sort());
+        if (plan.names?.[index]) {
+          const entries = keys.map(key => [allowed.get(key), cached.get(key), receipts.get(key)]);
+          const link = await corroborate(docs[index], entries, plan.names[index]);
+          signal.throwIfAborted();
+          assert.equal(proof, fingerprint([digest, link]), 'Independent destination mismatch');
+          if (prior) assert.deepEqual(link, prior.destinations[index]);
+          if (!index && plan.retain) assert.equal(fingerprint(link), plan.retain, 'First link changed');
+          const next = resource(link.path, 'document');
+          assert(!cached.has(next.id), 'Revisited document');
+          destinations.push(link);
+          docs.push(next);
+        } else assert.equal(proof, digest);
+        stages.push(keys);
         allowed.clear();
         required.clear();
         used.clear();
         if (docs[index + 1]) allow(docs[index + 1]);
-        return fingerprint([index, stage, digest]);
-      } catch (error) { cancel(); throw error; }
+        checking = false;
+        return fingerprint([index, keys, proof]);
+      } catch (error) {
+        if (!signal.aborted) failure ??= error;
+        cancel();
+        throw error;
+      }
     },
     finish() {
       signal.throwIfAborted();
-      assert.equal(stages.length, docs.length);
+      assert(!checking && stages.length === 3 && stages.length === docs.length);
+      if (plan.names) assert.equal(destinations.length, 2);
       const record = [...receipts].sort();
       if (prior) assert.deepEqual(record, prior.receipts);
-      return { receipts: record, stages };
+      return { receipts: record, stages, ...(plan.names && { destinations }) };
     },
   };
 }
 
-// The author supplies two link names. The operator separately fixes the
-// document scope for this static lab and cannot silently replace either.
+function requested(brief, start) {
+  const route = requirements(brief, start);
+  assert(!route.problem && !route.stop && !route.forbid.length);
+  assert.deepEqual(route.actions.map(({ kind, navigation }) => [kind, navigation]),
+    [['link', { area: 'page' }], ['link', { area: 'page' }]]);
+  return route.actions.map(action => action.name);
+}
+
+// The grant knows only the approved starting address and the two link
+// names. A revision retains the first independently observed link.
+export function discover(start, brief, input, original) {
+  const path = new URL(start).pathname;
+  assert.equal(start, source + path);
+  const plan = { start: path, names: requested(brief, start), input };
+  documents(plan);
+  if (original) {
+    assert.equal(approved.get(original), fingerprint(original));
+    assert.equal(original.plan.start, path);
+    assert.equal(original.plan.input, input);
+    assert.equal(original.plan.names[0], plan.names[0]);
+    plan.parent = approved.get(original);
+    plan.retain = fingerprint(original.destinations[0]);
+  }
+  return grant(plan);
+}
+
 export function review(brief, pages, navigation, input, original) {
-  const route = requirements(brief, source + pages[0].path);
   const plan = structuredClone({ pages, navigation, input });
   documents(plan);
-  assert(!route.problem && !route.stop && !route.forbid.length);
-  assert.deepEqual(route.actions.map(({ kind, name, navigation }) => [kind, name, navigation]),
-    pages.slice(1).map(({ heading }) => ['link', heading, { area: 'page' }]));
+  assert.deepEqual(requested(brief, source + pages[0].path), pages.slice(1).map(page => page.heading));
   if (original) {
     assert.equal(approved.get(original), fingerprint(original));
     assert.deepEqual(pages.slice(0, 2), original.plan.pages.slice(0, 2));
@@ -152,10 +216,14 @@ export function review(brief, pages, navigation, input, original) {
     assert.equal(input, original.plan.input);
     plan.parent = approved.get(original);
   }
+  return grant(plan);
+}
+
+function grant(plan) {
   const spend = oneVisit();
   return async port => {
     spend();
-    const scope = { study: 'multipage', firstVisit: 'untrusted-v1' };
+    const scope = { study: 'multipage', firstVisit: 'untrusted-v1', ...(plan.names && { discover: true }) };
     return offline(async parser => {
       const host = broker(parser, port, plan);
       try {

@@ -27,10 +27,27 @@ export function bytes(file, response) {
   return body;
 }
 
+export const label = value => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9 -]{0,79}$/.test(value) && allowed(value);
+
+// Only a literal static chapter under the current directory. Reject
+// credentials, queries, fragments and traversal before URL normalization.
+export function destination(current, raw) {
+  assert(typeof raw === 'string' && raw.length <= 200 && /^\/?(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.html$/.test(raw),
+    'Invalid chapter address');
+  const target = new URL(raw, current);
+  const directory = new URL('.', current);
+  assert(target.href.startsWith(directory.href) && target.href !== current, 'Outside chapter directory');
+  return resource(target.pathname, 'document');
+}
+
 export function documents(plan) {
   assert(['keyboard', 'click'].includes(plan.input));
+  if (plan.names) {
+    assert(Array.isArray(plan.names) && plan.names.length === 2 && plan.names.every(label));
+    assert(plan.names[0] !== plan.names[1] && !plan.pages && !plan.navigation);
+    return [resource(plan.start, 'document')];
+  }
   assert(Array.isArray(plan.pages) && plan.pages.length === 3 && new Set(plan.pages.map(p => p.path)).size === 3);
-  const label = value => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9 -]{0,79}$/.test(value) && allowed(value);
   assert(label(plan.navigation));
   for (const page of plan.pages) {
     assert.deepEqual(Object.keys(page).sort(), ['heading', 'path']);
