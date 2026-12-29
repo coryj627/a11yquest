@@ -1,4 +1,4 @@
-// #394, #396, #398 and #400. Only installed public documentation and a local
+// #394 through #404. Only installed public documentation and a local
 // journal fixture. Neither site nor its host address enters the ZIP.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -11,6 +11,7 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { fingerprint } from './application-runtime.mjs';
 import { observed, prepareZip } from './on-demand-lab.mjs';
 import { resource } from './multipage-assets.mjs';
+import { providerFile } from './article-dependencies.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { measure } from './multipage-guest.mjs';
 import { virtual } from './comparison-browser.mjs';
@@ -27,7 +28,7 @@ const revised = { heading: 'Foreword', path: '/foreword.html' };
 const navigation = 'Table of contents';
 const brief = end => 'Go to Getting Started, find ' + end.heading + ' and open the article.';
 
-async function server(run, change, fixture) {
+async function server(run, change, fixture, provider) {
   const root = realpathSync(build);
   // Static public corpus, independent of which journey is requested.
   const documents = new Set([start.path, middle.path, original.path, revised.path]);
@@ -51,12 +52,13 @@ async function server(run, change, fixture) {
       assert(request.method === 'GET' && !headers.authorization && !headers['proxy-authorization'] &&
         !headers.cookie && !headers['content-length'] && !headers['transfer-encoding'] && reads.length < 96);
       // Use the fixture's own document inventory, independent of the guest's observed links.
-      const file = resource(url, fixture?.get(url)?.startsWith('<!doctype html>') ? 'document' : undefined,
-        fixture?.has(url));
+      const file = provider ? providerFile(provider + url, virtual) :
+        resource(url, fixture?.get(url)?.startsWith('<!doctype html>') ? 'document' : undefined, fixture?.has(url));
       const body = read(file);
       reads.push({ ...file, pin: receipt(file.id, file.headers, body) });
-      response.writeHead(200, file.headers);
-      response.end(change?.(file, body) ?? body);
+      const replacement = change?.(file, body, response);
+      if (!response.headersSent) response.writeHead(200, file.headers);
+      response.end(replacement ?? body);
     } catch { response.destroy(); }
   });
   site.listen(0, '127.0.0.1');
@@ -682,5 +684,186 @@ test('article benchmark refuses undeclared versions, missing evidence and change
     await assert.rejects(run(grant, undefined, paths => assert.equal(paths.at(-1), section)), /ZIP stopped/);
   });
   journey.coverage.notice = '';
+  assert.throws(() => replay(journey, zip), /Unknown review/);
+});
+
+// #404. The two untrusted providers have separate listeners. Neither the
+// browser nor the replay receives any of these loopback addresses.
+const theme = 'h1 { color: #804020 }';
+const skip = 'addEventListener("focusin", e => { if (e.target.matches("body > a")) ' +
+  'document.querySelector("header a").focus(); })';
+const providerGrant = (end, input, parent) =>
+  discover(virtual + '/', scoped(end), input, parent, { external });
+
+async function supplied(grant, { css = theme, script = skip, change, inspect, site = edition() } = {}) {
+  const origins = new Map();
+  for (const [i, url] of external.entries()) {
+    const { origin, pathname } = new URL(url);
+    if (!origins.has(origin)) origins.set(origin, new Map());
+    origins.get(origin).set(pathname, ['/* type */', '/* grid */', css, script][i]);
+  }
+  const servers = new Map(), ports = new Map(), logs = [];
+  const providers = origins.entries();
+  async function listen() {
+    const pair = providers.next().value;
+    if (pair) {
+      const [origin, files] = pair;
+      return server((address, reads) => {
+        const local = new URL(address);
+        ports.set(origin, Number(local.port));
+        servers.set(local.host, origin);
+        logs.push(reads);
+        return listen();
+      }, change, files, origin);
+    }
+    return server((address, files) => {
+      const local = new URL(address);
+      servers.set(local.host, virtual);
+      return observed(undefined, async () => {
+        const result = await grant(Number(local.port), ports);
+        const { receipts } = result.journey ?? result;
+        const actual = [...files, ...logs.flat()].map(f => [f.id, f.pin]).sort();
+        assert.deepEqual(actual, receipts);
+        assert.equal(servers.size, 3);
+        assert.deepEqual(logs.flat().map(f => f.origin + f.path).sort(), external.toSorted());
+        return { ...result, receipts };
+      }, reads => {
+        const urls = reads.map(r => servers.get(r.port) + r.url);
+        assert.equal(new Set(urls).size, urls.length);
+        assert(reads.every(r => r.headers.length === 1 && r.headers[0] === 'host'));
+        assert(urls.every(url => external.includes(url) || (url.startsWith(virtual + '/') &&
+          (site.has(url.slice(virtual.length)) || url === virtual + journalFont))));
+        inspect?.(urls);
+      }, '/', servers);
+    }, change, site);
+  }
+  try { return await listen(); }
+  finally { await assert.rejects(grant(), /Expired grant/); }
+}
+
+for (const input of ['keyboard', 'click']) {
+  test('provider delivery matches ordinary Chromium and a fresh ZIP by ' + input, options, async t => {
+    let parent;
+    for (const end of [trails, walks]) {
+      const { journey, evidence } = await supplied(providerGrant(end, input, parent));
+      assert.equal(journey.coverage.level, 'isolated');
+      assert.deepEqual(journey.coverage, evidence.coverage);
+      assert.equal(journey.receipts.length, 13);
+      assert.deepEqual(journey.stages.map(stage => stage.length), [11, 11, 11]);
+      assert.deepEqual(evidence.views.map(v => [v.styles, v.scripts, v.refusals]), Array(3).fill([6, 3, 0]));
+      assert.deepEqual(evidence.views.map(v => v.face[3]), Array(3).fill('rgb(128, 64, 32)'));
+      const comparison = await checkEdition(build, end, input, { css: theme, script: skip });
+      assert.deepEqual(comparison.paths, articlePath(end));
+      assert.deepEqual(comparison.tabs, evidence.controls.map(c => c.tabs.length));
+      assert.deepEqual(comparison.tabs, input === 'keyboard' ? [2, parent ? 6 : 5] : [0, 0]);
+      assert.deepEqual(comparison.colors, evidence.views.map(view => view.face[3]));
+      if (parent) assert.deepEqual(journey.destinations[0], parent.destinations[0]);
+      const zip = await prepareZip(t, journey);
+      const record = readFileSync(join(zip.cwd, 'journey.json'), 'utf8');
+      assert([...external, theme, skip, '?v=', '127.0.0.1'].every(value => !record.includes(value)));
+      assert(readFileSync(join(zip.cwd, 'README.md'), 'utf8').includes(journey.coverage.notice));
+      const fresh = await supplied(replay(journey, zip));
+      for (const key of ['coverage', 'receipts', 'stages', 'destinations']) assert.deepEqual(fresh[key], journey[key]);
+      parent = journey;
+    }
+  });
+}
+
+test('provider effects distinguish keyboard barriers from working clicks', options, async t => {
+  // A focus trap at the search button does not mutate the observed DOM.
+  const script = 'addEventListener("keydown", e => { if (e.key === "Tab" && ' +
+    'location.pathname !== "/" && e.target.matches("form button")) e.preventDefault(); })';
+  const stopAtListing = paths => {
+    assert(paths.includes(virtual + section));
+    assert(!paths.includes(virtual + trails.path));
+  };
+  const ordinary = await checkEdition(build, trails, 'keyboard', { script });
+  assert.deepEqual(ordinary, { paths: ['/', section], stop: 'unreachable' });
+  await assert.rejects(supplied(providerGrant(trails, 'keyboard'), { script, inspect: stopAtListing }),
+    /Keyboard target missing/);
+  const click = await checkEdition(build, trails, 'click', { script, css: theme });
+  assert.deepEqual(click.paths, articlePath(trails));
+  const { journey } = await supplied(providerGrant(trails, 'click'), { script });
+  const zip = await prepareZip(t, journey);
+  await supplied(replay(journey, zip), { script });
+  const css = 'main li:first-child { display: none }';
+  await assert.rejects(supplied(providerGrant(trails, 'click'), { css, inspect: stopAtListing }), /Missing link/);
+
+  // Keep the original benchmark's late mutation distinct from the focus trap.
+  const late = 'addEventListener("load", () => {const a = document.querySelector("main li a");' +
+    ' if (a) a.tabIndex = -1; })';
+  await assert.rejects(supplied(providerGrant(trails, 'keyboard'), { script: late, inspect: stopAtListing }),
+    /Article evidence refused/);
+});
+
+test('provider boundaries reject other origins, responses and changes on replay', options, async t => {
+  const initial = () => providerGrant(trails, 'keyboard');
+  const first = urls => assert(!urls.includes(virtual + section));
+  const rootOnly = urls => assert.deepEqual(urls, [virtual + '/']);
+  const alternative = 'https://another.example.org/metrics.js';
+  for (const [name, replacement] of [['other origin', alternative], ['other file', external[3].replace('metrics', 'news')],
+    ['external query', external[3] + '?v=1'], ['duplicate', external[2]]]) {
+    await t.test(name, async () => {
+      const site = edition();
+      site.set('/', site.get('/').replace(external[3], replacement));
+      await assert.rejects(supplied(initial(), { site, inspect: rootOnly }),
+        /Outside provider scope|could not be verified|Ambiguous declaration/);
+    });
+  }
+  for (const [name, status, fields, why] of [
+    ['redirect', 302, { location: external[1] }, /Response refused/],
+    ['cookie', 200, { 'set-cookie': 'state=1' }, /Response refused/],
+    ['wrong media', 200, { 'content-type': 'text/html' }, /deep-equal/],
+    ['download', 200, { 'content-disposition': 'attachment' }, /Disposition refused/],
+    ['oversize', 200, { 'content-length': 2097153 }, /Response limit/],
+  ]) {
+    await t.test(name, async () => {
+      const change = (file, body, response) => {
+        if (file.origin && file.type === 'script') response.writeHead(status, { ...file.headers, ...fields });
+      };
+      await assert.rejects(supplied(initial(), { change, inspect: first }), why);
+    });
+  }
+  for (const [name, options] of [
+    ['provider fetch', { script: 'fetch("https://static.example.org/other.js").catch(() => {})' }],
+    ['write', { script: 'fetch("/form", {method: "POST"}).catch(() => {})' }],
+    ['nested stylesheet', { css: '@import url("sibling.css");' }],
+    ['navigation', { script: 'location.href = "/guides/"' }],
+    ['added script', { script: 'const s=document.createElement("script"); s.src="https://static.example.org/b.js";' +
+      ' document.head.append(s)' }],
+  ]) {
+    await t.test(name, async () => {
+      await assert.rejects(supplied(initial(), { ...options, inspect: first }),
+        /Request refused|Article evidence refused|Unexpected navigation/);
+    });
+  }
+
+  const { journey } = await supplied(initial());
+  const zip = await prepareZip(t, journey);
+  assert.throws(() => discover(virtual + '/', scoped(walks), 'keyboard', journey,
+    { external: [...external.slice(0, 3), alternative] }), /Changed provider scope/);
+  assert.throws(() => discover(virtual + '/', scoped(walks), 'keyboard', journey), /Changed provider scope/);
+  for (const [name, options] of [
+    ['changed stylesheet', { css: theme + ' ' }],
+    ['changed script', { script: skip + ' ' }],
+  ]) {
+    await t.test(name, async () => {
+      await assert.rejects(supplied(replay(journey, zip), { ...options, inspect: first }), /Response changed/);
+    });
+  }
+  await t.test('changed source on the second document', async () => {
+    const site = edition();
+    site.set(section, site.get(section).replace(external[3], alternative));
+    await assert.rejects(supplied(replay(journey, zip), { site,
+      inspect: urls => assert.equal(urls.at(-1), virtual + section) }), /Response changed/);
+  });
+  await t.test('altered bytes after broker verification', async () => {
+    const target = providerFile(external[3], virtual);
+    const grant = replay(journey, zip, { alter(response, key) {
+      if (key === target.id) response.data = Buffer.from(skip + ' ').toString('base64');
+    } });
+    await assert.rejects(supplied(grant, { inspect: first }), /ZIP stopped/);
+  });
+  journey.plan.external.pop();
   assert.throws(() => replay(journey, zip), /Unknown review/);
 });

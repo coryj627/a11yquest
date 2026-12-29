@@ -99,6 +99,10 @@ export function boundary(context, page, files, expected, delivery, refusals) {
         next = undefined;
         committing = url;
       }
+      if (refusals && file.origin) {
+        await refusals.beforeRead(url, file.type, owner);
+        check();
+      }
       if (remaining) remaining.splice(index, 1);
       received.push(id);
       used.add(url);

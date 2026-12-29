@@ -5,8 +5,8 @@ import { chromium } from '../ilts-04/node_modules/@playwright/test/index.mjs';
 import { virtual } from './comparison-browser.mjs';
 import { assessDocument } from './document-compatibility.mjs';
 import { edition, external, index, trails, walks } from './article-edition.fixture.mjs';
-import { resource } from './multipage-assets.mjs';
-import { articleGuard, inventory } from './article-dependencies.mjs';
+import { documents, resource } from './multipage-assets.mjs';
+import { articleGuard, inventory, providerFile } from './article-dependencies.mjs';
 
 test('the publication reproduces the observed declaration mix and both earlier stops', async t => {
   const browser = await chromium.launch();
@@ -95,4 +95,56 @@ test('one missing failure cannot be supplied by another channel', async () => {
     guard.confirm();
     assert.equal(failures.length === 0, omit === 'none', omit);
   }
+});
+
+test('scope binds the provider origin, path and type independently of arrival order', () => {
+  const ids = external.map(url => providerFile(url, virtual).id).sort();
+  const plan = { start: '/', input: 'keyboard', names: ['Guides', 'Forest trails'], external: ids };
+  assert.equal(documents(plan).length, 1);
+  const first = providerFile(external[3], virtual);
+  assert.notEqual(first.id, resource(first.path).id);
+  assert.notEqual(first.id, providerFile('https://another.example.org' + first.path, virtual).id);
+  assert.throws(() => providerFile(external[3], virtual, 'stylesheet'));
+  assert.throws(() => providerFile('https://another.example.org/page.html', virtual));
+  assert.throws(() => documents({ ...plan, limited: true }));
+  for (const values of [[], [ids[0], ids[0]], [...ids, ids[0]], ['no'], ids.toReversed()]) {
+    assert.throws(() => documents({ ...plan, external: values }));
+  }
+  assert(inventory([...local, ...third.toReversed()], virtual, ids).every(file => !file.blocked));
+  assert.throws(() => inventory([...local, ...third.slice(1)], virtual, ids), /Outside provider scope/);
+});
+
+test('a paused provider read waits only for its own validated native request', async t => {
+  const owner = virtual + '/';
+  const ids = external.map(url => providerFile(url, virtual).id).sort();
+  const files = new Map([[owner, { dependencies: inventory(third, virtual, ids) }]]);
+  const guard = articleGuard(virtual, files, ids);
+  const session = new EventEmitter();
+  session.send = async () => {};
+  const failures = [];
+  await guard.install(session, reason => failures.push(reason));
+  const emit = (name, fields) => session.emit('Network.' + name, { frameId: 'main', loaderId: 'one', ...fields });
+  emit('requestWillBeSent', { requestId: 'd', type: 'Document', request: { url: owner } });
+  emit('responseReceived', { requestId: 'd', type: 'Document', response: { url: owner } });
+  const event = { documentURL: owner, type: 'Stylesheet', initiator: { type: 'parser', url: owner } };
+  const send = (i, overrides) => emit('requestWillBeSent', { ...event, request: { url: external[i] },
+    requestId: String(i), ...overrides });
+  const waiting = guard.beforeRead(external[0], 'stylesheet', owner);
+  send(1);
+  send(0);
+  await waiting;
+  await guard.beforeRead(external[1], 'stylesheet', owner);
+  await assert.rejects(guard.beforeRead(external[1], 'stylesheet', owner + 'different'));
+  assert.deepEqual(failures, []);
+  send(2, { requestId: '1' });
+  send(2, { loaderId: 'two' });
+  send(2, { initiator: { type: 'script', url: owner } });
+  send(2, { frameId: 'another' });
+  assert.equal(failures.length, 4);
+  // In the real trial the browser keeps the loop alive during this wait.
+  const keepAlive = setTimeout(() => {}, 2000);
+  t.after(() => clearTimeout(keepAlive));
+  await assert.rejects(guard.beforeRead(external[2], 'stylesheet', owner), { name: 'AbortError' });
+  emit('responseReceived', { requestId: '0', type: 'Stylesheet', loaderId: 'x', response: { url: external[0] } });
+  assert.equal(failures.length, 5);
 });

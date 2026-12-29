@@ -13,7 +13,7 @@ const build = process.env.A11YQUEST_COMPARISON_BUILD;
 
 // Count actual host HTTP starts independently from the broker's counters.
 // Only the parent emits these events, never the Next process or Chromium.
-export async function observed(expected, run, inspect, start = '/') {
+export async function observed(expected, run, inspect, start = '/', servers) {
   const reads = [];
   const events = channel('http.client.request.start');
   const record = ({ request }) => reads.push({
@@ -31,7 +31,8 @@ export async function observed(expected, run, inspect, start = '/') {
     if (expected !== undefined) assert.equal(reads.length, expected);
     if (reads.length) {
       assert.equal(reads[0].url, start);
-      assert.equal(new Set(reads.map(read => read.port)).size, 1);
+      if (servers) assert(reads.every(read => servers.has(read.port)), 'Outside local servers');
+      else assert.equal(new Set(reads.map(read => read.port)).size, 1);
       for (const { method, host, headers } of reads) {
         assert.equal(method, 'GET');
         assert.equal(host, '127.0.0.1');

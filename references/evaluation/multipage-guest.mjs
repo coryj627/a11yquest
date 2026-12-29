@@ -2,7 +2,7 @@
 // bound to its requesting page. The ZIP returns only an evidence digest.
 import assert from 'node:assert/strict';
 import { boundary, fingerprint, isolated } from './application-runtime.mjs';
-import { articleGuard, coveragePage, inventory, warning } from './article-dependencies.mjs';
+import { articleGuard, coverage, coveragePage, inventory, providerFile } from './article-dependencies.mjs';
 import { receipt } from './on-demand-guest.mjs';
 import { bytes, destination, documents, label, resource } from './multipage-assets.mjs';
 import { virtual } from './comparison-browser.mjs';
@@ -228,12 +228,16 @@ export async function measure(page, origin, plan, deliver, complete) {
   const docs = documents(plan);
   const files = new Map(docs.map(file => [origin + file.path, file]));
   const stages = [], controls = [], views = [], destinations = [];
-  const blocks = plan.limited ? articleGuard(origin, files) : undefined;
+  const blocks = plan.limited || plan.external ? articleGuard(origin, files, plan.external) : undefined;
   let index = 0, current = new Set(), sealed = false;
   const guard = boundary(page.context(), page, files, undefined, {
     asset(url) {
-      assert(url.startsWith(origin + '/') && files.size < 64);
-      const file = resource(url.slice(origin.length), undefined, plan.limited);
+      assert(files.size < 64);
+      const local = url.startsWith(origin + '/');
+      assert(local || plan.external, 'Unexpected origin');
+      const file = local ? resource(url.slice(origin.length), undefined, !!(plan.limited || plan.external)) :
+        providerFile(url, origin);
+      if (!local) assert(plan.external.includes(file.id), 'Outside provider scope');
       assert.notEqual(file.type, 'document');
       files.set(url, file);
       return file;
@@ -303,10 +307,8 @@ export async function visit(chromium, plan, scope, channel, prior) {
   assert.deepEqual(scope, { study: 'multipage', firstVisit: 'untrusted-v1', ...(plan.names && { discover: true }) });
   const pins = new Map(prior?.receipts), received = new Map();
   const pages = [];
-  if (prior && plan.limited) {
-    assert.equal(prior.coverage.notice, warning);
-    assert.equal(prior.coverage.level, 'limited');
-  }
+  const article = plan.limited || plan.external;
+  if (prior && article) assert.deepEqual(prior.coverage, coverage(plan, prior.coverage.pages));
   let size = 0;
   try {
     return await isolated(chromium, false, async (context, page) => {
@@ -319,12 +321,12 @@ export async function visit(chromium, plan, scope, channel, prior) {
         assert(size <= 12 * 1024 ** 2);
         const pin = receipt(key, response.headers, body);
         if (prior) assert.equal(pin, pins.get(key), 'Changed response');
-        if (plan.limited && file.type === 'document') {
+        if (article && file.type === 'document') {
           const entries = response.dependencies.map(({ path, kind }) => [path, kind]);
-          file.dependencies = inventory(entries, virtual);
-          const blocked = coveragePage(file.dependencies, pin);
-          if (prior) assert.deepEqual(blocked, prior.coverage.pages[index]);
-          pages.push(blocked);
+          file.dependencies = inventory(entries, virtual, plan.external);
+          const pageRecord = coveragePage(file.dependencies, pin);
+          if (prior) assert.deepEqual(pageRecord, prior.coverage.pages[index]);
+          pages.push(pageRecord);
         }
         if (received.has(key)) assert.equal(pin, received.get(key));
         received.set(key, pin);
@@ -334,12 +336,12 @@ export async function visit(chromium, plan, scope, channel, prior) {
           assert.deepEqual(stage, prior.stages[index]);
           if (proposal) assert.deepEqual(proposal, prior.destinations[index]);
         }
-        const digest = fingerprint(plan.limited ? [[...received].sort(), pages[index]] : [...received].sort());
+        const digest = fingerprint(article ? [[...received].sort(), pages[index]] : [...received].sort());
         const proof = proposal ? fingerprint([digest, proposal]) : digest;
         assert.equal(await channel.predict(stage, proof), fingerprint([index, stage, proof]));
       });
       if (prior) assert.deepEqual([...received].sort(), prior.receipts);
-      if (plan.limited) evidence.coverage = { level: 'limited', notice: warning, pages };
+      if (article) evidence.coverage = coverage(plan, pages);
       return evidence;
     });
   } catch (error) {
